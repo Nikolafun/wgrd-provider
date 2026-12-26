@@ -1,5 +1,6 @@
 #include "common.h"
 #include "rain.h"
+#include "lights.h"
 // Time of day and weather. Picture only: the simulation is read, never changed, so it cannot disturb multiplayer.
 // When a map is loaded the game copies one of its own light presets (sun, two back lights, ambient light, haze, fog) and a colour preset into two live
 // objects that are read anew for every picture. This file blends between those presets while the battle runs and changes the sky mesh. The direction of the sun
@@ -12,7 +13,7 @@ static const char CLEAR_DAY[] = "morning"; static const char* const KEY[LOOKS] =
 static const char* const LIGHT[LOOKS] = {"RD_morning", "RD_morning_cloud", "RD_morning", "RD_Cloudy", "RD_Sunset", "RD_Sunset_cloudy", "RD_night", "RD_night_cloudy"};
 struct Lamp { float color[3], way[3]; }; // the final colours: the game keeps the presets as hue and saturation, which cannot be blended
 struct Look { Lamp lamp[3]; float ambient[3], haze[3], fog[3], mist[3], color[44]; }; static const int NUMBERS = sizeof(Look) / 4;
-static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 2400; static int g_fire = 35;
+static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 2400; static int g_fire = 3;
 static DWORD g_apply, g_light, g_color[2], g_mesh; static float g_hour, g_cloud, g_rain, g_cloud_to, g_rain_to, g_first_cloud; static int g_from = -1, g_shown = -1, g_last_draw = -1; static CRITICAL_SECTION g_lock;
 
 static DWORD Find(const char* path) { // an object of the game's data by its name, 0 if there is none
@@ -38,9 +39,21 @@ static void Write(const Look& l) {
 // one to the other between 0.4 and 0.85 of the graphics value LevelBuild_Mid, so the fields changed their colour in the middle of the usual zoom. The value is made smaller:
 // the detail is only drawn right below a very low camera (which costs less than before), everything else always has the same picture, and the sun gives it the warmer colour.
 static const char GROUND[] = "$/GraphicOption/LevelBuild_Mid/Value"; static int g_ground = 45; static DWORD g_mid; static float g_mid_was;
+// The scenery (houses, trees) takes its distances from the same values: with the smaller one its simple models began right in front of the camera. So the map's list of distances
+// gets values of its own, a bit larger than the game's. Units keep the game's own distances.
+static int g_lod = 100; static BYTE g_far[2][64]; static DWORD g_far_of[2]; static struct Changed { DWORD at, was, now; } g_changed[12]; static int g_changes; static DWORD g_far_world;
+static void Point(DWORD at) { DWORD v; if (g_changes < 12 && Rd(at, &v, 4)) for (int i = 0; i < 2; ++i) if (v && v == g_far_of[i]) { g_changed[g_changes++] = {at, v, (DWORD)g_far[i]}; *(DWORD*)at = (DWORD)g_far[i]; return; } }
+static void Scenery(bool on) {
+    const DWORD world = *(DWORD*)WORLD; if (!on) { for (int i = 0; i < g_changes; ++i) { DWORD v; if (Rd(g_changed[i].at, &v, 4) && v == g_changed[i].now) *(DWORD*)g_changed[i].at = g_changed[i].was; } g_changes = 0; g_far_world = 0; return; }
+    if (!world || world == g_far_world || !g_mid) return; g_far_world = world; g_changes = 0; const DWORD high = Find("$/GraphicOption/LevelBuild_High/Value"); if (!high || *(DWORD*)high != 0x193f1ccu) return;
+    g_far_of[0] = g_mid; g_far_of[1] = high; for (int i = 0; i < 2; ++i) { memcpy(g_far[i], (void*)g_far_of[i], 32); *(float*)(g_far[i] + 0xc) = (i ? *(float*)(high + 0xc) : g_mid_was) * g_lod / 100; }
+    static const char* const LEVEL[] = {"$/MapTerrain/DecorsHabilleur_LevelBuild/Mid", "$/MapTerrain/DecorsHabilleur_LevelBuild/High", "$/MapTerrain/DecorsHabilleur_LevelBuild_Landmark/UltraLow"};
+    for (const char* name : LEVEL) { const DWORD o = Find(name); if (!o || *(DWORD*)o != 0x19c9d38u) continue; for (DWORD i = 8; i < 0x60; i += 4) { const DWORD v = *(DWORD*)(o + i); DWORD vt = 0; if (v && Rd(v, &vt, 4) && vt == 0x19c9d0cu) { for (DWORD k = 8; k < 0x18; k += 4) { DWORD list = 0; if (Rd(v + k, &list, 4) && list > 0x10000) for (int j = 0; j < 8; ++j) Point(list + 4 * j); } } else Point(o + i); } }
+    static int said; if (++said <= 20) Log("scenery: %d distances changed, detailed up to %d, middle up to %d\r\n", g_changes, (int)*(float*)(g_far[1] + 0xc), (int)*(float*)(g_far[0] + 0xc));
+}
 static void Ground(bool on) {
     if (!g_mid) { const DWORD o = Find(GROUND); float v = 0; if (!o || *(DWORD*)o != 0x193f1ccu || (v = *(float*)(o + 0xc)) < 20000 || v > 1e6f) return; g_mid = o; g_mid_was = v; Log("ground: detail up to %d\r\n", (int)v); }
-    const float want = g_mid_was * (on ? g_ground / 100.0f : 1); if (*(float*)(g_mid + 0xc) != want) *(float*)(g_mid + 0xc) = want;
+    const float want = g_mid_was * (on ? g_ground / 100.0f : 1); if (*(float*)(g_mid + 0xc) != want) *(float*)(g_mid + 0xc) = want; Scenery(on);
 }
 static void Mix(Look& out, const Look& a, const Look& b, float t) { const float *x = (const float*)&a, *y = (const float*)&b; float* z = (float*)&out; for (int i = 0; i < NUMBERS; ++i) z[i] = x[i] + (y[i] - x[i]) * t; }
 static float Soft(float t) { t = t < 0 ? 0 : t > 1 ? 1 : t; return t * t * (3 - 2 * t); }
@@ -60,7 +73,7 @@ static int Now(float hour, float cloud, float rain, Look& l) { // returns the sk
     if (g_ground < 100) { l.lamp[0].color[0] *= 1.07f; l.lamp[0].color[2] *= 0.91f; } // see Ground
     return (t < 0.5f ? a : b) + (cloud > 0.5f);
 }
-static int g_want = -1; static float g_start, g_push; static bool g_fast; static bool g_key[4];
+static int g_want = -1; static float g_start;
 static void Sky(int look) {
     if (!g_sky || !g_mesh || look == g_shown) return; const bool same = g_shown >= 0 && KEY[look] == KEY[g_shown]; g_shown = look; if (same) return; char path[80] = "$/M3D/GraphicSettings/sky_preset_RD_"; strcat(path, KEY[look]); if (!Find(path)) { Log("weather: no sky %s\r\n", KEY[look]); return; }
     DWORD fake[16] = {}, file[2] = {}; ((void* (__fastcall*)(DWORD*, void*, const char*))0x4e6b00u)(&fake[6], nullptr, path); // the game's own steps: name -> file -> mesh
@@ -76,7 +89,7 @@ static void __fastcall Apply(DWORD self, void* edx) {
     for (int i = 0; g_ready && i < LOOKS; ++i) { char a[96], b[96]; strcat(strcpy(a, "$/M3D/GraphicSettings/"), LIGHT[i]); strcat(strcpy(b, a), "_PostProcess"); strcat(a, "_light"); g_ready = Read(Find(a), Find(b), P[i]); if (!g_ready) Log("weather off: preset %s is not as expected\r\n", LIGHT[i]); }
     if (g_ready && !strstr(name, "showroom") && !strstr(name, "campagne") && Read(light, near_, g_map)) {
         g_apply = self; g_light = light; g_color[0] = near_; g_color[1] = far_ && *(DWORD*)far_ == 0x19d7900u ? far_ : 0; g_mesh = *(DWORD*)(self + 0x34); g_live = true; g_from = -1; g_shown = -1; g_want = -1; g_last_draw = -1;
-        g_start = strstr(name, "unset") ? 18.6f : strstr(name, "night") ? 21.6f : strstr(name, "orning") ? 7.0f : 11.0f; g_first_cloud = strstr(name, "loud") ? 1.0f : 0.0f; g_hour = g_start; g_push = 0; g_fast = false;
+        g_start = strstr(name, "unset") ? 18.6f : strstr(name, "night") ? 21.6f : strstr(name, "orning") ? 7.0f : 11.0f; g_first_cloud = strstr(name, "loud") ? 1.0f : 0.0f; g_hour = g_start;
         static int said; if (++said <= 40) Log("weather: map light %s, starts at %d o'clock\r\n", strrchr(name, '/') ? strrchr(name, '/') + 1 : name, (int)g_start);
     }
     LeaveCriticalSection(&g_lock);
@@ -87,7 +100,10 @@ static DWORD __fastcall Gone(DWORD self, void* edx, DWORD flags) { EnterCritical
 // The rain. The drops are worked out in rain.h and drawn with the game's own tool for soft rectangles, before everything else of the battle's interface: so they
 // lie over the landscape and below the buttons. The camera hands out its matrix whenever it has changed.
 static const DWORD CAMERA_VT = 0x195a6f0u, CAMERA_FN[2] = {0x5a3d50u, 0x5a3d00u}; static float g_view[16], g_time; static bool g_seen, g_fresh, g_drops; static DWORD g_clock, g_moved; static int g_step = -1; static HWND g_window;
-template <int N> static void __fastcall Camera(DWORD self, void* edx) { ((void (__fastcall*)(DWORD, void*))CAMERA_FN[N])(self, edx); memcpy(g_view, (void*)(self + 0x10), 64); g_seen = true; }
+// The lights need the place of the camera as well, so its matrix may not be the one of a mirror or of another screen: the last ones are kept, and the newest one that fits is taken.
+static struct Eye { DWORD self, when; float m[16]; } g_eye[8]; static volatile LONG g_eyes; static bool g_lights;
+static void Keep(DWORD self) { if (!g_lights) return; int k = 0; for (int i = 0; i < 8; ++i) { if (g_eye[i].self == self) { k = i; break; } if (g_eye[i].when < g_eye[k].when) k = i; } g_eye[k].self = self; memcpy(g_eye[k].m, (void*)(self + 0x10), 64); g_eye[k].when = (DWORD)InterlockedIncrement(&g_eyes); }
+template <int N> static void __fastcall Camera(DWORD self, void* edx) { ((void (__fastcall*)(DWORD, void*))CAMERA_FN[N])(self, edx); memcpy(g_view, (void*)(self + 0x10), 64); g_seen = true; Keep(self); }
 static float Dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static bool View(RainView& v) { // rows of the matrix from the world to the window: right, up, depth, distance. The distance row must have the length one
     float m[4][3]; for (int turned = 0; turned < 2; ++turned) {
@@ -97,52 +113,114 @@ static bool View(RainView& v) { // rows of the matrix from the world to the wind
     }
     return false;
 }
+static bool Small(float v) { return v > -1.6f && v < 1.6f; }
+static void Triangles(DWORD to, DWORD tool, float width, float height, const RainPoint* point, int points, const unsigned* number, int numbers) {
+    if (!points) return; // as the tool itself does it (10df630): a layer below all that follows, the bag of triangles for this layer, room in it
+    const DWORD stack = *(DWORD*)(to + 0x40); const float all[4] = {0, 0, width, height}; const DWORD layer = ((DWORD (__fastcall*)(DWORD, void*, DWORD, const float*, int))*(DWORD*)(*(DWORD*)stack + 0x28))(stack, nullptr, to, all, 1);
+    const DWORD bags = ((DWORD (__fastcall*)(DWORD))0x10e2f90u)(stack), bag = *(DWORD*)((DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD, int))0x10e3370u)(bags, nullptr, *(DWORD*)0x200e2a0u, *(DWORD*)(tool + 0xc), 4); if (!bag) return;
+    struct { RainPoint* point; void* number; DWORD small_, base, id; } room = {}; ((void (__fastcall*)(DWORD, void*, void*, int, int, int, DWORD))**(DWORD**)bag)(bag, nullptr, &room, points, numbers, 2, layer); if (!room.point || !room.number) return;
+    memcpy(room.point, point, points * sizeof(RainPoint));
+    if (*(DWORD*)(to + 0x30)) { // three rows from the pixels of this part to the picture. A part that is shifted for itself is not for us, one that brings pixels to -1..1 is.
+        const float* m = (const float*)to; const float a = m[3], b = m[7], c = m[0] * width + m[1] * height + m[3], d = m[4] * width + m[5] * height + m[7]; const bool use = Small(a) && Small(b) && Small(c) && Small(d) && (c - a > 1 || a - c > 1);
+        static int said; if (++said <= 3) Log("overlay: corners go to %d,%d and %d,%d thousandths: %s\r\n", (int)(a * 1000), (int)(b * 1000), (int)(c * 1000), (int)(d * 1000), use ? "used" : "left alone");
+        if (use) for (int i = 0; i < points; ++i) { const float x = point[i].x, y = point[i].y; room.point[i].x = m[0] * x + m[1] * y + m[3]; room.point[i].y = m[4] * x + m[5] * y + m[7]; room.point[i].z = m[8] * x + m[9] * y + m[11]; }
+    }
+    if (room.small_) for (int i = 0; i < numbers; ++i) ((WORD*)room.number)[i] = (WORD)(room.base + number[i]); else for (int i = 0; i < numbers; ++i) ((DWORD*)room.number)[i] = room.base + number[i];
+}
+static DWORD Tool() { static DWORD tool; if (!tool) { tool = Find("$/UserInterface/UIUniformAntiAliasedDrawer"); if (!tool || *(DWORD*)tool != 0x19eae7cu) { tool = 0; static int said; if (++said == 1) Log("rain: no drawing tool\r\n"); } } return tool; }
+// ---- lights in towns ---- The places come from the map itself: in every step some places on a grid are asked for their kind of ground, and where it is "building" a light
+// is put with some luck. It only reads, and nothing of the battle depends on it. The grid is walked in jumps, so all towns fill up evenly within the first minutes.
+static Lamp3 g_lamp[LAMPS]; static int g_lamps, g_grid[2], g_all, g_jump; static float g_map0[2]; static DWORD g_lamp_world, g_grid_at; static const float GRID = 1900; static int g_kinds[256]; // what was found, for the log
+static float GroundAt(const float* at) { return ((float (__fastcall*)(DWORD, void*, const float*, DWORD))0xbb0ec0u)(*(DWORD*)WORLD, nullptr, at, 0); }
+// Found once, the lights of a map are kept in wgrd_data\\lights_<map>.bin; the number is made of the size of the map and its hills. Deleting these files is safe.
+struct LampFile { DWORD sign, key, count; }; static DWORD g_lamp_key; static const DWORD LAMP_SIGN = 0x34504d4c;
+static bool LampKept(bool write) {
+    if (write && !g_lamps) return false; // nothing found: ask again next time
+    wchar_t name[48], path[MAX_PATH]; wsprintfW(name, L"wgrd_data\\lights_%08x.bin", g_lamp_key); if (!Beside(name, path)) return false; DWORD n = 0; LampFile h = {LAMP_SIGN, g_lamp_key, (DWORD)g_lamps}; bool good = false;
+    const HANDLE f = CreateFileW(path, write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ, nullptr, write ? CREATE_ALWAYS : OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return false;
+    if (write) good = WriteFile(f, &h, sizeof h, &n, nullptr) && WriteFile(f, g_lamp, h.count * sizeof(Lamp3), &n, nullptr);
+    else if (ReadFile(f, &h, sizeof h, &n, nullptr) && n == sizeof h && h.sign == LAMP_SIGN && h.key == g_lamp_key && h.count && h.count <= (DWORD)LAMPS && ReadFile(f, g_lamp, h.count * sizeof(Lamp3), &n, nullptr) && n == h.count * sizeof(Lamp3)) { g_lamps = (int)h.count; good = true; }
+    CloseHandle(f); return good;
+}
+// The map answers with the key of a kind of ground (one bit). The object behind the key, a TGameplayTerrain, has its number SDBMask at +0x6c.
+static DWORD GroundKind(DWORD key) {
+    static struct { DWORD key, kind; } K[32]; static int n; static DWORD was; const DWORD all = *(DWORD*)0x2026174u; if (all != was) { was = all; n = 0; } for (int i = 0; i < n; ++i) if (K[i].key == key) return K[i].kind;
+    DWORD kind = 0; const DWORD o = all ? ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xab06f0u)(all, nullptr, key) : 0; if (!o || !Rd(o + 0x6c, &kind, 4) || kind > 255) kind = 0;
+    static int said; if (++said <= 40) Log("  ground key %x is kind %d\r\n", key, kind); if (n < 32) K[n++] = {key, kind}; return kind;
+}
+static void LampStep() {
+    const DWORD w = *(DWORD*)WORLD, land = w ? *(DWORD*)(w + 0x28) : 0; if (!g_lights || !land) return; static int last; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); static LARGE_INTEGER every, a, b; static DWORD dice; if (!every.QuadPart) QueryPerformanceFrequency(&every);
+    if (w != g_lamp_world || now < last) {
+        g_lamps = 0; memset(g_kinds, 0, sizeof g_kinds); g_lamp_world = w; g_grid_at = 0; const float* m = (const float*)(land + 4); g_map0[0] = m[0]; g_map0[1] = m[1]; g_grid[0] = (int)((m[2] - m[0]) / GRID); g_grid[1] = (int)((m[3] - m[1]) / GRID); g_all = 0; dice = 12345;
+        if (g_grid[0] > 10 && g_grid[1] > 10 && g_grid[0] < 4000 && g_grid[1] < 4000) { g_all = g_grid[0] * g_grid[1]; g_jump = (int)(g_all * 0.618f) | 1; for (;; g_jump += 2) { int x = g_all, y = g_jump; while (y) { const int t = x % y; x = y; y = t; } if (x == 1) break; } }
+        g_lamp_key = 2166136261u; auto mix = [](float v) { const int i = (int)v; for (int k = 0; k < 4; ++k) g_lamp_key = (g_lamp_key ^ (i >> 8 * k & 0xff)) * 16777619u; }; for (int i = 0; i < 4; ++i) mix(m[i]);
+        for (int i = 0; i < 400; ++i) { const float at[3] = {m[0] + (m[2] - m[0]) * (i % 20 + 0.5f) / 20, m[1] + (m[3] - m[1]) * (i / 20 + 0.5f) / 20, 0}; mix(GroundAt(at)); }
+        if (g_all && LampKept(false)) { g_grid_at = g_all; Log("lights: %d in towns, known from an earlier battle\r\n", g_lamps); }
+    }
+    last = now; if ((int)g_grid_at >= g_all || g_lamps >= LAMPS) return; QueryPerformanceCounter(&a);
+    do for (int i = 0; i < 64 && (int)g_grid_at < g_all && g_lamps < LAMPS; ++i, ++g_grid_at) {
+        const int k = (int)((unsigned long long)g_grid_at * g_jump % g_all); auto luck = [&] { dice = dice * 1664525u + 1013904223u; return (dice >> 8) * (1 / 16777216.0f); };
+        alignas(16) float at[4] = {g_map0[0] + (k % g_grid[0] + luck()) * GRID, g_map0[1] + (k / g_grid[0] + luck()) * GRID, 0, 0}; const float chance = luck(), up = luck(), own = luck(), hue = luck(); DWORD kind = 0;
+        if (!((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(at, &kind, 0, 0)) continue; kind = GroundKind(kind); ++g_kinds[kind]; if (kind != 46 && kind != 62 && kind != 66 && kind != 70 && kind != 74) continue; if (chance > 0.6f) continue; // the five heights of buildings
+        { const float* m = (const float*)(land + 4); const float EDGE = 12000; if (at[0] < m[0] + EDGE || at[1] < m[1] + EDGE || at[0] > m[2] - EDGE || at[1] > m[3] - EDGE) continue; } // the rim of the map is marked as "building" too
+        const float high = kind == 46 ? 5 : kind == 62 ? 7 : kind == 66 ? 9 : kind == 70 ? 11 : 20; Lamp3 l; l.p[0] = at[0]; l.p[1] = at[1]; l.p[2] = GroundAt(at) + (2.5f + up * (high - 2.5f)) * LAMP_METRE; l.own = (unsigned char)(own * 255); l.hue = hue < 0.5f ? 0 : hue < 0.72f ? 1 : hue < 0.9f ? 2 : 3; l.seen = 128; g_lamp[g_lamps] = l; ++g_lamps;
+    } while ((int)g_grid_at < g_all && g_lamps < LAMPS && (QueryPerformanceCounter(&b), (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < (LampShare(g_hour) > 0 ? 25 : 3))); // on a map that starts at night they are wanted at once
+    if ((int)g_grid_at >= g_all || g_lamps >= LAMPS) { g_grid_at = g_all; LampKept(true); static int said; if (++said <= 40) Log("lights: %d in towns, %d of %d places asked, step %d\r\n", g_lamps, (int)g_grid_at, g_all, now); if (said <= 40) for (int i = 0; i < 256; ++i) if (g_kinds[i] > g_all / 2000) Log("  ground %d: %d\r\n", i, g_kinds[i]); }
+}
+static bool Seen(LampView& v, float* eye) { // the newest camera that stands above the map; eye: its place
+    int order[8]; for (int i = 0; i < 8; ++i) { order[i] = i; for (int k = i; k && g_eye[order[k]].when > g_eye[order[k - 1]].when; --k) { const int t = order[k]; order[k] = order[k - 1]; order[k - 1] = t; } }
+    const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4);
+    for (int o : order) { if (!g_eye[o].self) continue; float M[16]; memcpy(M, g_eye[o].m, 64); for (int turned = 0; turned < 2; ++turned) {
+        float R[4][4]; for (int r = 0; r < 4; ++r) for (int c = 0; c < 4; ++c) R[r][c] = turned ? M[c * 4 + r] : M[r * 4 + c]; const float n = Dot(R[3], R[3]), p = Dot(R[0], R[0]), q = Dot(R[1], R[1]), x = Dot(R[0], R[3]), y = Dot(R[1], R[3]), z = Dot(R[0], R[1]);
+        if (!(n > 0.98f && n < 1.02f && p > 0.05f && p < 400 && q > 0.05f && q < 400 && x * x < 0.0025f * p && y * y < 0.0025f * q && z * z < 0.0025f * p * q)) continue; const float wide = v.width / v.height, is = q / p / (wide * wide); if (is < 0.9f || is > 1.1f) continue;
+        for (int k = 0; k < 3; ++k) eye[k] = -(R[0][k] * R[0][3] / p + R[1][k] * R[1][3] / q + R[3][k] * R[3][3] / n); if (!(eye[0] > m[0] - 6e5f && eye[0] < m[2] + 6e5f && eye[1] > m[1] - 6e5f && eye[1] < m[3] + 6e5f && eye[2] < 6e6f && eye[2] > GroundAt(eye))) continue;
+        memcpy(v.right, R[0], 16); memcpy(v.up, R[1], 16); memcpy(v.away, R[3], 16); return true;
+    } }
+    return false;
+}
+static void Lamps(DWORD to) {
+    static RainPoint point[LAMPS_SHOWN * LAMP_POINTS]; static unsigned number[LAMPS_SHOWN * LAMP_NUMBERS]; static int turn, said; const float share = LampShare(g_hour); const int count = g_lamp_world == *(DWORD*)WORLD ? g_lamps : 0; RECT r; if (share <= 0 || !count || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return;
+    const DWORD tool = Tool(); LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; if (!tool) return; if (!Seen(v, eye)) { if (++said <= 3) Log("lights: no camera fits\r\n"); return; }
+    turn = (turn + 1) % 24; for (int i = turn; i < count; i += 24) { // is a hill in the way? One light in 24 for every picture, so it takes a moment and goes softly
+        Lamp3& l = g_lamp[i]; const float d = v.away[0] * l.p[0] + v.away[1] * l.p[1] + v.away[2] * l.p[2] + v.away[3]; bool open = true; if (d < 3000) continue;
+        for (int k = 1; k < 9 && open; ++k) { const float f = k * k / 81.0f * 0.98f + 0.01f, at[3] = {l.p[0] + (eye[0] - l.p[0]) * f, l.p[1] + (eye[1] - l.p[1]) * f, l.p[2] + (eye[2] - l.p[2]) * f}; if (GroundAt(at) > at[2]) open = false; }
+        const int s = l.seen + (open ? 90 : -90); l.seen = (unsigned char)(s < 0 ? 0 : s > 255 ? 255 : s);
+    }
+    int wanted; const int n = LampBuild(g_lamp, count, v, share, 1 - 0.35f * g_rain, point, number, wanted); Triangles(to, tool, v.width, v.height, point, n * LAMP_POINTS, number, n * LAMP_NUMBERS);
+    static DWORD told; const DWORD now = GetTickCount(); if (now - told > 30000) { told = now; Log("lights: %d of %d drawn, %d on the screen, camera %d,%d,%d\r\n", n, count, wanted, (int)eye[0], (int)eye[1], (int)eye[2]); }
+}
 static void Rain(DWORD to) {
     static RainPoint point[RAIN_SHOWN * 5]; static unsigned number[RAIN_SHOWN * 12]; static DWORD tool; static float share = 1; static int said; static LARGE_INTEGER every;
     RainView v; RECT r; if (!g_seen || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return;
     if (!View(v)) { if (++said == 1) Log("rain: the camera is not as expected\r\n"); return; } v.width = (float)r.right; v.height = (float)r.bottom;
-    if (!tool) { tool = Find("$/UserInterface/UIUniformAntiAliasedDrawer"); if (!tool || *(DWORD*)tool != 0x19eae7cu) { tool = 0; if (++said == 1) Log("rain: no drawing tool\r\n"); return; } }
+    if (!(tool = Tool())) return;
     const DWORD now = GetTickCount(), past = now - g_clock; g_clock = now; const int step = *(int*)(*(DWORD*)CLOCK + 0xd0); if (step != g_step) { g_step = step; g_moved = now; }
     if (now - g_moved < 700) g_time += (past > 100 ? 100 : past) * 0.001f; if (g_time > 3000) g_time = 0; // the rain stands still while the game is paused
     const float day = g_hour < 5 || g_hour > 21 ? 0 : g_hour < 7 ? (g_hour - 5) / 2 : g_hour > 19 ? (21 - g_hour) / 2 : 1; const RainSky sky = {g_time, g_rain, {2.0f, 0.9f, 0}, 0.55f + 0.42f * day};
     LARGE_INTEGER a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a); const int n = RainBuild(v, sky, share, point, number); QueryPerformanceCounter(&b); const float ms = (float)(b.QuadPart - a.QuadPart) * 1000 / (float)every.QuadPart;
     if (ms > 2.5f && share > 0.35f) share *= 0.97f; else if (ms < 1.6f && share < 1) share *= 1.005f; if (share > 1) share = 1; // a slow computer gets fewer drops instead of fewer pictures
-    if (n) { // as the tool itself does it (10df630): a layer below all that follows, the bag of triangles for this layer, room in it
-        const DWORD stack = *(DWORD*)(to + 0x40); const float all[4] = {0, 0, v.width, v.height}; const DWORD layer = ((DWORD (__fastcall*)(DWORD, void*, DWORD, const float*, int))*(DWORD*)(*(DWORD*)stack + 0x28))(stack, nullptr, to, all, 1);
-        const DWORD bags = ((DWORD (__fastcall*)(DWORD))0x10e2f90u)(stack), bag = *(DWORD*)((DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD, int))0x10e3370u)(bags, nullptr, *(DWORD*)0x200e2a0u, *(DWORD*)(tool + 0xc), 4); if (!bag) return;
-        struct { RainPoint* point; void* number; DWORD small_, base, id; } room = {}; ((void (__fastcall*)(DWORD, void*, void*, int, int, int, DWORD))**(DWORD**)bag)(bag, nullptr, &room, n * 5, n * 12, 2, layer); if (!room.point || !room.number) return;
-        memcpy(room.point, point, n * 5 * sizeof(RainPoint)); if (room.small_) for (int i = 0; i < n * 12; ++i) ((WORD*)room.number)[i] = (WORD)(room.base + number[i]); else for (int i = 0; i < n * 12; ++i) ((DWORD*)room.number)[i] = room.base + number[i];
-    }
+    Triangles(to, tool, v.width, v.height, point, n * 5, number, n * 12);
     static DWORD last; if (n && now - last > 20000) { last = now; Log("rain: %d drops, %d us, share %d%%, power %d%%, window %d x %d\r\n", n, (int)(ms * 1000), (int)(share * 100), (int)(g_rain * 100), r.right, r.bottom); }
 }
 }
 using namespace weather;
 void WeatherStep(int now, DWORD dice) { // once per simulation step, five times a second; dice: made of the places of all units
     if (!g_on || !g_live) return;
-    if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
-    if (g_change && now % 900 == 0 && now - g_from > 100) { // every three minutes
-        dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && d >= 72; g_fast = false; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
+    LampStep(); if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
+    if (g_change && now % 1800 == 0 && now - g_from > 100) { // every six minutes
+        dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && d >= 72; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
         static int said; if (++said <= 200) Log("weather: step %d, %s next (dice %d)\r\n", now, wet ? "rain" : g_cloud_to > 0 ? "clouds" : "clear sky", d);
     }
-    const float s = g_fast ? 1 / 15.0f : 1 / 175.0f; g_cloud = g_cloud < g_cloud_to ? (g_cloud + s > g_cloud_to ? g_cloud_to : g_cloud + s) : (g_cloud - s < g_cloud_to ? g_cloud_to : g_cloud - s); const float goal = g_cloud > 0.7f ? g_rain_to : 0; g_rain = g_rain < goal ? (g_rain + s > goal ? goal : g_rain + s) : (g_rain - s < goal ? goal : g_rain - s);
+    const float s = 1 / 350.0f; g_cloud = g_cloud < g_cloud_to ? (g_cloud + s > g_cloud_to ? g_cloud_to : g_cloud + s) : (g_cloud - s < g_cloud_to ? g_cloud_to : g_cloud - s); const float goal = g_cloud > 0.7f ? g_rain_to : 0; g_rain = g_rain < goal ? (g_rain + s > goal ? goal : g_rain + s) : (g_rain - s < goal ? goal : g_rain - s);
 }
-// Keys to try things out: Ctrl + Alt + W: clear sky, clouds, rain, and so on. Ctrl + Alt + H: two hours later. Ctrl + Alt + F: burning units on or off. Ctrl + Alt + G: how far the ground is drawn in detail (45, 15, 100 percent). They change only this player's picture.
-static bool Down(int key) { return (GetAsyncKeyState(key) & 0x8000) != 0; }
-static void Keys() {
-    DWORD pid = 0; const HWND front = GetForegroundWindow(); GetWindowThreadProcessId(front, &pid); if (pid == GetCurrentProcessId()) g_window = front; const bool both = pid == GetCurrentProcessId() && Down(VK_CONTROL) && Down(VK_MENU), now[4] = {both && Down('W'), both && Down('H'), both && Down('F'), both && Down('G')};
-    if (now[0] && !g_key[0]) { g_fast = true; if (g_cloud_to < 0.5f) { g_cloud_to = 1; g_rain_to = 0; } else if (g_rain_to < 0.5f && g_rains) g_rain_to = 1; else g_cloud_to = g_rain_to = 0; Log("weather: key, %s\r\n", g_rain_to > 0 ? "rain" : g_cloud_to > 0 ? "clouds" : "clear sky"); }
-    if (now[1] && !g_key[1]) { g_push += g_hour >= RISE && g_hour < SET ? 2 : 1; if (g_push > WHOLE) g_push -= WHOLE; g_last_draw = -1; Log("weather: key, two hours later\r\n"); }
-    if (now[2] && !g_key[2]) { g_fire = g_fire ? 0 : 35; Log("weather: key, burning units %s\r\n", g_fire ? "on" : "off"); }
-    if (now[3] && !g_key[3]) { g_ground = g_ground == 100 ? 45 : g_ground > 20 ? 15 : 100; g_last_draw = -1; Log("ground: key, detail %d%%\r\n", g_ground); }
-    for (int i = 0; i < 4; ++i) g_key[i] = now[i];
-}
+static void Window() { DWORD pid = 0; const HWND front = GetForegroundWindow(); GetWindowThreadProcessId(front, &pid); if (pid == GetCurrentProcessId()) g_window = front; } // for the size of the picture
 static DWORD g_painter; // the thread that draws. Only it may take the old sky away: any other one would do so in the middle of a picture
 void WeatherDraw() { // before a picture of the battle
     g_painter = GetCurrentThreadId(); g_fresh = true;
-    if (!g_on || !g_live || g_from < 0 || !*(DWORD*)CLOCK) return; Keys(); const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now == g_last_draw || (!g_fast && g_last_draw >= 0 && now / 5 == g_last_draw / 5)) return; /* once a second is enough: every change makes the game work out its light cube again */ EnterCriticalSection(&g_lock);
+    if (!g_on || !g_live || g_from < 0 || !*(DWORD*)CLOCK) return; Window(); const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now == g_last_draw || (g_last_draw >= 0 && now / 5 == g_last_draw / 5)) return; /* once a second is enough: every change makes the game work out its light cube again */ EnterCriticalSection(&g_lock);
     if (g_live) {
-        g_last_draw = now; const float gone = (now - g_from) / 5.0f; g_hour = Later(g_start, (g_cycle ? gone / g_day * WHOLE : 0) + g_push);
-        Look l; const int sky = Now(g_hour, g_cloud, g_rain, l); const float in = g_push > 0 || g_fast ? 1 : Soft(gone / 40); if (in < 1) { Look own = g_map; Mix(l, own, l, in); } // starts with the map's own look
+        g_last_draw = now; const float gone = (now - g_from) / 5.0f; g_hour = Later(g_start, g_cycle ? gone / g_day * WHOLE : 0);
+        Look l; const int sky = Now(g_hour, g_cloud, g_rain, l); const float in = Soft(gone / 40); if (in < 1) { Look own = g_map; Mix(l, own, l, in); } // starts with the map's own look
         static int said, was = -1; if ((int)g_hour != was && ++said <= 300) { was = (int)g_hour; Log("weather: %d o'clock, step %d, clouds %d, rain %d\r\n", was, now, (int)(g_cloud * 100), (int)(g_rain * 100)); }
         Ground(true); Write(l); if (in >= 1 || g_shown < 0) { if (in < 1) g_shown = sky; else g_want = sky; }
     }
@@ -151,18 +229,35 @@ void WeatherDraw() { // before a picture of the battle
 void WeatherPump() { // while the game reads its keyboard and mouse, between two pictures: its own command that loads a map's look anew runs there too
     if (!g_on || !g_live || g_want < 0 || g_want == g_shown || GetCurrentThreadId() != g_painter) return; EnterCriticalSection(&g_lock); if (g_live && g_want >= 0) Sky(g_want); LeaveCriticalSection(&g_lock);
 }
-void RainDraw(DWORD to) { // for every part of the interface that is drawn; the first one of a picture draws the rain
-    if (!g_fresh || !g_drops || !g_live || g_from < 0 || !*(DWORD*)WORLD || !*(DWORD*)CLOCK || GetCurrentThreadId() != g_painter || !to || *(DWORD*)(to + 0x30)) return; g_fresh = false; if (g_rain > 0.02f) Rain(to);
+// Where in a picture? The interface collects its parts in a manager of layers and asks it for a layer for every part. When it has collected nothing yet (number of parts, +0x44, set to 0 for every picture), this is the first
+// part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
+static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
+static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
+static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
+    if (!g_overlay_busy && Ready() && to) {
+        int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }
+        const DWORD now = GetTickCount(); g_layer[k].seen = now;
+        if (!*(DWORD*)(self + 0x44)) {
+            g_layer[k].last = g_layer[k].now; g_layer[k].now = 0; bool most = g_layer[k].last > 0; for (int i = 0; i < 8; ++i) if (i != k && g_layer[i].self && now - g_layer[i].seen < 500 && g_layer[i].last > g_layer[k].last) most = false;
+            if (most) { g_overlay_at = now; Overlay(to); static int said; static DWORD told; if (now - told > 30000 && ++said <= 20) { told = now; for (auto& l : g_layer) if (l.self && now - l.seen < 500) Log("overlay: layers %08x with %d parts%s\r\n", l.self, l.last, l.self == self ? ", used" : ""); } }
+        }
+        ++g_layer[k].now;
+    }
+    return ((DWORD (__fastcall*)(DWORD, void*, DWORD, const float*, DWORD))LAYER_FN)(self, edx, to, rect, flag);
+}
+void RainDraw(DWORD to) { // the older way, with the name labels: only if the one above does not draw
+    if (!Ready() || !to || !g_fresh || GetTickCount() - g_overlay_at < 1000) return; static int said; if (++said == 1) Log("overlay: with the name labels\r\n"); g_fresh = false; Overlay(to);
 }
 DWORD FindObject(const char* path) { return Find(path); }
-int FirePercent() { return g_fire; }
-// weather.txt:  day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>
+int FirePoints() { return g_fire; }
+// weather.txt:  lod <percent: distance up to which houses and trees have their better models>   day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   lights <1: towns are lit at night>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>
 bool WeatherStart() {
     static char text[2048]; if (!ReadData(L"wgrd_data\\weather.txt", text, sizeof text)) { g_fire = 0; Log("weather: no data file\r\n"); return false; }
     char *at = text, *w[2]; int n, v; while ((n = NextLine(at, w, 2)) >= 0) {
         if (n != 2 || !Number(w[1], v) || v < 0) { Log("weather: bad data line\r\n"); g_fire = 0; return false; }
-        if (!strcmp(w[0], "day")) { g_cycle = v > 0; g_day = 60.0f * (v < 5 ? 5 : v); } else if (!strcmp(w[0], "change")) g_change = v != 0; else if (!strcmp(w[0], "rain")) g_rains = v != 0; else if (!strcmp(w[0], "sky")) g_sky = v != 0; else if (!strcmp(w[0], "ground")) g_ground = v < 5 ? 5 : v > 100 ? 100 : v; else if (!strcmp(w[0], "fire")) g_fire = v > 90 ? 90 : v; else { Log("weather: unknown word %s\r\n", w[0]); g_fire = 0; return false; }
+        if (!strcmp(w[0], "day")) { g_cycle = v > 0; g_day = 60.0f * (v < 5 ? 5 : v); } else if (!strcmp(w[0], "change")) g_change = v != 0; else if (!strcmp(w[0], "rain")) g_rains = v != 0; else if (!strcmp(w[0], "sky")) g_sky = v != 0; else if (!strcmp(w[0], "lights")) g_lights = v != 0; else if (!strcmp(w[0], "ground")) g_ground = v < 5 ? 5 : v > 100 ? 100 : v; else if (!strcmp(w[0], "lod")) g_lod = v < 100 ? 100 : v > 300 ? 300 : v; else if (!strcmp(w[0], "missile")) MissileFuel(v < 1000 ? 1000 : v > 90000 ? 90000 : v); else if (!strcmp(w[0], "fire")) g_fire = v > 90 ? 90 : v; else { Log("weather: unknown word %s\r\n", w[0]); g_fire = 0; return false; }
     }
-    InitializeCriticalSection(&g_lock); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
-    g_on = Swap(APPLY_SLOT, APPLY_FN, (void*)&Apply, "weather") && Swap(GONE_SLOT, GONE_FN, (void*)&Gone, "weather, end of a map"); if (g_on) g_drops = Swap(CAMERA_VT + 48, CAMERA_FN[0], (void*)&Camera<0>, "rain") && Swap(CAMERA_VT + 52, CAMERA_FN[1], (void*)&Camera<1>, "rain, camera"); return g_on;
+    InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
+    g_on = Swap(APPLY_SLOT, APPLY_FN, (void*)&Apply, "weather") && Swap(GONE_SLOT, GONE_FN, (void*)&Gone, "weather, end of a map"); if (g_on) g_drops = Swap(CAMERA_VT + 48, CAMERA_FN[0], (void*)&Camera<0>, "rain") && Swap(CAMERA_VT + 52, CAMERA_FN[1], (void*)&Camera<1>, "rain, camera"); if (g_drops) Swap(LAYER_SLOT, LAYER_FN, (void*)&Layer, "rain and lights in every picture"); return g_on;
 }

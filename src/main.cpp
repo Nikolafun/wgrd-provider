@@ -1,6 +1,7 @@
 // WGRD provider for Wargame: Red Dragon, game revision 131545. Seven independent features; each one starts only when its
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
+#include <tlhelp32.h>
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE;
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -50,6 +51,31 @@ bool Hex(const char* w, BYTE* out, int bytes) {
     }
     return !w[2 * bytes];
 }
+static void Callers(const DWORD* s, int words, int most) { // return addresses of the game and of this file
+    const DWORD low = (DWORD)g_self; int n = 0; for (int i = 0; i < words && n < most; ++i) { const DWORD v = s[i]; const bool own = v > low && v < low + 0x60000; BYTE b[6];
+        if (((v > 0x401000 && v < 0x1880000) || own) && Rd(v - 6, b, 6) && (b[1] == 0xe8 || (b[4] == 0xff && (b[5] & 0x38) == 0x10) || (b[3] == 0xff && (b[4] & 0x38) == 0x10) || (b[0] == 0xff && (b[1] & 0x38) == 0x10))) { Log(own ? " dll+%x" : " %x", own ? v - low : v); ++n; } }
+}
+// When the game stands still for ten seconds, the log gets what every thread is doing and who holds our locks. It only looks: each thread is stopped for the moment of the copy.
+static struct { CRITICAL_SECTION* lock; const char* name; } g_watched[8]; static int g_watching; static volatile DWORD g_beat[2], g_who[2];
+void Watched(CRITICAL_SECTION* lock, const char* name) { if (g_watching < 8) g_watched[g_watching++] = {lock, name}; }
+void Beat(int who) { g_beat[who] = GetTickCount(); g_who[who] = GetCurrentThreadId(); }
+static BOOL CALLBACK Mine(HWND w, LPARAM to) { DWORD pid = 0; GetWindowThreadProcessId(w, &pid); if (pid != GetCurrentProcessId() || !IsWindowVisible(w)) return TRUE; *(HWND*)to = w; return FALSE; }
+static void Report(DWORD still) {
+    const DWORD now = GetTickCount(); Log("FREEZE: the game has not answered for %d s, last simulation step %d ms ago (thread %d), last picture %d ms ago (thread %d)\r\n", still / 1000, g_beat[0] ? now - g_beat[0] : 0, g_who[0], g_beat[1] ? now - g_beat[1] : 0, g_who[1]);
+    for (int i = 0; i < g_watching; ++i) if (const DWORD t = (DWORD)g_watched[i].lock->OwningThread) Log("  lock %s is held by thread %d\r\n", g_watched[i].name, t);
+    const HANDLE all = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0); if (all == INVALID_HANDLE_VALUE) return; THREADENTRY32 e; e.dwSize = sizeof e; static DWORD stack[0x600]; int shown = 0;
+    for (BOOL ok = Thread32First(all, &e); ok && shown < 80; ok = Thread32Next(all, &e)) {
+        if (e.th32OwnerProcessID != GetCurrentProcessId() || e.th32ThreadID == GetCurrentThreadId()) continue; const HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, e.th32ThreadID); if (!t) continue;
+        CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL; SIZE_T got = 0; bool have = false; if (SuspendThread(t) != (DWORD)-1) { have = GetThreadContext(t, &c); for (SIZE_T n = sizeof stack; have && n >= 256 && !got; n /= 2) if (Rd(c.Esp, stack, n)) got = n; ResumeThread(t); } CloseHandle(t);
+        if (have) { ++shown; Log("  thread %d at %x:", e.th32ThreadID, c.Eip); Callers(stack, (int)(got / 4), 24); Log("\r\n"); }
+    }
+    CloseHandle(all);
+}
+static DWORD WINAPI Watch(LPVOID) {
+    DWORD since = 0; int said = 0; bool told = false;
+    for (;; Sleep(1000)) { HWND w = nullptr; EnumWindows(Mine, (LPARAM)&w); const bool hung = w && IsHungAppWindow(w); const DWORD now = GetTickCount();
+        if (!hung) { if (told) Log("FREEZE: over after %d s\r\n", (now - since) / 1000); since = now; told = false; } else if (!told && now - since > 10000 && said < 6) { told = true; ++said; Report(now - since); Sleep(3000); Report(GetTickCount() - since); } } // twice: a thread that runs in a circle is at another place then
+}
 // When the game crashes, the log gets the place: code address, the address it could not use, registers and the callers on the stack.
 static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     static LONG said; const EXCEPTION_RECORD* r = e->ExceptionRecord; const CONTEXT* c = e->ContextRecord;
@@ -59,16 +85,13 @@ static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &m) && m) GetModuleFileNameA(m, name, sizeof name);
     const char* s = strrchr(name, '\\'); Log("CRASH %x at %x (%s+%x) touching %x, thread %d\r\n", r->ExceptionCode, c->Eip, s ? s + 1 : name, c->Eip - (DWORD)m, r->NumberParameters > 1 ? (DWORD)r->ExceptionInformation[1] : 0, GetCurrentThreadId());
     Log("  ax %x bx %x cx %x dx %x si %x di %x bp %x sp %x\r\n  from", c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
-    int n = 0; DWORD low = (DWORD)g_self; for (DWORD a = c->Esp; a < c->Esp + 0x1800 && n < 40; a += 4) {
-        DWORD v; if (!Rd(a, &v, 4)) break; BYTE b[6];
-        if (((v > 0x401000 && v < 0x1880000) || (v > low && v < low + 0x40000)) && Rd(v - 6, b, 6) && (b[1] == 0xe8 || (b[4] == 0xff && (b[5] & 0x38) == 0x10) || (b[3] == 0xff && (b[4] & 0x38) == 0x10) || (b[0] == 0xff && (b[1] & 0x38) == 0x10))) { Log(v > low && v < low + 0x40000 ? " dll+%x" : " %x", v > low && v < low + 0x40000 ? v - low : v); ++n; }
-    }
+    static DWORD stack[0x600]; SIZE_T got = 0; for (SIZE_T n = sizeof stack; n >= 256 && !got; n /= 2) if (Rd(c->Esp, stack, n)) got = n; Callers(stack, (int)(got / 4), 40);
     Log("\r\n"); return EXCEPTION_CONTINUE_SEARCH;
 }
 extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runtime) {
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider 1.31.0-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
+    Log("provider 1.45.0-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }

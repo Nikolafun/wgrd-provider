@@ -7,17 +7,19 @@
 // code sets. Runs only inside the simulation step (0.2 s), with simulation values and basic arithmetic.
 // A plane is recognised by its flying height (LowAltitudeFlyingAltitude in the NDF data), given in wgrd_data\cargo.txt.
 namespace cargo {
+static void AtBase(struct Plane& p, DWORD o); static void Runways(); static DWORD CompanyModule(DWORD id);
 static const DWORD STEP_SLOT = 0x19ba3fcu + 31 * 4, STEP_FN = 0xcf1670u, STATE_FN = 0xcd7110u, WRITE_FN = 0xcd1ab0u, UNIT_FN = 0xb9c4b0u;
 static const DWORD GROUND_FN = 0xbb0ec0u, FREE_FN = 0xae3300u, TIME_FN = 0xbb04d0u, WORLD = 0x201d31cu, CLOCK = 0x201d318u;
 struct Out { float move[2], height, speed[3], pad[2], rot[4], spin[3], end; }; // what the game's flight code returns, in units of 215
 static_assert(offsetof(Out, rot) == 0x20 && offsetof(Out, spin) == 0x30, "helicopter result layout");
 struct Target { DWORD vt; BYTE vertical, done; WORD pad; float speed, dir[2]; DWORD a, b, c; float (*point)[3]; DWORD count; };
 static_assert(offsetof(Target, point) == 0x20 && offsetof(Target, count) == 0x24, "helicopter target layout");
-static const float DT = 0.2f, UNIT = 215.0f, TURN = 0.07f, FINAL_SLOPE = 0.17f, RUN = 60000.0f, STOP_RUN = 52000.0f, FINAL = 135000.0f, SLOW = 14000.0f, REACHED = 15000.0f, ORBIT = 62000.0f;
+static const float DT = 0.2f, CUT = -0.3f, UNIT = 215.0f, TURN = 0.14f, FINAL_SLOPE = 0.17f, RUN = 60000.0f, STOP_RUN = 52000.0f, FINAL = 85000.0f, SLOW = 14000.0f, REACHED = 15000.0f, ORBIT = 48000.0f;
 enum Mode { GROUND, ROLL, CLIMB, FLY, CIRCUIT, APPROACH, ROLLOUT };
 static const char* const NAME[] = {"on the ground", "takeoff", "climbing", "flying", "landing circuit", "approach", "touch-down"};
-struct Plane { DWORD o, unit; int seen; bool air; Mode mode; float hx, hy, speed, pitch, bank, dx, dy, tx, ty, side, brake, ax, ay; bool circling, away, high; int tries, step; float at[3]; float ex, ey, gx, gy; bool goal, chosen; float nx, ny, vx, vy; DWORD stamp; };
-static Plane P[64]; static float g_height, g_high; static int g_said;
+static const int TRAIL = 40; struct Trail { int n; float p[TRAIL][2]; }; // places of a way along a road
+struct Plane { DWORD o, unit; int seen; bool air; Mode mode; float hx, hy, speed, pitch, bank, dx, dy, tx, ty, side, brake, ax, ay; bool circling, away, high; int tries, step; float at[3]; float ex, ey, gx, gy; bool goal, chosen; float nx, ny, vx, vy; DWORD stamp; bool landing; int hold; bool road, fresh, base, may; float run, full, taxi; Trail trail; };
+static Plane P[64]; static float g_height, g_high, g_wheels; static int g_said;
 
 static float Root(float v) { return v > 0 ? __builtin_sqrtf(v) : 0; }
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -65,7 +67,21 @@ static float Strip(DWORD o, float x, float y, float dx, float dy, float length) 
 static float Rise(float x, float y, float dx, float dy, float z) { // hills in the way of the climb or the approach
     float bad = 0; for (int i = 1; i <= 6; ++i) { float a = 30000.0f * i, over = Ground(x + dx * a, y + dy * a) + 1500 - (z + a * FINAL_SLOPE); if (over > 0) bad += over / 500; if (!OnMap(x + dx * a, y + dy * a)) bad += 3; } return bad;
 }
+#include "roads.h"
+#include "runway.h"
+static void Align(Plane& p) { // the approach goes to the start of the way along the road; its line is the direction there
+    p.full = Longest(p.trail); p.run = 0; float at[2], way[2] = {p.dx, p.dy}; Smooth(p.trail, 0, p.full, at, way); p.dx = way[0]; p.dy = way[1]; p.tx = at[0] + way[0] * STOP_RUN; p.ty = at[1] + way[1] * STOP_RUN;
+}
+static void Steer(Plane& p, const float* way) { // the nose follows the road, but not in jumps
+    float s = p.hx * way[1] - p.hy * way[0]; if (p.hx * way[0] + p.hy * way[1] < 0) s = s < 0 ? -1.0f : 1.0f; s = Clamp(s, -0.1f, 0.1f); const float c = Root(1 - s * s), nx = p.hx * c - p.hy * s, ny = p.hy * c + p.hx * s, l = Root(nx * nx + ny * ny); p.hx = nx / l; p.hy = ny / l;
+}
+static int MyRunway(DWORD o, float x, float y); // a runway of the same player close by, or -1
+static bool RunwayBusy(const Plane& p, DWORD o, float x, float y) { // another plane is on its way to the take-off there
+    const int k = MyRunway(o, x, y); if (k < 0) return false; for (const auto& q : P) if (q.o && &q != &p && q.mode == ROLL && q.base) { float a, s; Along(g_runway[k], At(q.o, 0x174), At(q.o, 0x178), a, s); if (Abs(a) < 70000 && Abs(s) < 50000) return true; } return false;
+}
 static void PickTakeoff(Plane& p, DWORD o, float x, float y) {
+    const int k = MyRunway(o, x, y); p.base = k >= 0 && RunwayTrail(g_runway[k], x, y, p.trail, p.taxi); if (p.base) { p.road = true; Align(p); p.side = 0; return; }
+    p.road = RoadTakeoff(x, y, p.hx, p.hy, p.trail); if (p.road) { Align(p); const float ex = x - (p.tx - p.dx * STOP_RUN), ey = y - (p.ty - p.dy * STOP_RUN); p.run = Clamp(ex * p.dx + ey * p.dy, -5000, 5000); p.side = ey * p.dx - ex * p.dy; return; }
     float best = 1e9f; p.dx = p.hx; p.dy = p.hy;
     for (int i = -1; i < 16; ++i) {
         float dx = i < 0 ? p.hx : DIR[i][0], dy = i < 0 ? p.hy : DIR[i][1], bad = Strip(o, x, y, dx, dy, RUN) + Rise(x + dx * RUN, y + dy * RUN, dx, dy, Ground(x, y)) + 2 * (1 - (dx * p.hx + dy * p.hy));
@@ -73,10 +89,10 @@ static void PickTakeoff(Plane& p, DWORD o, float x, float y) {
     }
 }
 static void PickLanding(Plane& p, DWORD o, float x, float y) { // (x, y): the plane now
-    float best = 1e9f, lx = p.tx - x, ly = p.ty - y, l = Root(lx * lx + ly * ly); const bool away = l > 200000; if (away) { lx /= l; ly /= l; } else { lx = -p.hx; ly = -p.hy; }
+    float best = 1e9f, lx = p.tx - x, ly = p.ty - y, l = Root(lx * lx + ly * ly); const bool away = l > 130000; if (away) { lx /= l; ly /= l; } else { lx = -p.hx; ly = -p.hy; }
     for (int i = -1; i < 16; ++i) { // straight in if it is far away; otherwise fly on, turn round and come back
         float dx = i < 0 ? lx : DIR[i][0], dy = i < 0 ? ly : DIR[i][1];
-        float bad = Strip(o, p.tx, p.ty, -dx, -dy, STOP_RUN) + Rise(p.tx - dx * STOP_RUN, p.ty - dy * STOP_RUN, -dx, -dy, Ground(p.tx, p.ty)) + 2 * (1 - (dx * lx + dy * ly));
+        float bad = Strip(o, p.tx, p.ty, -dx, -dy, STOP_RUN) + Rise(p.tx - dx * STOP_RUN, p.ty - dy * STOP_RUN, -dx, -dy, Ground(p.tx, p.ty)) + (away ? 7 : 2) * (1 - (dx * lx + dy * ly));
         if (bad < best) { best = bad; p.dx = dx; p.dy = dy; }
     }
 }
@@ -90,19 +106,19 @@ static void Steer(Plane& p, DWORD o, float wx, float wy, bool point, float rate)
         if (!p.away) s = dot > 0 ? Clamp(cross, -rate, rate) : side * rate;
     }
     float c = Root(1 - s * s), nx = p.hx * c - p.hy * s, ny = p.hy * c + p.hx * s, l = Root(nx * nx + ny * ny); p.hx = nx / l; p.hy = ny / l;
-    p.bank += (Clamp(s / TURN * 0.55f, -0.65f, 0.65f) - p.bank) * 0.25f;
+    p.bank += (Clamp(s / TURN * 0.55f, -0.65f, 0.65f) - p.bank) * 0.32f;
 }
 static void Fly(Plane& p, DWORD o, float want, float height, bool low, float most) { // one step through the air
     const float above = p.high && p.mode == FLY ? g_high : g_height; // the altitude button
-    float x = At(o, 0x174), y = At(o, 0x178), z = At(o, 0x17c); p.speed += Clamp(want - p.speed, -700, 700);
+    float x = At(o, 0x174), y = At(o, 0x178), z = At(o, 0x17c); p.speed += Clamp(want - p.speed, -1000, 1000);
     if (!low) for (int i = 0; i < 4; ++i) { float g = Ground(x + p.hx * 25000 * i, y + p.hy * 25000 * i) + above; if (i == 0 || g > height) height = g; }
-    float slope = Clamp((height - z) / (p.speed * (low ? 0.6f : 2.0f)), -0.3f, most); p.pitch += (slope - p.pitch) * 0.4f;
+    float slope = Clamp((height - z) / (p.speed * (low ? 0.6f : 2.0f)), -0.3f, most); p.pitch += (slope - p.pitch) * 0.5f;
     float level = Root(1 - p.pitch * p.pitch); x += p.hx * p.speed * DT * level; y += p.hy * p.speed * DT * level; z += p.speed * DT * p.pitch;
     float floor = Ground(x, y) + At(o, 0x1c4); if (z < floor) z = floor; Write(o, p, x, y, z);
 }
 static void Wheels(Plane& p, DWORD o, float x, float y) { // one step on the ground
-    float slope = (Ground(x + p.hx * 2500, y + p.hy * 2500) - Ground(x - p.hx * 2500, y - p.hy * 2500)) / 5000; p.pitch += (Clamp(slope, -0.2f, 0.2f) - p.pitch) * 0.5f; p.bank *= 0.5f;
-    Write(o, p, x, y, Ground(x, y) + At(o, 0x1c4));
+    float slope = (Floor(x + p.hx * 2500, y + p.hy * 2500) - Floor(x - p.hx * 2500, y - p.hy * 2500)) / 5000; p.pitch += (Clamp(slope, -0.2f, 0.2f) - p.pitch) * 0.5f; p.bank *= 0.5f;
+    Write(o, p, x, y, Floor(x, y) + At(o, 0x1c4));
 }
 
 // The turn before the approach goes to the side where the plane is, or to the other one if that would leave the map.
@@ -133,7 +149,7 @@ static void Show(const Plane& p, DWORD o) { // called in every step of a landing
     for (auto& m : K) if (m.o == o && m.unit == p.unit) k = &m;
     if (!k) for (auto& m : K) if (!m.o && !m.drawer[0] && !m.drawer[1]) { k = &m; k->o = o; k->unit = p.unit; k->changed = true; memset(k->path, 0, sizeof k->path); break; }
     if (k) {
-        Path n[2]; Lines(n, p.tx, p.ty, p.dx, p.dy);
+        Path n[2]; Lines(n, p.tx, p.ty, p.dx, p.dy); if (p.road && p.trail.n > 1) { const float *s = p.trail.p[0], *e = p.trail.p[p.trail.n - 1]; Line(n[1], s[0], s[1], Ground(s[0], s[1]), e[0], e[1], Ground(e[0], e[1])); }
         if (memcmp(n, k->path, sizeof n)) { memcpy(k->path, n, sizeof n); k->changed = true; } k->seen = p.seen;
     }
     LeaveCriticalSection(&g_lock);
@@ -171,7 +187,7 @@ static void __fastcall Draw(DWORD manager, void* edx, float time) {
 }
 static void Arrows() {
     BYTE b[5]; DWORD old; if (!Rd(DRAW_CALL, b, 5) || b[0] != 0xe8 || *(DWORD*)(b + 1) != DRAW_FN - (DRAW_CALL + 5) || !VirtualProtect((void*)DRAW_CALL, 5, PAGE_EXECUTE_READWRITE, &old)) { Log("arrows off: unexpected game version\r\n"); return; }
-    InitializeCriticalSection(&g_lock); g_arrows = true; *(DWORD*)(DRAW_CALL + 1) = (DWORD)&Draw - (DRAW_CALL + 5); VirtualProtect((void*)DRAW_CALL, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)DRAW_CALL, 5); Log("arrows on\r\n");
+    InitializeCriticalSection(&g_lock); Watched(&g_lock, "cargo"); g_arrows = true; *(DWORD*)(DRAW_CALL + 1) = (DWORD)&Draw - (DRAW_CALL + 5); VirtualProtect((void*)DRAW_CALL, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)DRAW_CALL, 5); Log("arrows on\r\n");
 }
 
 static void Preview(const Plane& p, DWORD o, float x, float y);
@@ -181,44 +197,67 @@ static const Course* Find(float x, float y) { // newest order for this place; pl
     int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const Course* r = nullptr;
     for (auto& c : g_course) { if (!c.stamp || c.at > now) continue; float d = now - c.at < 50 ? 60000.0f : 3000.0f; if (Abs(c.x - x) < d && Abs(c.y - y) < d && (!r || c.stamp > r->stamp)) r = &c; } return r;
 }
+// A plane on the ground only takes off when the player means it: two clicks on the map one right after the other, or "Unload" / "Land" and a place. A single click and the
+// orders the game makes itself (a unit that wants to board calls its transporter) leave it where it is. Exec sees every order in the same step on every computer.
+static struct Call_ { DWORD unit; int at; float x, y; bool go; } g_call[64];
+static void Called(DWORD unit, float x, float y, bool place) {
+    const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); Call_* c = nullptr; for (auto& t : g_call) if (t.at && t.unit == unit && t.at <= now) c = &t; const bool again = c && now - c->at <= 5 && Abs(c->x - x) < 40000 && Abs(c->y - y) < 40000;
+    if (!c) for (auto& t : g_call) if (!c && (!t.at || t.at > now || now - t.at > 100)) c = &t; if (!c) return; *c = {unit, now ? now : 1, x, y, place || again};
+}
+static bool Allowed(DWORD unit) { const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); for (auto& t : g_call) if (t.at && t.unit == unit && t.go && t.at <= now && now - t.at < 100) { t.go = false; return true; } return false; }
 static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
     float x = At(o, 0x174), y = At(o, 0x178); const float gear = At(o, 0x1c4);
-    const bool goal = t && t->count && t->point; const float* end = goal ? t->point[t->count - 1] : nullptr; const bool land = goal && state == 8;
+    const bool goal = t && t->count && t->point; const float* end = goal ? t->point[t->count - 1] : nullptr; // "Unload" or "Land" and a click: the game sends the plane there and lets it land afterwards, so it would always have to turn round. Our plane lands on that place right away.
+    const bool early = goal && state == 11 && p.landing && t->speed != 0 && p.nx == end[0] && p.ny == end[1], land = goal && (state == 8 || early); if (early) t->done = 0;
     if (t && !goal && state != 11) t->done = 1; // "stop here" and "turn on the spot": nothing a plane could do
     if (p.mode == GROUND) {
         if (land && Abs(end[0] - x) < 6000 && Abs(end[1] - y) < 6000) { t->done = 1; Wheels(p, o, x, y); return; } // already there
+        if (!goal && p.hold > 0) { --p.hold; Wheels(p, o, x, y); return; } // the order to land or unload comes in a moment
+        if (!p.may && Allowed(p.unit)) { p.may = true; Say(p, o, "may take off"); }
+        if (!p.may) { if (t) t->done = 1; p.nx = p.ny = -1e9f; Wheels(p, o, x, y); return; }
+        if (RunwayBusy(p, o, x, y)) { Wheels(p, o, x, y); return; }
+        p.may = false;
+        p.landing = false; p.nx = p.ny = -1e9f; p.hold = 0;
         PickTakeoff(p, o, x, y); To(p, o, ROLL);
     }
     if (p.mode == ROLL) {
         float cross = p.hx * p.dy - p.hy * p.dx, dot = p.hx * p.dx + p.hy * p.dy;
-        if (dot < 0.9995f && p.speed < 3000) { float s = dot > 0 ? Clamp(cross, -0.06f, 0.06f) : cross >= 0 ? 0.06f : -0.06f, c = Root(1 - s * s), nx = p.hx * c - p.hy * s, ny = p.hy * c + p.hx * s, l = Root(nx * nx + ny * ny); p.hx = nx / l; p.hy = ny / l; p.speed = 0; }
+        if (dot < 0.9995f && p.speed < 3000 && !(p.road && p.speed > 0)) { float s = dot > 0 ? Clamp(cross, -0.06f, 0.06f) : cross >= 0 ? 0.06f : -0.06f, c = Root(1 - s * s), nx = p.hx * c - p.hy * s, ny = p.hy * c + p.hx * s, l = Root(nx * nx + ny * ny); p.hx = nx / l; p.hy = ny / l; p.speed = 0; }
+        else if (p.base) { p.speed += SLOW * SLOW / (2 * PUSH) * DT; if (p.run < p.taxi && p.speed > TAXI) p.speed = TAXI; }
         else p.speed += SLOW * SLOW / (2 * RUN) * DT;
+        if (p.road) { if (p.speed > 0) { float at[2], way[2] = {p.hx, p.hy}; p.run += p.speed * DT; p.side *= 0.95f; Smooth(p.trail, p.run, p.full, at, way); Steer(p, way); x = at[0] - way[1] * p.side; y = at[1] + way[0] * p.side; } if (p.speed >= SLOW || p.run > p.full - 2500) { p.road = p.base = false; To(p, o, CLIMB); } Wheels(p, o, x, y); return; }
         x += p.hx * p.speed * DT; y += p.hy * p.speed * DT; if (p.speed >= SLOW) To(p, o, CLIMB); Wheels(p, o, x, y); return;
     }
     if (p.mode == CLIMB) { p.bank *= 0.8f; Fly(p, o, cruise, At(o, 0x17c) + 9000, true, 0.2f); if (At(o, 0x17c) - Ground(At(o, 0x174), At(o, 0x178)) > gear + 4000) To(p, o, FLY); return; }
     if (p.mode == ROLLOUT) {
-        if (!land || Abs(end[0] - p.ex) > 3000 || Abs(end[1] - p.ey) > 3000) { p.dx = p.hx; p.dy = p.hy; To(p, o, ROLL); Wheels(p, o, x, y); return; } // new order: take off again
-        Show(p, o); float left = (p.tx - x) * p.dx + (p.ty - y) * p.dy; p.side *= 0.92f; p.speed = Clamp(Root(2 * p.brake * left), 500, p.speed); left -= p.speed * DT;
-        if (left <= 60) { p.speed = 0; p.side = left = 0; t->done = 1; To(p, o, GROUND); }
+        if ((!land || Abs(end[0] - p.ex) > 3000 || Abs(end[1] - p.ey) > 3000) && Allowed(p.unit)) { p.dx = p.hx; p.dy = p.hy; p.road = p.base = false; To(p, o, ROLL); Wheels(p, o, x, y); return; } // new order: take off again
+        Show(p, o);
+        if (p.road) { // along the road
+            float at[2], way[2] = {p.hx, p.hy}, rest = p.full - p.run; p.side *= 0.92f; p.speed = Clamp(Root(2 * p.brake * rest), 500, p.speed); p.run += p.speed * DT; rest = p.full - p.run; if (rest <= 60) { p.run = p.full; p.speed = p.side = 0; if (t) t->done = 1; if (early) p.hold = 40; To(p, o, GROUND); }
+            Smooth(p.trail, p.run, p.full, at, way); Steer(p, way); Wheels(p, o, at[0] - way[1] * p.side, at[1] + way[0] * p.side); return;
+        }
+        float left = (p.tx - x) * p.dx + (p.ty - y) * p.dy; p.side *= 0.92f; p.speed = Clamp(Root(2 * p.brake * left), 500, p.speed); left -= p.speed * DT;
+        if (left <= 60) { p.speed = 0; p.side = left = 0; if (t) t->done = 1; if (early) p.hold = 40; To(p, o, GROUND); }
         Wheels(p, o, p.tx - p.dx * left - p.dy * p.side, p.ty - p.dy * left + p.dx * p.side); return;
     }
     if (land) {
         float mx = end[0] - p.ex, my = end[1] - p.ey;
         if (p.mode == FLY || mx * mx + my * my > 9000000.0f) {
             p.tx = p.ex = end[0]; p.ty = p.ey = end[1]; mx = p.gx - end[0]; my = p.gy - end[1];
-            if (p.goal && mx * mx + my * my < 40000.0f * 40000.0f && FreeGround(o, p.gx, p.gy)) { p.tx = p.gx; p.ty = p.gy; } else if (!p.goal) p.chosen = false; // the game wants to land where the plane is now; take the place the player clicked just before
-            p.goal = false; p.tries = 0; if (p.chosen) { p.dx = p.vx; p.dy = p.vy; } else PickLanding(p, o, x, y); To(p, o, CIRCUIT); float off = (y - p.ty) * p.dx - (x - p.tx) * p.dy; Side(p, off); }
+            if (p.goal && mx * mx + my * my < 40000.0f * 40000.0f && FreeGround(o, p.gx, p.gy)) { p.tx = p.gx; p.ty = p.gy; } else if (!p.goal && !early) p.chosen = false; // the game wants to land where the plane is now; take the place the player clicked just before
+            p.goal = false; p.tries = 0; if (p.chosen) { p.dx = p.vx; p.dy = p.vy; } else PickLanding(p, o, x, y);
+            { float wx = p.tx - x, wy = p.ty - y, wl = Root(wx * wx + wy * wy); if (p.chosen) { wx = p.vx; wy = p.vy; } else if (wl > 130000) { wx /= wl; wy /= wl; } else { wx = p.hx; wy = p.hy; } p.road = RoadLanding(o, p.tx, p.ty, wx, wy, p.chosen, p.trail); if (p.road) Align(p); } To(p, o, CIRCUIT); float off = (y - p.ty) * p.dx - (x - p.tx) * p.dy; Side(p, off); }
         Show(p, o); float along = (x - p.tx) * p.dx + (y - p.ty) * p.dy, off = (y - p.ty) * p.dx - (x - p.tx) * p.dy, left = -STOP_RUN - along, head = p.hx * p.dx + p.hy * p.dy, rate = p.tries > 2 ? 2 * TURN : TURN; p.circling = false;
         const float r = SLOW * DT / rate; float base = Ground(p.tx, p.ty);
         if (p.mode == CIRCUIT && At(o, 0x17c) - Ground(x, y) > g_height + 12000 && along > -STOP_RUN - FINAL - 5 * At(o, 0x17c)) { // still at the normal height of a plane and too close for a straight descent: spiral down
             Steer(p, o, -p.hy * p.side, p.hx * p.side, false, TURN); Fly(p, o, SLOW + 2000, 0, false, 0.25f); return;
         }
         if (p.mode == CIRCUIT) {
-            if (++p.step > 700) { p.step = 0; p.tries += 3; p.dx = -p.dx; p.dy = -p.dy; Side(p, -off); return Fly(p, o, SLOW, 0, false, 0.25f); } // stuck in a corner of the map: try from the other side
-            const bool straight = along < -STOP_RUN - FINAL && head > 0; // comes from the right side already
-            float ta = straight ? Clamp(along + 90000, -1e9f, -STOP_RUN) : -STOP_RUN - FINAL, to = straight ? 0 : 2.1f * r * p.side, da = ta - along, dof = to - off;
-            if ((head > 0.8f && Abs(off) < 25000 && left > 60000) || (!straight && da * da + dof * dof < 20000.0f * 20000.0f) || (!straight && head < 0 && along < ta && Abs(dof) < 40000)) To(p, o, APPROACH);
-            else { Steer(p, o, da * p.dx - dof * p.dy, da * p.dy + dof * p.dx, !straight, rate); Fly(p, o, straight && left > 300000 ? cruise : SLOW + 2000, 0, false, 0.25f); return; }
+            if (++p.step > 700) { p.step = 0; p.tries += 3; p.dx = -p.dx; p.dy = -p.dy; if (p.road) { for (int i = 0, j = p.trail.n - 1; i < j; ++i, --j) for (int k = 0; k < 2; ++k) { const float v = p.trail.p[i][k]; p.trail.p[i][k] = p.trail.p[j][k]; p.trail.p[j][k] = v; } Align(p); } Side(p, -off); return Fly(p, o, SLOW, 0, false, 0.25f); } // stuck in a corner of the map: try from the other side
+            const bool straight = along < -STOP_RUN - 70000 && (head > 0 || left > 150000); // comes from the right side already
+            float ta = straight ? Clamp(along + (left > 180000 ? 0.5f * left : 90000.0f), -1e9f, -STOP_RUN) : -STOP_RUN - FINAL, gate = -STOP_RUN - FINAL - along, slant = Root(gate * gate + off * off), to = straight || gate > CUT * slant ? 0 : 2.1f * r * p.side, da = ta - along, dof = to - off;
+            if ((head > 0.8f && Abs(off) < 25000 && left > 60000 && left < 150000) || (!straight && da * da + dof * dof < 20000.0f * 20000.0f) || (!straight && head < 0 && along < ta && Abs(dof) < 40000)) To(p, o, APPROACH);
+            else { Steer(p, o, da * p.dx - dof * p.dy, da * p.dy + dof * p.dx, !straight, rate); Fly(p, o, (straight ? left > 170000 : da * da + dof * dof > 130000.0f * 130000.0f) ? cruise : SLOW + 2000, 0, false, 0.25f); return; }
         }
         // Approach: follow the centre line down to the touch-down point.
         float look = head > 0 ? 38000.0f : 5000.0f; Steer(p, o, look * p.dx + off * p.dy, look * p.dy - off * p.dx, false, rate);
@@ -228,7 +267,7 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
         if (left < 10000) base = Ground(x + p.hx * 3000, y + p.hy * 3000); // the strip may lie lower or higher than its end
         Fly(p, o, SLOW, base + gear + high, true, 0.2f); x = At(o, 0x174); y = At(o, 0x178);
         if (left < 9000 && At(o, 0x17c) - Ground(x, y) < gear + 150) {
-            p.side = (y - p.ty) * p.dx - (x - p.tx) * p.dy; float run = (p.tx - x) * p.dx + (p.ty - y) * p.dy; if (run < 8000) run = 8000;
+            p.side = (y - p.ty) * p.dx - (x - p.tx) * p.dy; float run = (p.tx - x) * p.dx + (p.ty - y) * p.dy; if (p.road) { p.run = Clamp(STOP_RUN - run, 0, p.full * 0.5f); run = p.full - p.run; } if (run < 8000) run = 8000;
             p.hx = p.dx; p.hy = p.dy; p.brake = p.speed * p.speed / (2 * run); To(p, o, ROLLOUT);
         }
         return;
@@ -241,7 +280,7 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
         const Course* c = Find(end[0], end[1]); const bool other = p.nx != end[0] || p.ny != end[1];
         if (other || (c && c->stamp > p.stamp)) { // new target: how would the plane land there? Worked out on every computer, shown only to the player who asked.
             Plane q = p; float lx = end[0] - x, ly = end[1] - y, l = Root(lx * lx + ly * ly); if (l > 1) { q.hx = lx / l; q.hy = ly / l; } q.tx = p.nx = end[0]; q.ty = p.ny = end[1]; PickLanding(q, o, end[0] - q.hx * REACHED, end[1] - q.hy * REACHED); p.vx = q.dx; p.vy = q.dy;
-            p.chosen = c && (c->dx || c->dy); p.stamp = g_stamp; if (p.chosen) { p.vx = c->dx; p.vy = c->dy; Say(p, o, "direction chosen by the player"); }
+            p.chosen = c && (c->dx || c->dy); p.stamp = g_stamp; p.landing = c && *(int*)(*(DWORD*)CLOCK + 0xd0) - c->at < 150; if (p.chosen) { p.vx = c->dx; p.vy = c->dy; Say(p, o, "direction chosen by the player"); }
         }
         Preview(p, o, end[0], end[1]); float wx = end[0] - x, wy = end[1] - y; p.circling = false; if (wx * wx + wy * wy < REACHED * REACHED) { t->done = 1; p.gx = end[0]; p.gy = end[1]; p.goal = true; } else { t->done = 0; p.goal = false; }
         Steer(p, o, wx, wy, true, TURN); Fly(p, o, cruise, 0, false, 0.25f); return;
@@ -252,6 +291,26 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
     Fly(p, o, SLOW + 3000, 0, false, 0.25f);
 }
 
+// Where does this plane fly? For the lines on the map; it only reads. Without "way": 0 not our plane, 1 no way to show, otherwise a sign that changes with the plan, and the end of the way.
+// With "way": the places, five per second of flight, worked out with the same turns that the plane makes.
+static DWORD Way(DWORD unit, float* end, float (*way)[2], int most) {
+    const Plane* f = nullptr; for (const auto& q : P) if (q.o && q.unit == unit) f = &q; if (!f) return 0; Plane q = *f; float x = At(q.o, 0x174), y = At(q.o, 0x178); const bool land = q.mode == CIRCUIT || q.mode == APPROACH;
+    if (land) { const float last = -STOP_RUN - 60000; end[0] = q.tx + last * q.dx; end[1] = q.ty + last * q.dy; if ((x - q.tx) * q.dx + (y - q.ty) * q.dy > last && q.mode == APPROACH) return way ? 0 : 1; } // from there on the landing arrows show it
+    else if ((q.mode == FLY || q.mode == CLIMB || q.mode == ROLL) && !q.circling && q.nx > -4e6f) { end[0] = q.nx; end[1] = q.ny; if ((q.nx - x) * (q.nx - x) + (q.ny - y) * (q.ny - y) < REACHED * REACHED) return way ? 0 : 1; } else return way ? 0 : 1;
+    if (!way) { DWORD h = land ? 77 : 33; const float v[5] = {end[0], end[1], land ? q.dx : 0, land ? q.dy : 0, land ? q.side : 0}; for (float w : v) { DWORD b; memcpy(&b, &w, 4); h = (h ^ b) * 16777619u; } return h | 2; }
+    int n = 0; for (int i = 0; i < 2000 && n < most; ++i) {
+        if (land) {
+            const float along = (x - q.tx) * q.dx + (y - q.ty) * q.dy, off = (y - q.ty) * q.dx - (x - q.tx) * q.dy, left = -STOP_RUN - along, head = q.hx * q.dx + q.hy * q.dy, rate = q.tries > 2 ? 2 * TURN : TURN, r = SLOW * DT / rate; if (q.mode == APPROACH && left <= 60000) break;
+            if (q.mode == CIRCUIT) {
+                const bool straight = along < -STOP_RUN - 70000 && (head > 0 || left > 150000); const float ta = straight ? Clamp(along + (left > 180000 ? 0.5f * left : 90000.0f), -1e9f, -STOP_RUN) : -STOP_RUN - FINAL, gate = -STOP_RUN - FINAL - along, slant = Root(gate * gate + off * off), to = straight || gate > CUT * slant ? 0 : 2.1f * r * q.side, da = ta - along, dof = to - off;
+                if ((head > 0.8f && Abs(off) < 25000 && left > 60000 && left < 150000) || (!straight && da * da + dof * dof < 20000.0f * 20000.0f) || (!straight && head < 0 && along < ta && Abs(dof) < 40000)) q.mode = APPROACH; else Steer(q, q.o, da * q.dx - dof * q.dy, da * q.dy + dof * q.dx, !straight, rate);
+            }
+            if (q.mode == APPROACH) { const float look = head > 0 ? 38000.0f : 5000.0f; Steer(q, q.o, look * q.dx + off * q.dy, look * q.dy - off * q.dx, false, rate); if (i > 5 && left < 60000 && head < 0.5f) break; }
+        } else { const float wx = end[0] - x, wy = end[1] - y; if (wx * wx + wy * wy < REACHED * REACHED) break; Steer(q, q.o, wx, wy, true, TURN); }
+        const float v = q.speed < SLOW ? SLOW : q.speed; x += q.hx * v * DT; y += q.hy * v * DT; if (i % 5 == 4) { way[n][0] = x; way[n++][1] = y; }
+    }
+    return (DWORD)n;
+}
 static DWORD InterfaceId(DWORD id) { DWORD e = ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&id, nullptr); return e ? *(DWORD*)(e + 0x1c) : 0; }
 // Places the local player clicked for unloading; only for the arrows.
 static struct Wish { DWORD id; float x, y; } g_wish[16]; static int g_next;
@@ -264,7 +323,7 @@ static void Preview(const Plane& p, DWORD o, float x, float y) { Plane q = p; q.
 // --- "Unload", then click a place. For our flying planes the Unload button starts "choose a place": the player clicks a
 // place. That click sends two normal orders: move there, then (queued) unload. Both travel like all other orders, so every
 // computer of a multiplayer game gets them. A plane on the ground still unloads at once.
-static const DWORD MOVE = 3, UNLOAD = 5; static volatile LONG g_armed; static volatile DWORD g_air[64], g_group[64]; static volatile bool g_buttons; // g_air: interface ids of our planes in the air
+static const DWORD MOVE = 3, UNLOAD = 5, LAND = 9; static volatile LONG g_armed; static volatile DWORD g_air[64], g_group[64]; static volatile bool g_buttons; // g_air: interface ids of our planes in the air
 static void Publish(DWORD o, bool air) { // simulation thread; writes only g_air
     static struct { DWORD unit, id; int seen; } L[64]; int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD unit = *(DWORD*)(o + 8); int k = -1;
     for (int i = 0; i < 64; ++i) { if (L[i].unit == unit && L[i].seen) k = i; else if (L[i].seen && (now < L[i].seen || now - L[i].seen > 60)) { L[i].seen = 0; g_air[i] = 0; g_group[i] = 0; } }
@@ -292,24 +351,24 @@ static void Refused(const Ids* l) { if (++g_said <= 500) Log("unload: at once, %
 typedef void (__fastcall *PressFn)(DWORD panel, void* edx, DWORD button); static const DWORD PRESS_FN = 0x12090d0u, CLICK_FN = 0x1209430u, GIVE_FN = 0xbd77a0u;
 static void Let();
 static void __fastcall Press(DWORD panel, void* edx, DWORD button) { // interface thread: an order button or its key
-    if (button && *(DWORD*)(button + 0x30) == UNLOAD) {
+    if (const DWORD type = button ? *(DWORD*)(button + 0x30) : 0; type == UNLOAD || type == LAND) { // both work the same way: only the last order differs
         DWORD view = *(DWORD*)(panel + 0x10), selection = ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(view, nullptr); const Ids* l = selection ? ((const Ids* (__fastcall*)(DWORD, void*))0x1318dc0u)(selection, nullptr) : nullptr;
         // Not through the Move button: the game refuses that button for helicopters. Start "choose a place" directly.
         if (AllInAir(l)) {
-            Let(); g_armed = 1; if (++g_said <= 500) Log("unload: choose a place\r\n"); DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr);
+            Let(); g_armed = (LONG)type; if (++g_said <= 500) Log("%s: choose a place\r\n", type == LAND ? "land" : "unload"); DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr);
             ((void (__fastcall*)(DWORD, void*, DWORD))0x1358d50u)(manager, edx, MOVE); return;
-        } else Refused(l);
+        } else if (type == UNLOAD) Refused(l);
     }
     g_armed = 0; RouteDrop(); ((PressFn)PRESS_FN)(panel, edx, button);
 }
 static void __fastcall Picture(DWORD manager, void* edx, DWORD type) { // interface thread: a click on the picture of the cargo
     DWORD selection = ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(*(DWORD*)(manager + 8), nullptr); const Ids* l = selection ? ((const Ids* (__fastcall*)(DWORD, void*))0x1318dc0u)(selection, nullptr) : nullptr;
-    LONG arm = type == UNLOAD && AllInAir(l); Let(); g_armed = arm; if (arm) { type = MOVE; if (++g_said <= 500) Log("unload: choose a place (picture)\r\n"); } else Refused(l);
+    LONG arm = type == UNLOAD && AllInAir(l) ? (LONG)UNLOAD : 0; Let(); g_armed = arm; if (arm) { type = MOVE; if (++g_said <= 500) Log("unload: choose a place (picture)\r\n"); } else Refused(l);
     ((void (__fastcall*)(DWORD, void*, DWORD))0x1358d50u)(manager, edx, type);
 }
 // Press, pull, release: the plane stops where the button went down and lands in the direction of the pull.
 static const DWORD MOUSE_SLOT = 0x1a02d14u, MOUSE_FN = 0x12078c0u, EXEC_CALL = 0xb2bf20u, EXEC_FN = 0xb30fd0u; static const float MARK = 3e7f, SPAN = 1e6f;
-static float g_way[16][2]; static LONG g_in, g_out; // directions on their way from the interface to the simulation
+static float g_way[16][2]; static DWORD g_last_order[16]; static LONG g_in, g_out; // directions on their way from the interface to the simulation
 static bool Spot(DWORD policy, DWORD ev, float* at) { // the ground under the mouse
     struct alignas(16) { BYTE ok, a[15]; float at[4]; BYTE b[64]; } hit = {}; ((void (__fastcall*)(DWORD, void*, void*, DWORD))0x998300u)(*(DWORD*)(policy + 0x14), nullptr, &hit, ev);
     at[0] = hit.at[0]; at[1] = hit.at[1]; return hit.ok && Abs(at[0]) < 1e7f && Abs(at[1]) < 1e7f;
@@ -329,8 +388,8 @@ static void __fastcall Mouse(DWORD policy, void* edx, DWORD ev) { // interface t
 }
 static void __fastcall Click(DWORD policy, void* edx, const float* at, DWORD queue) { // interface thread: the click on the map
     float to[3] = {at[0], at[1], at[2]}; if (!g_armed) if (const int used = RouteClick(policy, at, queue, to)) { if (used == 2) ((void (__fastcall*)(DWORD, void*, const float*, DWORD))CLICK_FN)(policy, edx, to, 0); return; }
-    if (InterlockedExchange(&g_armed, 0)) {
-        float* w = g_way[g_in & 15]; w[0] = w[1] = 0; if (g_arrows) { EnterCriticalSection(&g_lock); if (g_drag.held && Abs(at[0]) < 1e7f && Abs(at[1]) < 1e7f && Pull(at[0], at[1])) { w[0] = g_drag.dx; w[1] = g_drag.dy; to[0] = g_drag.x; to[1] = g_drag.y; } LeaveCriticalSection(&g_lock); }
+    if (const LONG what = InterlockedExchange(&g_armed, 0)) {
+        g_last_order[g_in & 15] = (DWORD)what; float* w = g_way[g_in & 15]; w[0] = w[1] = 0; if (g_arrows) { EnterCriticalSection(&g_lock); if (g_drag.held && Abs(at[0]) < 1e7f && Abs(at[1]) < 1e7f && Pull(at[0], at[1])) { w[0] = g_drag.dx; w[1] = g_drag.dy; to[0] = g_drag.x; to[1] = g_drag.y; } LeaveCriticalSection(&g_lock); }
         if (++g_said <= 500) Log(w[0] || w[1] ? "unload: place and direction chosen\r\n" : "unload: place clicked\r\n"); InterlockedIncrement(&g_in);
     }
     Let(); ((void (__fastcall*)(DWORD, void*, const float*, DWORD))CLICK_FN)(policy, edx, to, queue);
@@ -339,18 +398,22 @@ static DWORD __cdecl Give(DWORD type, DWORD a, DWORD b, DWORD companies, DWORD t
     const bool unload = type == MOVE && g_out != g_in; float second[2]; // every order has a second point (for lines of units). It carries the direction here; Exec takes it out again.
     if (unload) { const float* w = g_way[g_out & 15]; second[0] = MARK + w[0] * SPAN; second[1] = MARK + w[1] * SPAN; b = (DWORD)second; type = 0x20; } // 0x20: the same order as a plain right click, which helicopters accept
     DWORD r = ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD))GIVE_FN)(type, a, b, companies, targets, queue);
-    if (unload) { InterlockedIncrement(&g_out); ((void (__cdecl*)(DWORD, DWORD, DWORD))0xcfe1d0u)(UNLOAD, companies, 1); if (++g_said <= 500) Log("unload: fly there and unload\r\n");
+    if (unload) { const DWORD what = g_last_order[g_out & 15] == LAND ? LAND : UNLOAD; InterlockedIncrement(&g_out); ((void (__cdecl*)(DWORD, DWORD, DWORD))0xcfe1d0u)(what, companies, 1); if (++g_said <= 500) Log(what == LAND ? "land: fly there and land\r\n" : "unload: fly there and unload\r\n");
         const Ids* l = (const Ids*)companies; const float* at = (const float*)a; if (g_arrows && l && l->at && at) { EnterCriticalSection(&g_lock); for (DWORD i = 0; i < l->count && i < 16; ++i) { for (auto& w : g_wish) if (w.id == l->at[i]) w.id = 0; g_wish[g_next++ & 15] = {l->at[i], at[0], at[1]}; } LeaveCriticalSection(&g_lock); }
     }
     return r;
 }
+static bool g_place; // the order that is being carried out is "Unload" or "Land" and a place
+static void Ordered(const DWORD* at, DWORD count, const float* a) { // which of our planes does this order reach? at: numbers of units or of their companies
+    if (!at || !count || count > 512) return; for (const auto& p : P) if (p.o) { const DWORD m = CompanyModule(p.unit), group = m ? *(DWORD*)(m + 0x10) : ~0u; for (DWORD i = 0; i < count; ++i) if (at[i] == p.unit || (group != ~0u && at[i] == group)) { Called(p.unit, a[0], a[1], g_place); if (++g_said <= 500) Log("CARGO unit %08x gets an order for %d,%d%s\r\n", p.unit, (int)a[0], (int)a[1], g_place ? ", place to land" : ""); break; } }
+}
 static void __fastcall Exec(DWORD item, void* edx, DWORD units, DWORD targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e) { // simulation thread of every computer: the order is carried out
-    float plain[2];
+    float plain[2]; const bool place = b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK; g_place = place;
     if (b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK) {
         float dx = (b[0] - MARK) / SPAN, dy = (b[1] - MARK) / SPAN, l = Root(dx * dx + dy * dy); if (l > 0.5f) { dx /= l; dy /= l; } else dx = dy = 0;
         ++g_stamp; g_course[g_stamp & 63] = {g_stamp, *(int*)(*(DWORD*)CLOCK + 0xd0), a[0], a[1], dx, dy}; plain[0] = a[0]; plain[1] = a[1]; b = plain;
     }
-    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, const float*, DWORD, DWORD, DWORD))EXEC_FN)(item, edx, units, targets, a, b, c, d, e);
+    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, const float*, DWORD, DWORD, DWORD))EXEC_FN)(item, edx, units, targets, a, b, c, d, e); g_place = false;
 }
 static void Buttons() {
     static const struct { DWORD at, was; void* now; } C[6] = {{EXEC_CALL, EXEC_FN, (void*)&Exec}, {0x11dcc5du, 0x1358d50u, (void*)&Picture}, {0x120921eu, PRESS_FN, (void*)&Press}, {0x1203f0cu, PRESS_FN, (void*)&Press}, {0x120795au, CLICK_FN, (void*)&Click}, {0x1209248u, GIVE_FN, (void*)&Give}};
@@ -362,24 +425,30 @@ static void Buttons() {
 }
 
 static bool Mine(int state) { return state == 3 || state == 6 || state == 7 || state == 8 || state == 10 || state == 11; } // in the air and in control
+static int g_met[4096]; // when a plane with this unit number was last moved. Only numbers: an address differs from computer to computer and may not decide anything
 static Plane* Get(DWORD o, bool& fresh) {
     int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD unit = *(DWORD*)(o + 8); Plane* spare = &P[0]; fresh = false;
-    static int last; if (now < last) { memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); g_stamp = 0; } last = now; // a new battle: nothing from the armory or an earlier battle may remain, or two computers could differ
+    static int last; if (now < last) { memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; } last = now; // a new battle: nothing from the armory or an earlier battle may remain, or two computers could differ
+    int& met = g_met[unit & 4095]; const bool known = met && now + 1 - met <= 50; met = now + 1;
     for (auto& p : P) { if (p.o == o && p.unit == unit && now >= p.seen && now - p.seen < 20 && Abs(At(o, 0x174) - p.at[0]) + Abs(At(o, 0x178) - p.at[1]) + Abs(At(o, 0x17c) - p.at[2]) < 3000) { p.seen = now; return &p; } if (p.o == o) p.o = 0; }
     for (auto& p : P) if (!p.o || p.seen > now || now - p.seen > 100) { spare = &p; break; }
-    memset(spare, 0, sizeof *spare); spare->o = o; spare->unit = unit; spare->seen = now; fresh = true; return spare;
+    memset(spare, 0, sizeof *spare); spare->o = o; spare->unit = unit; spare->seen = now; fresh = true;
+    spare->fresh = !known; return spare; // fresh: it has just come into the battle
 }
 typedef void (__fastcall *StepFn)(DWORD o, void* edx);
 static DWORD g_step; // the movement step without our planes: the game's function, or the one the extension put in its place
 static void One(DWORD o, void* edx, Plane& p, bool fresh) {
     int& state = *(int*)(o + 0x160); float x = At(o, 0x174), y = At(o, 0x178), z = At(o, 0x17c);
+    if (g_wheels > 0) At(o, 0x1c4) = g_wheels; // the game has a place for the height of the wheels but never fills it
     if (fresh) {
         const float* q = (const float*)(o + 0x1a0); float hx = 1 - 2 * (q[2] * q[2] + q[3] * q[3]), hy = 2 * (q[1] * q[2] + q[0] * q[3]), n = Root(hx * hx + hy * hy); if (n > 0.01f) { p.hx = hx / n; p.hy = hy / n; } else p.hx = 1;
         bool down = !Mine(state) || z - Ground(x, y) < At(o, 0x1c4) + 300; p.mode = down ? GROUND : FLY; p.speed = down ? 0 : SLOW; Say(p, o, "new"); if (g_said <= 500) Log("  state %d wheels %d\r\n", state, (int)At(o, 0x1c4));
     }
+    Runways();
+    if (p.fresh && *(int*)(*(DWORD*)CLOCK + 0xd0) > 0) { p.fresh = false; AtBase(p, o); } // not while the players still place their units
     if (!Mine(state)) { // on the ground, starting its engines, or shot down: the game's own code
         if (state == 2 || state == 9) { p.mode = GROUND; p.speed = 0; }
-        ((StepFn)g_step)(o, edx); if (Mine(state) && p.mode == GROUND) { At(o, 0x174) = x; At(o, 0x178) = y; At(o, 0x17c) = z; } return;
+        ((StepFn)g_step)(o, edx); if (state == 2 && Abs(At(o, 0x17c) - Ground(x, y) - At(o, 0x1c4)) > 40) Wheels(p, o, At(o, 0x174), At(o, 0x178)); if (Mine(state) && p.mode == GROUND) { At(o, 0x174) = x; At(o, 0x178) = y; At(o, 0x17c) = z; } return;
     }
     // The altitude order leaves the unit at level 3, "just above the ground". Our plane is not there: put it back to 4, "flying".
     DWORD unit = ((DWORD (__cdecl*)(DWORD))UNIT_FN)(o + 8); *(DWORD*)(o + 0x2e0) = 0; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD))0xa94230u)(o + 8); if (unit && flags && (flags[3] & 8) && !*(DWORD*)(o + 0x1bc)) ((void (__cdecl*)(DWORD))0xba0130u)(o + 8);
@@ -421,16 +490,23 @@ static bool Chain() {
     if (!m || !Rd(m + 0x3c, &pe, 4) || !Rd(m + pe + 0x50, &size, 4) || cur < m || cur >= m + size) return true; // unknown: Swap refuses it
     g_step = cur; Log("cargo planes: together with the extension\r\n"); return true;
 }
+#include "hold.h"
+#include "base.h"
+#include "deploy.h"
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
+//             wheels <how far the wheels reach below the middle of the model>
+//             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four of each); a number behind a plane is its own room
+//             slots <n>, then lines "<slots> <unit> <unit> ...": units that are neither infantry (1) nor an ordinary vehicle (2), see hold.h
 //             high <height after the altitude button: the normal flying height of a plane>
 static bool On() {
-    static char text[1024]; char *at = text, *w[2]; int v = 0, h = 0, n; if (!ReadData(L"wgrd_data\\cargo.txt", text, sizeof text)) return false;
+    static char text[65536], names[65536]; char *at = text, *w[3]; int v = 0, h = 0, n, low; if (!ReadData(L"wgrd_data\\cargo.txt", text, sizeof text)) return false;
     n = NextLine(at, w, 2); bool ok = n == 2 && !strcmp(w[0], "height") && Number(w[1], v) && v >= 5000 && v <= 60000;
-    n = NextLine(at, w, 2); ok = ok && n == 2 && !strcmp(w[0], "high") && Number(w[1], h) && h >= v && h <= 150000; if (!ok) { Log("cargo: bad data file\r\n"); return false; }
-    g_high = (float)h;
-    g_height = (float)v; Arrows(); Buttons(); return Cards() && Chain() && Swap(STEP_SLOT, g_step, (void*)&Step, "cargo planes");
+    low = v; n = NextLine(at, w, 2); ok = ok && n == 2 && !strcmp(w[0], "high") && Number(w[1], h) && h >= v && h <= 150000; if (!ok) { Log("cargo: bad data file\r\n"); return false; }
+    g_high = (float)h; n = NextLine(at, w, 2); if (n == 2 && !strcmp(w[0], "wheels") && Number(w[1], v) && v >= 0 && v <= 3000) { g_wheels = (float)v; n = NextLine(at, w, 3); } while (n >= 2 && (!strcmp(w[0], "plane") || !strcmp(w[0], "base"))) { const bool b = *w[0] == 'b'; int& c = b ? g_bases : g_plane_kinds; if (c < 4) { if (!b) g_plane_room[c] = n > 2 && Number(w[2], v) && v > 0 && v <= 64 ? v : 0; strncpy((b ? g_base_names : g_plane_names)[c++], w[1], 63); } n = NextLine(at, w, 3); } if (n == 2 && !strcmp(w[0], "slots") && Number(w[1], v) && v > 0 && v <= 64) { g_slots = v; v = 0; strncpy(names, at, sizeof names - 1); g_names = names; }
+    g_height = (float)low; Arrows(); Buttons(); return Cards() && Chain() && Swap(STEP_SLOT, g_step, (void*)&Step, "cargo planes") && (Hold(), Deployment(), g_bases ? Stocks() : (void)0, g_bases && Swap(VALID_SLOT, VALID_FN, (void*)&Valid, "airbase for cargo planes"), true);
 }
 }
+void CargoOrder(const DWORD* units, DWORD count, const float* place) { if (cargo::g_plane_kinds) cargo::Ordered(units, count, place); }
 bool CargoStart() { return cargo::On(); }
 DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYTE* color, float size) {
     cargo::Path p; cargo::Line(p, x0, y0, cargo::Ground(x0, y0), x1, y1, cargo::Ground(x1, y1)); memcpy(p.color, color, 4); p.size = size; return cargo::Create(manager, p);
@@ -438,3 +514,5 @@ DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYT
 void EraseArrow(DWORD manager, DWORD arrow) { cargo::Mark m = {}; m.manager = manager; m.drawer[0] = arrow; cargo::Remove(m, manager); }
 
 bool CargoFlies(DWORD id) { for (const auto& p : cargo::P) if (p.o && p.air && p.unit == id) return true; return false; }
+DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most) { return cargo::Way(unit, end, way, most); }
+int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::HoldStep(now); cargo::DeployStep(); } int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }

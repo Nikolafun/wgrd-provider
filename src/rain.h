@@ -2,7 +2,7 @@
 // The rain hangs around the camera, in three depths. It turns with the view, slants with the wind and is blurred along its way during one
 // picture, as on film. A drop is a soft streak: full in the middle, clear at both sides and both ends.
 #pragma once
-struct RainPoint { float x, y, z; unsigned char blue, green, red, alpha; float u, v; }; static_assert(sizeof(RainPoint) == 24, "vertex of the game's painter");
+struct RainPoint { float x, y, z; unsigned char blue, green, red, alpha; float u, v; /* u: 0.5 solid, 1 clear (the soft edge of the tool), v: 0.5 */ }; static_assert(sizeof(RainPoint) == 24, "vertex of the game's painter");
 struct RainView { float right[3], up[3], ahead[3]; float width, height; }; // right and up: scaled, so that right * way / (ahead * way) is -1..1 at the edges
 struct RainSky { float time, power, gust[3], light; }; // seconds, 0..1, the wind in metres per second (x, y) and unused, 0..1
 struct RainDepth { float box; int drops; float wide, alpha; }; // metres, count, metres, 0..1
@@ -34,7 +34,7 @@ static int RainBuild(const RainView& v, const RainSky& s, float share, RainPoint
             const float far_ = z / (half * 1.85f), near_ = (z - 0.35f) / 0.5f; if (far_ > 0.7f) a *= far_ > 1 ? 0 : (1 - far_) / 0.3f; if (near_ < 1) a *= near_; // no drop appears or goes at once
             const float more = len < wide * 3 ? (wide * 3 - len) / 2 : 0; const float x0 = ax - dx * more, y0 = ay - dy * more, x1 = bx + dx * more, y1 = by + dy * more, mx = x0 + (x1 - x0) * 0.6f, my = y0 + (y1 - y0) * 0.6f; // the head is brighter than the tail
             const unsigned char al = (unsigned char)(a * 255 > 200 ? 200 : a * 255 + 0.5f), R = (unsigned char)(196 * s.light), G = (unsigned char)(207 * s.light), B = (unsigned char)(219 * s.light); if (al < 3) continue;
-            RainPoint* o = out + n * 5; const float px[5] = {x0, mx - dy * wide, mx + dy * wide, x1, mx}, py[5] = {y0, my + dx * wide, my - dx * wide, y1, my}; for (int k = 0; k < 5; ++k) o[k] = {px[k], py[k], 0, B, G, R, (unsigned char)(k == 4 ? al : 0), 1.0f, 0.5f};
+            RainPoint* o = out + n * 5; const float px[5] = {x0, mx - dy * wide, mx + dy * wide, x1, mx}, py[5] = {y0, my + dx * wide, my - dx * wide, y1, my}; for (int k = 0; k < 5; ++k) o[k] = {px[k], py[k], 0, B, G, R, (unsigned char)(k == 4 ? al : 0), 0.5f, 0.5f};
             static const unsigned char T[12] = {0, 1, 4, 0, 4, 2, 1, 3, 4, 4, 3, 2}; for (int k = 0; k < 12; ++k) index[n * 12 + k] = n * 5 + T[k]; if (++n == RAIN_SHOWN) return n;
         }
         first += D.drops;

@@ -1,4 +1,116 @@
-# Planes of the C130 Airlift mod: transport helicopters with this flying height.
+# Cargo planes: transport helicopters with this flying height.
 height 15000
 # Height after the altitude button: the normal height of the B-5.
 high 78000
+# How far the wheels reach below the middle of the model.
+wheels 500
+# These planes are bought and start at one of these bases (names without "Descriptor_Unit_"). A number behind a plane: its own room.
+plane DKWS_C130_US
+plane DKWS_AN12_URSS 8
+base DKWS_Descriptor_Building_DKWS_Airbase_US
+base DKWS_Descriptor_Building_DKWS_Airbase_URSS
+# Room of a plane. Infantry takes 1, a vehicle that is not named below 2.
+slots 10
+# <slots> <unit> <unit> ...
+1 2S23_Nona_SVK 2S9_Nona AR59_M40A1_ITA AR76_CMD_ITA AR76_Carabineri_ITA AR76_FIROS_ITA AR76_ITOW_ITA AR76_reco_ITA
+1 ASU_85 ASU_85M Alvis_Stalwart Alvis_Stalwart_ANZ Alvis_Stalwart_UK Amfibiebil_101 Amfibiebil_TRANS AufklFz_UAZ
+1 AufklFz_UAZ_KPV BJ212_type56_CHI BMD1K_URSS BMD1P_URSS BMD1_URSS BMD2K_URSS BMD2_URSS BMD3
+1 BTR_D BTR_RD_Robot BTR_ZD_Skrezhet BY5020TSL_CHI Berliet_Exocet CAN_HLVW CAN_Iltis_CP CAN_Iltis_Scout
+1 CMD_BJ212_CHI CMD_KM_111_ROK CMD_UAZ_469_NK DAF4440_NL Djapas_Orev FAP_2026A FAP_2832A FIAT_6602_ITA
+1 Fuhrungs_UAZ GAZ_69A GAZ_69_KOPA Hamer Hamer_MAPATS Hamer_Orev Iltis_Fukow Iltis_Milan_1_RFA
+1 Iltis_Milan_2_RFA Iveco_ACM80_ITA JAP_BDX10 JAP_BDX10_HQ Jeep_M40A1_ANZ Jeep_M40_ANZ Jeep_WOMBAT_ANZ KM111_ITOW_ROK
+1 KM111_TOW_ROK Kyu_106mm_JAP Kyu_Chu_MAT_JAP Kyu_JAP Kyu_Jyu_MAT_JAP Kyu_M2_JAP Kyu_MAT_JAP LARO_TOW2
+1 LRPV_Perentie_ANZ LRPV_Rover_ANZ Land_Rover_S3 Land_Rover_S3_UK M1025_Humvee M1025_Humvee_GAU M1025_Humvee_Mk19 M151A1_CP
+1 M151A1_MUTT M151A1_Scout M151A2_FAV M151A2_I_TOW M151A2_TOW M151_TOW_NO M201_106mm M201_MILAN
+1 M201_PC M325_NumNum M325_Patrol M325_Pikud M38A1CND3 M38_106mm M55_ROK M966_Humvee_ITOW
+1 M998_Humvee MD_Jupiter MOBA MRC108 Monkija Nekaf_106mm_NL P4_Milan_2_FR P4_PC_FR
+1 P93_Scania PZJ_UAZ_Fagot PZJ_UAZ_SPG9 Pinzgauer Pinzgauer_ANZ Pinzgauer_Yug Pvptjgb_1111 Pvtgb_9031_m77
+1 Pvtgb_9031_m84 REC_KM111_ROK RFA_Iltis_Aufk Rio Rover_106mm Rover_106mm_SA Rover_ANZ Rover_CP_ANZ
+1 Rover_CP_SA Rover_Cmd_NL Rover_ITOW_NL Rover_MILAN Rover_Reco_NL Rover_Recon_SA Rover_S3 Rover_SAS
+1 Rover_TOW Rover_TOW2_NL Rover_WOMBAT SAMIL_100_SA SAMIL_50_SA SA_150 SX250 Stabstgb_1313
+1 Star_266 Star_266_Transport Tatra_148 Terra_865BM_KPI Terra_865BM_Musti Tgb_13 Toyota_Type_73 Trabant01
+1 Type_75_105mm_CHI Type_75_HJ_8_CHI Type_88_SSM UAZ_469 UAZ_469A_vz59 UAZ_469B UAZ_469_AGS17 UAZ_469_Faktoria
+1 UAZ_469_KPV UAZ_469_Konkurs UAZ_469_Konkurs_M_URSS UAZ_469_NK UAZ_469_SPG9 UAZ_PstOhj Unimog_ANZ VLRA_650
+1 VLRA_Transport Volvo_L3304 Wiesel_1_TOW Wiesel_MK20 Zastava Zastava_Drug Zastava_Fagot Zastava_MKSk
+1 can_M151A2_ITOW can_M151A2_TOW cz_UAZ_469B dan_MD_Jupiter pol_UAZ_469 pol_UAZ_469B DKWS_CMDKIT_BMD1K_URSS DKWS_CMDKIT_BMD2K_URSS
+1 DKWS_UAZ_469_KPV_Own
+3 2S1_Gozdzik 2S1_Gvozdika 2S3M_Akatsiya
+3 2S3_Akatsiya 9K35_Strela10 AML_60_20_Serval
+3 AMOS_SWE AMX105_Mk61_NL AMX13_FL12_NL AMX13_FL15_NL AMX13_VTT AMX_105_AU_50 AMX_10_RC AMX_10_RC_Surblindage
+3 AMX_13_90 AMX_13_DCA AMX_13_Harpon AMX_30_ROLAND AMX_30_ROLAND_2 AMX_AuF1 B1_Centauro_ITA
+3 B1_Centauro_reco_ITA BOV_3 BOV_30 BRDM_2_STRELA_1_NK BRDM_2_Strela_1
+3 BRDM_2_Strela_1M BTR_152_TCM Bateleur_SA Bkan_1A Bkan_1C Bosvark_SA CAN_Bison_81mm CAN_Marksman
+3 CHI_PGZ_88 Cheetah_A1_NL Cheetah_NL Crotale_FR Crotale_SA Crotale_SAHV_SA Doher Drakon
+3 EOTS_Hawk ERC90_F4_Sagaie Eland_60_SA FSV101_Scorpion FV101_Scorpion FV101_Scorpion_ANZ FV107_Scimitar FV432_M
+3 FV433_Abbot FV434_Falcon FlaRak_Strela10 FlaRak_Strela_1 FlakPz_Shilka Flakpanzer_Gepard Flakpanzer_Gepard_A1 Flakpanzer_Gepard_A2
+3 G6_Renoster_SA GWSFL_120mm_Tundscha Gvozdika HQ_61 HQ_7_CHI Hovet ITO_90 ITO_96
+3 ITPSV_Marksman ITPSV_SU_57_2 I_Hawk_III_ITA I_Hawk_ITA I_Hawk_JAP Ikv_103 Ikv_105 Ikv_91
+3 K242_ROK K263_ROK K281_ROK K30_Biho_ROK K9_Thunder_ROK KM106_ROK KM107_ROK KM109_ROK
+3 KM110_ROK KM163_ROK Kardom LAR_160 LAV_M Laish
+3 Lvkv_90 Lvkv_fm43 Lvrbv_701 M106A1_120mm_ITA M106A1_NL M106_107mm_ITA M106_A1 M106_A2
+3 M107_175mm_ITA M107_NL M108_ANZ M109 M109A2_ROK M109A3GA1 M109A3GN M109A3_NL
+3 M109A5_NL M109G M109G_ITA M109L_ITA M109_A2 M109_A3 M109_Howitzer
+3 M110A2_203mm_ITA M110A2_Howitzer M110A2_JAP M110A2_NL M110A2_RA M110_Howitzer M110_JAP M110_RA
+3 M113_ADATS M125A1_ANZ M125_81mm_ITA M125_A1 M163A1_VADS M163_PIVADS M1992_SPAAG_NK M24_Chaffee
+3 M41 M41A1_ANZ M41_DK
+3 M41_JAP M42_Duster_JAP M47_Paton M47_Patton_ITA M48A3_Chaparral M48_Chaparral M48_Chaparral_MIM72F M53_59_Praga
+3 M551_A1 M551_Sheridan M551_TTS M727_Hawk M727_Hawk_P3_US M727_Hawk_PIP1_NL M727_Hawk_PIP2_NL M727_Hawk_PIP_ROK
+3 M727_I_Hawk M727_I_Hawk_DK M727_I_Hawk_ROK M727_Ihawk_NL M752_Lance_NL M8_Buford M8_Grejhaund M8_ROK
+3 MARS MAR_240 MAR_290 MFRW_RM70 MTLB_82mm MTLB_Strela10_NK MTLB_Strela10_POL MTLB_Vasilek
+3 Machbeth Makmat Marder_ROLAND_2 Marder_ROLAND_3 NM_195 NOAH
+3 OF_40_Otomatic_ITA OTOMATIC Ondava PGZ95_CHI PSH_74 PT76B PT76B_DShK PT76B_Desant
+3 PT76B_Fin PT76B_Yug PT_76B PT_76_NK PT_90 Panhard_AML_60 Panzermorser_HS30
+3 RAKH_91 RBS67_Hawk RDA_ZSU_23_4M RL_4M_Pracka RM70_Raketomet RS_PVO_M90_Sava RS_PVO_STRELA_1
+3 RS_PVO_Strela_10 Rapier_FSA Rapier_FSA_ANZ Ratel_120mm_SA Ratel_81mm_SA Rochev Romach Rooikat_105_SA
+3 Rooikat_76_SA Rooikat_CMD_SA Rooikat_ZA_35_SA Rooikat_ZA_HVM_SA SFL_Hb_2S1 SFL_Hb_2S3 SIDAM_25_ITA SM82_M60PM
+3 SO_105_Prist SO_122_Gvozdika SPAT_30_2_Foka SPPZ_PT76B SV_60_JAP SX_60_JAP Scorpion_Light_Tank Sexton_SA
+3 ShM120_PRAMS Shenav Shenav_II Shilka Sopel Stormer_HMV_UK Strop_1 Strop_2
+3 T34B T34_85M T34_85M1 TELAK_91 T_34_NK T_34_URSS TelaKrH_84 Tokchon_122mm_NK
+3 Tokchon_130mm_NK Tokchon_152mm_NK Tracked_Rapier Tracked_Rapier_ANZ Type_62_CHI
+3 Type_62_I_CHI Type_63_A531_CHI Type_63_CHI Type_63_II_CHI Type_63_I_CHI Type_63_nk Type_70_CHI Type_74_JAP
+3 Type_75_JAP Type_75_MLRS_JAP Type_80_SPAAG_CHI Type_80_SPAAG_NK Type_82_NK Type_83_CHI Type_83_spaag_NK Type_85_MLRS_CHI
+3 Type_87_Guntank_JAP VAB_VDAA VEAK_40 VPM_120 VTT_323_120mm_NK VTT_323_82mm_NK VTT_323_AA WZT1_Newa
+3 Wolverine_CAN YP408_PW_MT_NL YW_304_CHI YW_381_CHI Ystervark_SA ZSU_23_4M_Biryusa ZSU_23_4V1_Shilka
+3 ZSU_23_4_Shilka_NK can_M109_A2 can_M125_A1 cz_BRDM_2_Strela_1 cz_MTLB_Strela10 dan_M125_A1
+3 nor_M106_A1 nor_M125_A1 nor_PzH_M109G
+6 BMPT BTRT_URSS CMD_Chonma_ho_NK CMD_T55 CMD_T72 CMD_T72_RDA CMD_T80UK CMD_Type_69_IIB_CHI
+6 CMD_cz_T55 Chonma_ho_III_NK Chonma_ho_II_NK Chonma_ho_IV_Strela Chonma_ho_NK FlammPz_TO55 KPZ_T55 KPZ_T55AM
+6 Kpz_T55A Kpz_T55AM1B Kpz_T55AM2B Kpz_T72 Kpz_T72G Kpz_T72M Kpz_T72M1 M84
+6 M84A M84AK M84AN M91A_Vihor M91_Vihor PT91_Twardy T55 T55A
+6 T55AH_Igman T55AI_Igman T55AK T55AM T55AM1 T55AM1B T55AM2 T55AM2B
+6 T55AM2_Dyna1 T55AM2_Merida T55AMV1 T55AM_Merida T55A_Izvidjac T55A_NK T55A_TLD T55L
+6 T55M_Matti T55_Fin T55_KOPA T55_Pionpsv T62 T62_obr_1972 T62M T62M1
+6 T62MV T62_NK T62_obr_1975 T64A T64B T64B1V_URSS T64BM T64BV
+6 T72 T72A T72A_NK T72B T72B1 T72B_Obr_1987_URSS T72B_Obr_1989_URSS T72M
+6 T72M1 T72M1D T72M1K_CZ T72M1M T72M1_CZ T72M1_Wilk T72S1_RDA T72S_CZ
+6 T72S_POL T72S_RDA T72_KOPA T72_M1 T72_MOD1 T72_MOD3 T72_Moderna T72_Wilk
+6 T80 T80A T80B T80BV T80U T80UM_URSS T90S_NK T90_URSS
+6 TO55 TO55_NK TO62 TOS1_Buratino Type_59_120_CHI Type_59_IIA_CHI Type_59_II_CHI Type_59_I_CHI
+6 Type_59_NK Type_59_Strela Type_62G_CHI Type_69_IIA_CHI Type_79_CHI Type_80_CHI Type_80_II_CHI Type_85_IIA_CHI
+6 Type_85_III_CHI Type_85_II_CHI Type_88_CHI ZTZ_88A cz_T55 cz_T55A cz_T72 cz_T72M
+6 cz_TO55 pol_T72 pol_T72M pol_TO55 urss_T55 DKWS_T80A_SKIN_URSS DKWS_T80BV_SKIN_URSS DKWS_T80B_SKIN_URSS
+6 DKWS_T80UK_SKIN_URSS DKWS_T80U_SKIN_URSS DKWS_T80_SKIN_URSS DKWS_T90_STOCK_URSS DKWS_T80UM_SKIN2_URSS DKWS_T80UM_SKIN_URSS
+8 AMX_30B AMX_30B2 AMX_30B_valorise AMX_30Brennus AMX_32 AMX_40 Achzarit Achzarit_Pikud
+8 C1_Ariete_ITA CAN_Centurion_Mk5AT CAN_LeoC2_MEXAS CAN_Leopard_C2 CMD_AMX30B CMD_Centurion_5_2 CMD_Chieftain CMD_Leo_C1
+8 CMD_Leopard_2 CMD_M48A3_ROK CMD_M48A5_NOR CMD_M60A1 CMD_Strv_103B CMD_Type_74_JAP Centurion_AVRE Centurion_Mk7_NL
+8 Centurion_Mk_11 Centurion_Mk_5 Centurion_Mk_51_ANZ Centurion_Mk_5_2 Centurion_Mk_5_2_DK Centurion_Mk_6 Challenger_1 Challenger2
+8 Challenger_Marksman_UK Challenger_Mk_2_UK Challenger_Mk_3_UK Charioteer Chieftain_Marksman_UK Chieftain_Mk_10 Chieftain_Mk_11_UK Chieftain_Mk_2
+8 Chieftain_Mk_5 Chimera DK_Centurion_105 K1A1_ROK K1_ROK KPZ70 KPz_M48A2G KPz_M48A2G2
+8 LEOPARD_1A2_CMD_ITA LEOPARD_1A2_ITA Leclerc_FR Leopard_1_A2 Leopard_1_A3 Leopard_1_A4 Leopard_1_A5 Leopard_2
+8 Leopard_2_A1 Leopard_2_A4 Leopard1V_NL Leopard1_Cmd_NL Leopard1_NL Leopard1_Reco_NL Leopard2A1_NL Leopard2A4_NL
+8 Leopard2A5_NL Leopard_1A5DK Leopard_1A5NO Leopard_1A5NO2 Leopard_1_A1_NO Leopard_1_DK Leopard_1_NO Leopard_2A5
+8 Leopard_AS1_1976_ANZ Leopard_AS1_1982_ANZ Leopard_AS1_1985_ANZ Leopard_AS1_reco_ANZ Leopard_C1 Loggim_SA M1A1HA_Abrams_US M1A1HC_Abrams
+8 M1A1_Abrams M1A2_Abrams_US M1IP_Abrams M1_Abrams M1_Abrams_Tuto M48A1_Patton M48A3K_ROK M48A5K_ROK
+8 M48A5_Patton M48A5_Patton_NOR M48A5_ROK M60A1_AOS_Patton M60A1_ERA_ITA M60A1_ERA_US M60A1_ITA M60A1_Patton
+8 M60A1_RISE_Patton M60A2_20mm_Starship M60A2_Starship M60A3_Patton M60_Super_AX M67A1_Zippo M728_CEV MBT70
+8 Magach_6 Magach_6_Bet_Gal Magach_7C_Gimel Merkava_I Merkava_IIA Merkava_IIB Merkava_IIIB Merkava_IIIB_Baz
+8 Merkava_I_Pikud Nagmachon OF_40_Mk1_ITA OF_40_Mk2A_ITA OF_40_Mk2_ITA OF_40_Mk3_ITA Olifant_Mk1A_SA Olifant_Mk1B_Optimal_SA
+8 Olifant_Mk1B_SA Olifant_Mk1_CMD_SA Olifant_Mk1_SA Pereh Sholef Shot_Kal Shot_Kal_Gimel Stridsvagn_103B
+8 Stridsvagn_103C Strv_103D Strv_105 Strv_121 Stvr_102 Stvr_102R Stvr_104 TelaK_84
+8 Tiran5_Blazer Type_61_JAP Type_74 Type_74A_JAP Type_74B_Nana_yon_JAP Type_74E_Nana_yon_JAP Type_74G_Kai_JAP Type_90_Kyu_maru_JAP
+8 9K37_Buk 9K37_Buk_M1 BM30_Smerch 2S7M_Malka 2S7_Pion 2S7_Piwonia cz_2S7_Pion Tor_URSS
+8 Tor_RDA Koksan_NK
+5 2K12_Kub KubM4_CZ NK_Kub cz_2K12_Kub rda_2K12_Kub RS_PVO_KUB_M 2S19_MstaS MstaS_RDA
+5 M270_MLRS M270_LRM_FR M270_MLRS_ITA M270_MLRS_UK M270_NO BM27_Uragan BM27_RDA 2K22M_Tunguska_M
+5 2K22_Tunguska Tungunska_RDA DKWS_Tunguska_SKIN_URSS M109_A6_Paladin 152mm_SpGH_Dana WZ_77_Dana AS90_Braveheart_UK PzH_M109G
+5 HEMTT_E3

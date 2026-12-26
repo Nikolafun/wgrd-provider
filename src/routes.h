@@ -2,7 +2,7 @@
 // Planning: button "fire position". One click = one missile. There are never more clicks than missiles left in the selected launchers (SHOTS at most); with the
 // last one the launchers start, a right click starts earlier. Another click on a target sends one more missile there. Shift + click before a target: up to
 // Points places on the way of that missile. A right click after such places takes the last one back. Several launchers take turns; one without a missile stays put.
-// Points = 0: a ballistic missile, it flies no route.
+// Points = 0: a ballistic missile, it flies no route. Points = -1: a cruise missile without a programmed route, it flies straight to its target.
 // Such a missile needs no guidance and takes no orders. Steerable missiles of other launchers are not touched.
 //
 // On the way to the other computers: every order has a second point that only lines of units use. Each place of a route travels as a copy of the
@@ -11,8 +11,9 @@
 static const int PLACES = 5, SHOTS = 8; static const DWORD FIRE = 2;
 struct Way { int n; float p[PLACES][2]; bool own; float goal[2]; }; // own: this missile has its own attack marker, sent apart from the order
 struct Rack { DWORD id; Way next[SHOTS], way[SHOTS]; int count, taken, mine[SHOTS], quota; bool hold, seen; float aim[2]; int last; float close; }; static Rack R[64]; // one per launcher, by unit number
-static DWORD g_rack_kind[16]; static int g_rack_points[16], g_rack_kinds;
+static DWORD g_rack_kind[16]; static int g_rack_points[16], g_rack_kinds; static bool g_rack_live[16]; // live: the player may take over the missile in flight
 static bool RackUnit(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; if (!d) return false; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return true; return false; }
+static bool LiveOf(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return g_rack_live[i]; return false; }
 static int PointsOf(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return g_rack_points[i]; return 0; }
 static Rack* RackOf(DWORD id, bool make) { for (auto& r : R) if (r.id == id) return &r; if (make) for (auto& r : R) if (!r.id || !Unit(r.id)) { r = {}; r.id = id; return &r; } return nullptr; }
 static DWORD Named2(DWORD id) { DWORD e = ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&id, nullptr); return e ? *(DWORD*)(e + 0x1c) : 0; } // its number in the interface
@@ -40,8 +41,10 @@ static void Burst(const Gun& g, int shots) { if (g.stock && g.stock->part) { con
 // ---- every computer: an order for a place is carried out ----
 static const DWORD PLACE_CALL = 0xb3157eu, PLACE_FN = 0xb31620u; struct List { DWORD* at; DWORD count; };
 typedef DWORD (__cdecl *PlaceFn)(const List*, const List*, const float*, const float*, DWORD, DWORD, DWORD, DWORD, DWORD);
+static void Paced(const List* units, bool on); static void See(DWORD policy); static void Queued(const List* units, const List* targets, const float* a, DWORD how);
 static DWORD __cdecl TakePlace(const List* units, const List* targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g) {
-    int slot, x, y; const bool ours = Unpack(b, slot, x, y); float plain[2] = {a[0], a[1]};
+    int slot, x, y; bool ours = Unpack(b, slot, x, y); float plain[2] = {a[0], a[1]}; const bool pace = ours && slot == 61; if (pace) { ours = false; b = plain; }
+    if (!ours) { Queued(units, targets, a, c); Paced(units, pace); CargoOrder(units ? units->at : nullptr, units && !(targets && targets->count) ? units->count : 0, a); }
     if (g_rack_kinds) {
         int hit = 0; Rack* given[64]; static DWORD keep[64]; static List some; bool none[64] = {}, any[64] = {}; int from[64];
         for (int pass = 0; pass < 2; ++pass) { const Arr p = pass ? Idle(PLACE) : Active(PLACE); for (DWORD i = 0; i < p.count; ++i) { // on the map, then those that still wait for their first flight
@@ -82,14 +85,13 @@ static void Send(float* to) { // the order itself goes to the first attack marke
     memcpy(to, g_plan.goal[0], 12); g_sent[g_sent_at++ & 7] = g_plan; Log("route: planned, %d of %d missiles\r\n", g_plan.stage, g_plan.shots); g_plan.on = false;
 }
 static int Click(DWORD policy, const float* at, DWORD queue, float* to) { // 0: a normal click, 1: taken, 2: carry on with the place "to" and without Shift
-    if (!g_routes || !g_rack_kinds) return 0; const DWORD view = *(DWORD*)(policy + 0x10), manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr); int r = 0; EnterCriticalSection(&g_cs);
-    const Ids* l = Selected(view); int shots = 0;
+    if (!g_routes || !g_rack_kinds) return 0; const DWORD view = *(DWORD*)(policy + 0x10), manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr); int r = 0; const Ids* l = Selected(view); int shots = 0; EnterCriticalSection(&g_cs); // no game function is called while the lock is held
     if (!manager || *(DWORD*)(manager + 0xc) != FIRE || !AnyRack(l, shots) || !(at[0] > -4e6f && at[0] < 4e6f && at[1] > -4e6f && at[1] < 4e6f)) g_plan.on = false;
     else {
         if (!g_plan.on) { g_plan = {}; g_plan.on = true; g_plan.manager = manager; g_plan.most = Most(l); From(l); } g_plan.shots = shots;
         const int k = g_plan.stage; r = 1;
         if (!shots) { static int said; if (++said <= 10) Log("route: no missiles left\r\n"); if (!k) g_plan.on = false; } else
-        if ((queue & 0xff) && g_plan.most) { int& n = g_plan.n[k]; if (n < g_plan.most) { g_plan.p[k][n][0] = at[0]; g_plan.p[k][n][1] = at[1]; ++n; } }
+        if (((queue & 0xff) || GetAsyncKeyState(VK_SHIFT) < 0) && g_plan.most > 0) { static int told; if (++told <= 20) Log("route: place for missile %d (Shift %d)\r\n", k + 1, (int)(queue & 0xff)); int& n = g_plan.n[k]; if (n < g_plan.most) { g_plan.p[k][n][0] = at[0]; g_plan.p[k][n][1] = at[1]; ++n; } }
         else {
             if (k < SHOTS) {
                 memcpy(g_plan.goal[k], at, 12);
@@ -102,8 +104,9 @@ static int Click(DWORD policy, const float* at, DWORD queue, float* to) { // 0: 
     LeaveCriticalSection(&g_cs); return r;
 }
 static int Mouse(DWORD policy, DWORD ev, float* to) { // 0: normal, 1: a right click was used here, 2: used, and the order goes out with the place "to"
-    if (!g_routes || !g_plan.on || *(BYTE*)(ev + 0x33) || *(DWORD*)(ev + 0x34)) return 0; int r = 0; EnterCriticalSection(&g_cs);
-    struct alignas(16) { BYTE ok, a[15]; float at[4]; BYTE b[64]; } hit = {}; ((void (__fastcall*)(DWORD, void*, void*, DWORD))0x998300u)(*(DWORD*)(policy + 0x14), nullptr, &hit, ev);
+    See(policy);
+    if (!g_routes || !g_plan.on || *(BYTE*)(ev + 0x33) || *(DWORD*)(ev + 0x34)) return 0; int r = 0;
+    struct alignas(16) { BYTE ok, a[15]; float at[4]; BYTE b[64]; } hit = {}; ((void (__fastcall*)(DWORD, void*, void*, DWORD))0x998300u)(*(DWORD*)(policy + 0x14), nullptr, &hit, ev); EnterCriticalSection(&g_cs);
     g_mouse_ok = hit.ok && hit.at[0] > -4e6f && hit.at[0] < 4e6f && hit.at[1] > -4e6f && hit.at[1] < 4e6f; if (g_mouse_ok) { g_mouse[0] = hit.at[0]; g_mouse[1] = hit.at[1]; }
     if (g_plan.on && *(DWORD*)(ev + 0x3c) == 2) { int& n = g_plan.n[g_plan.stage]; r = 1; if (n) { --n; if (!n && !g_plan.stage) g_plan.on = false; } else if (g_plan.stage) { Send(to); r = 2; } else { g_plan.on = false; r = 0; } }
     LeaveCriticalSection(&g_cs); return r;
@@ -127,7 +130,7 @@ static void Attach(DWORD* at) {
     Pack(b, DONE, x, y); at[4] = (DWORD)b;
 }
 // ---- drawing: planned and flown routes of the player ----
-struct Leg { float a[2], b[2]; int kind; }; struct Piece { DWORD d; Leg at; }; static const int PIECES = 480; static Piece Q[PIECES]; static DWORD g_piece_manager;
+struct Leg { float a[2], b[2]; int kind; }; struct Piece { DWORD d; Leg at; }; static const int PIECES = 1600; static Piece Q[PIECES]; static DWORD g_piece_manager;
 static void Legs(const Show& s, Leg* l, int& n) {
     for (int i = 0; i + 1 < s.n; ++i) {
         const float dx = s.p[i + 1][0] - s.p[i][0], dy = s.p[i + 1][1] - s.p[i][1], len = dx * dx + dy * dy; const int parts = len < 4e8f ? 1 : len < 1e10f ? 2 : len < 9e10f ? 3 : 4;
@@ -138,9 +141,10 @@ static void Legs(const Show& s, Leg* l, int& n) {
     for (int k = 0; k < 8 && n < PIECES; ++k) l[n++] = {{m[0] + r * C[k][0], m[1] + r * C[k][1]}, {m[0] + r * C[k + 1][0], m[1] + r * C[k + 1][1]}, 5};
     if (!s.more) for (int k = 1; k < 8 && n < PIECES; k += 2) l[n++] = {{m[0] + out * C[k][0], m[1] + out * C[k][1]}, {m[0] + in * C[k][0], m[1] + in * C[k][1]}, 5};
 }
+static void PaintWays(Leg* l, int& n);
 static void Paint(DWORD manager) { // interface thread
-    static const BYTE COLOR[6][4] = {{60, 170, 255, 255}, {255, 190, 70, 255}, {90, 230, 120, 255}, {240, 110, 220, 255}, {0, 0, 255, 255}, {0, 0, 255, 255}}; // blue, green, red, alpha: one colour for each missile, red for the attack and its marker
-    static const float WIDTH[6] = {0.24f, 0.24f, 0.24f, 0.24f, 0.24f, 0.2f};
+    static const BYTE COLOR[10][4] = {{60, 170, 255, 255}, {255, 190, 70, 255}, {90, 230, 120, 255}, {240, 110, 220, 255}, {0, 0, 255, 255}, {0, 0, 255, 255}, {150, 255, 170, 255}, {60, 220, 255, 255}, {70, 80, 255, 255}, {255, 180, 90, 255}}; // the last four: move green, fast move yellow, attack red, reverse blue; the others: blue, green, red, alpha: one colour for each missile, red for the attack and its marker
+    static const float WIDTH[10] = {0.24f, 0.24f, 0.24f, 0.24f, 0.24f, 0.2f, 0.16f, 0.16f, 0.16f, 0.16f};
     static Leg l[PIECES]; int n = 0; EnterCriticalSection(&g_cs); if (g_piece_manager != manager) { for (auto& q : Q) q.d = 0; g_piece_manager = manager; }
     DWORD type; if (g_plan.on && (!Rd(g_plan.manager + 0xc, &type, 4) || type != FIRE)) g_plan.on = false; // the game left "choose a place"
     if (g_show_world == *(DWORD*)WORLD) for (int i = 0; i < g_shows; ++i) Legs(g_show[i], l, n);
@@ -148,14 +152,21 @@ static void Paint(DWORD manager) { // interface thread
         Show s = {}; s.kind = j % 4; if (!g_from_out) { s.n = 1; memcpy(s.p[0], g_from, 8); } if (j < g_plan.stage) for (int i = 0; i < j; ++i) if (g_plan.goal[i][0] == g_plan.goal[j][0] && g_plan.goal[i][1] == g_plan.goal[j][1]) ++s.more; for (int i = 0; i < g_plan.n[j]; ++i) memcpy(s.p[s.n++], g_plan.p[j][i], 8);
         if (j < g_plan.stage) memcpy(s.p[s.n++], g_plan.goal[j], 8); else { s.open = true; if (g_mouse_ok) memcpy(s.p[s.n++], g_mouse, 8); } Legs(s, l, n);
     }
-    for (int i = 0; i < PIECES; ++i) {
-        Piece& q = Q[i]; if (q.d && !Alive(manager, q.d)) q.d = 0; if (q.d && (i >= n || q.at.kind != l[i].kind)) { EraseArrow(manager, q.d); q.d = 0; } if (i >= n) continue; const Leg& w = l[i];
-        if (q.d) { float moved = 0; for (int k = 0; k < 2; ++k) { const float u = w.a[k] - q.at.a[k], v = w.b[k] - q.at.b[k]; moved += u * u + v * v; } if (moved < 40000) continue; }
+    PaintWays(l, n);
+    LeaveCriticalSection(&g_cs); // the lines themselves belong to this thread
+    // Each piece of a line stays the same object as long as it lies where it is; otherwise the whole net would be laid anew whenever one unit passes a bend, and that flickers.
+    static short first[2048], next[PIECES], piece[PIECES]; static bool taken[PIECES]; auto mix = [](const float* p, int kind) { const DWORD *w = (const DWORD*)p; DWORD h = (w[0] * 31 + w[1]) * 2654435761u + kind * 97; return (h ^ h >> 15) & 2047; };
+    memset(first, -1, sizeof first); memset(taken, 0, sizeof taken); for (int k = 0; k < n; ++k) piece[k] = -1;
+    for (int i = 0; i < PIECES; ++i) { Piece& q = Q[i]; if (q.d && !Alive(manager, q.d)) q.d = 0; if (!q.d) continue; const DWORD h = mix(q.at.b, q.at.kind); next[i] = first[h]; first[h] = (short)i; } // by their far end: the near end moves with the unit
+    for (int pass = 0; pass < 2; ++pass) for (int k = 0; k < n; ++k) if (piece[k] < 0) for (int i = first[mix(l[k].b, l[k].kind)]; i >= 0; i = next[i]) if (!taken[i] && Q[i].at.kind == l[k].kind && !memcmp(Q[i].at.b, l[k].b, 8) && (pass || !memcmp(Q[i].at.a, l[k].a, 8))) { taken[i] = true; piece[k] = (short)i; break; }
+    for (int i = 0; i < PIECES; ++i) if (Q[i].d && !taken[i]) { EraseArrow(manager, Q[i].d); Q[i].d = 0; }
+    for (int k = 0, open = 0; k < n; ++k) {
+        const Leg& w = l[k]; bool fresh = piece[k] < 0; if (fresh) { while (open < PIECES && taken[open]) ++open; if (open >= PIECES) break; taken[open] = true; piece[k] = (short)open; } Piece& q = Q[piece[k]];
+        if (!fresh) { float moved = 0; for (int e = 0; e < 2; ++e) { const float u = w.a[e] - q.at.a[e], v = w.b[e] - q.at.b[e]; moved += u * u + v * v; } if (moved < 90000) continue; }
         else q.d = DrawArrow(manager, w.a[0], w.a[1], w.b[0], w.b[1], COLOR[w.kind], WIDTH[w.kind]); if (!q.d) continue; q.at = w;
         Path t; float z[2], up = 0; for (int e = 0; e < 2; ++e) { const float g[3] = {e ? w.b[0] : w.a[0], e ? w.b[1] : w.a[1], 0}; z[e] = Ground(g); }
-        for (int k = 1; k < 8; ++k) { const float f = k / 8.0f, g[3] = {w.a[0] + (w.b[0] - w.a[0]) * f, w.a[1] + (w.b[1] - w.a[1]) * f, 0}, over = Ground(g) - (z[0] + (z[1] - z[0]) * f); if (over > up) up = over; } // over the hills
+        for (int e = 1; e < 8; ++e) { const float f = e / 8.0f, g[3] = {w.a[0] + (w.b[0] - w.a[0]) * f, w.a[1] + (w.b[1] - w.a[1]) * f, 0}, over = Ground(g) - (z[0] + (z[1] - z[0]) * f); if (over > up) up = over; } // over the hills
         t.from[0] = w.a[0]; t.from[1] = w.a[1]; t.from[2] = z[0] + up + 900; t.to[0] = w.b[0]; t.to[1] = w.b[1]; t.to[2] = z[1] + up + 900; memcpy(t.color, (const void*)(q.d + 0x24), 4);
         ((void (__fastcall*)(DWORD, void*, const Path*))*(DWORD*)(*(DWORD*)q.d + 0xc))(q.d, nullptr, &t);
     }
-    LeaveCriticalSection(&g_cs);
 }

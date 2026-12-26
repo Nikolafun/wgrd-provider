@@ -49,6 +49,7 @@ static void Raise(DWORD e, DWORD unit, int to) {
 }
 // Finds the name label of each raised unit. A label belongs to a company (one to four units), so go through the company.
 // Only the label's address is kept, to compare it while labels are drawn. It is never used to reach anything.
+static void Freights(DWORD world);
 static void Labels() {
     const Arr l = Active(LABEL, 0x40), c = Active(COMPANY); int raised = 0, found = 0;
     for (int i = 0; i < g_new; ++i) if (!N[i].leader) {
@@ -116,7 +117,7 @@ struct Goal { float p[3]; DWORD unit, mode; bool move; };
 static const float MARK = 256, MARK_X = 77, MARK_Y = 179;
 static float Down(float v) { int i = (int)v; return (float)(i > v ? i - 1 : i); }
 static bool Marked(const float* p) { const float x = p[0] - Down(p[0] / MARK) * MARK - MARK_X, y = p[1] - Down(p[1] / MARK) * MARK - MARK_Y; return x > -2 && x < 2 && y > -2 && y < 2; }
-struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; }; static Arc A[32];
+struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; }; static Arc A[32];
 static float Root(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
 static DWORD Of(DWORD kind, DWORD id) { return Of(Active(kind), id); }
 // It is heavy: it leaves the launcher slowly, needs some seconds to its full speed, starts and ends a turn gradually and turns at most TURN
@@ -127,9 +128,10 @@ static const float TURN = 0.06f, DIVE = 6, CRUISE = 160000, AGILE = 0.3f, TOP = 
 static void Limit(float& c, float& s, float most) { // a turn as cosine and sine, at most "most" (small angle)
     const float cm = 1 - most * most / 2; if (c < cm) { s = s < 0 ? -most : most; c = cm; }
 }
+static bool Up(const Arc* a, const float* g) { return g[2] - Ground(g) > (a->low ? 13000 : 40000); } // a move click means a place up in the air: 104000 above the ground, or as high as the missile flies (26000 for a low one). A target is on the ground
 static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh) { // true: another goal now
     float* gm = (float*)(m + 0x28); DWORD &unit = *(DWORD*)(m + 0x1c), &mode = *(DWORD*)(m + 0x58); const float x = gm[0] - a->raw[0], y = gm[1] - a->raw[1]; bool other = fresh;
-    const bool move = unit == ~0u && gm[2] - Ground(gm) > 40000; // a move click means a place 104000 above the ground
+    const bool move = unit == ~0u && Up(a, gm);
     if (!fresh && unit != ~0u && unit == a->now.unit) { memcpy(a->now.p, gm, 12); } // the target drives
     else if (fresh || x * x + y * y > 4e6f || move != a->now.move) {
         Goal g = {{gm[0], gm[1], gm[2]}, unit, mode, move}; const bool line = !fresh && Marked(gm);
@@ -139,7 +141,9 @@ static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh
         else if (a->n < 12) a->line[a->n++] = g;
         static int said; if (line && ++said <= 40) Log("arc: missile %08x got a waypoint, %d in line\r\n", a->id, a->n);
     }
-    if (a->n && a->now.move && !other && (rest < 30000 || (rest < 2 * top * STEP / 0.06f && ahead < 0))) { a->now = a->line[0]; for (int i = 1; i < a->n; ++i) a->line[i - 1] = a->line[i]; --a->n; other = true; }
+    const bool past = a->low ? ahead < 0 && rest < 150000 && rest < 2000.0f * ++a->late : rest < 2 * top * STEP / 0.06f && ahead < 0; // a low missile turns back to a place, but not forever
+    if (a->n && a->now.move && !other && (rest < 30000 || past)) { a->now = a->line[0]; for (int i = 1; i < a->n; ++i) a->line[i - 1] = a->line[i]; --a->n; other = true; }
+    if (other) a->late = 0;
     if (other && !a->now.move) a->born = *(int*)(*(DWORD*)CLOCK + 0xd0); // time counts from the attack
     memcpy(gm, a->now.p, 12); if (unit != a->now.unit && !(unit == ~0u && !a->n && !a->now.move)) unit = a->now.unit; mode = a->now.mode; a->raw[0] = gm[0]; a->raw[1] = gm[1]; return other;
 }
@@ -147,14 +151,12 @@ static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh
 static bool Board(Arc* a, const float* p) {
     if (!g_rack_kinds) return false; const Arr all = Active(PLACE); const DWORD mine = Unit(a->id), owner = mine ? Player(mine) : 0; DWORD best = 0; float close = 20000.0f * 20000.0f;
     for (DWORD i = 0; i < all.count; ++i) { const DWORD at = all.at[i], unit = at ? Unit(*(DWORD*)(at + 8)) : 0; if (!RackUnit(unit) || Player(unit) != owner) continue; const float x = *(float*)(at + 0x30) - p[0], y = *(float*)(at + 0x34) - p[1], q = x * x + y * y; if (q < close) { close = q; best = *(DWORD*)(at + 8); } }
-    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->low = !a->fall && p[2] - Ground(p) > 20000; Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
+    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall && p[2] - Ground(p) > 20000; Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
 static void Follow(Arc* a, DWORD m, const float* p, bool fresh, float top) { // the way of a planned missile; the player's orders do not reach it
     float* gm = (float*)(m + 0x28); DWORD &unit = *(DWORD*)(m + 0x1c), &mode = *(DWORD*)(m + 0x58); Goal& g = a->last; bool other = fresh;
-    if (fresh) { memcpy(g.p, gm, 12); g.unit = unit; g.mode = mode; g.move = false; if (a->way.own) { g.p[0] = a->way.goal[0]; g.p[1] = a->way.goal[1]; g.p[2] = Ground(g.p); g.unit = ~0u; } }
-    else if (g.unit != ~0u && unit == g.unit) memcpy(g.p, gm, 12); // the target drives
-    else if (g.unit != ~0u) { g.unit = ~0u; g.p[2] = Ground(g.p); } // the target is gone: its last place
+    if (fresh) { memcpy(g.p, gm, 12); g.unit = unit; g.mode = mode; g.move = false; if (a->way.own) { g.p[0] = a->way.goal[0]; g.p[1] = a->way.goal[1]; } g.unit = ~0u; g.p[2] = Ground(g.p); } // it flies to a place on the ground. A click on a unit means the place where that unit was at the launch: nothing guides it there
     memcpy(gm, g.p, 12); unit = g.unit; mode = g.mode;
     if (!fresh && a->next < a->way.n) {
         const float x = a->way.p[a->next][0] - p[0], y = a->way.p[a->next][1] - p[1], rest = Root(x * x + y * y);
@@ -164,12 +166,47 @@ static void Follow(Arc* a, DWORD m, const float* p, bool fresh, float top) { // 
     if (a->next < a->way.n) { const float* w = a->way.p[a->next]; a->now = {{w[0], w[1], 0}, ~0u, g.mode, true}; a->now.p[2] = Ground(a->now.p) + 104000; } else a->now = g;
     a->n = a->way.n - a->next; a->fresh = other;
 }
+// A missile that the player may guide himself (Points + 100 in the mod's data): it flies its plan until it gets an order. From then on it does what it is told, low above the ground.
+static bool Taken(Arc* a, DWORD m) {
+    const float* gm = (const float*)(m + 0x28); const DWORD unit = *(DWORD*)(m + 0x1c), mode = *(DWORD*)(m + 0x58); auto other = [&](float x, float y, DWORD u) { const float p = gm[0] - x, q = gm[1] - y; return p * p + q * q > 4e6f || u != unit; };
+    if (!other(a->last.p[0], a->last.p[1], a->last.unit) || !other(a->first[0], a->first[1], a->first_unit)) return false; // what we wrote there ourselves, or the order it was launched with
+    a->planned = false; a->n = 0; Goal end = a->last; end.move = false; // the rest of the plan becomes its line of places, the target last; an order with Shift is added to it, any other one replaces it (Next)
+    if (a->next < a->way.n) { a->now.move = true; for (int i = a->next + 1; i < a->way.n; ++i) { Goal g = a->now; g.p[0] = a->way.p[i][0]; g.p[1] = a->way.p[i][1]; g.p[2] = Ground(g.p) + 104000; a->line[a->n++] = g; } a->line[a->n++] = end; } else a->now = end;
+    a->next = a->way.n; a->raw[0] = a->last.p[0]; a->raw[1] = a->last.p[1]; (void)mode;
+    static int said; if (++said <= 40) Log("guided: missile %08x taken over by its player, %s %d,%d%s\r\n", a->id, unit == ~0u && Up(a, gm) ? "sent to" : "attacks", (int)gm[0], (int)gm[1], Marked(gm) ? ", with Shift" : ""); return true;
+}
+// Fuel of such a missile: a way in units. The plan it was launched with is always possible, with something to spare. When the fuel is gone it obeys no more and comes down ahead of where it is.
+static float g_fuel = 12000 * METRE;
+static void Burn(Arc* a, DWORD m, const float* p, bool fresh) {
+    if (fresh) { float way = 0, x = p[0], y = p[1]; for (int i = 0; i <= a->way.n; ++i) { const float* q = i < a->way.n ? a->way.p[i] : a->last.p; way += Root((q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y)); x = q[0]; y = q[1]; } a->fuel = way * 1.3f > g_fuel ? way * 1.3f : g_fuel; a->gone = 0; return; }
+    a->gone += a->speed * STEP; const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1]; const bool last = !a->now.move && u * u + v * v < 60000.0f * 60000.0f && u * a->d[0] + v * a->d[1] > 0; // it is about to hit: let it
+    if (!a->dry && !last && a->gone >= a->fuel) {
+        a->dry = true; a->planned = false; a->n = 0; a->away = false; const float f = Root(a->d[0] * a->d[0] + a->d[1] * a->d[1]) + 0.001f; Goal g = {{p[0] + a->d[0] / f * 42000, p[1] + a->d[1] / f * 42000, 0}, ~0u, a->last.mode, false}; g.p[2] = Ground(g.p); a->now = g;
+        static int said; if (++said <= 40) Log("fuel: missile %08x has none left after %d m, comes down\r\n", a->id, (int)(a->gone / METRE));
+    }
+    if (a->dry) { memcpy((void*)(m + 0x28), a->now.p, 12); *(DWORD*)(m + 0x1c) = ~0u; *(DWORD*)(m + 0x58) = a->now.mode; a->raw[0] = a->now.p[0]; a->raw[1] = a->now.p[1]; }
+}
 // A destroyed launcher stays on the map as a wreck with the same number. The game does not shoot at it any more (byte 0x40 of the unit, tested for every
 // target), and a wreck gets another place module, one that is not in the map's register of units (InGeoDb in its descriptor).
 static bool Wreck(DWORD unit, DWORD at) { DWORD d = 0; BYTE in = 1; return !*(BYTE*)(unit + 0x40) || (Rd(at + 4, &d, 4) && d && Rd(d + 0x20, &in, 1) && !in); }
+// Where the player's planes come onto the map: for the lines of a plane that still waits. The place where the last one appeared; before the first one, the
+// edge of the map behind his units.
+static float g_entry[2]; static int g_entry_how; // 0 unknown, 1 guess, 2 seen
+static void Entry(const Arr& p, const Arr& wait, DWORD me) {
+    static DWORD out[256]; static int outs; auto high = [](DWORD at) { return *(float*)(at + 0x38) - Ground((const float*)(at + 0x30)) > 15000; };
+    for (int i = 0; i < outs; ++i) if (const DWORD at = Of(p, out[i])) if (high(at)) { g_entry[0] = *(float*)(at + 0x30); g_entry[1] = *(float*)(at + 0x34); g_entry_how = 2; }
+    outs = 0; for (DWORD i = 0; i < wait.count && outs < 256; ++i) { const DWORD at = wait.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (u && !Of(p, id) && Player(u) == me) out[outs++] = id; }
+    if (g_entry_how) return; float x = 0, y = 0; int n = 0; for (DWORD i = 0; i < p.count; ++i) { const DWORD at = p.at[i], u = at ? Unit(*(DWORD*)(at + 8)) : 0; if (u && Player(u) == me && !high(at)) { x += *(float*)(at + 0x30); y += *(float*)(at + 0x34); ++n; } }
+    if (!n) return; x /= n; y /= n; const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4), d[4] = {x - m[0], y - m[1], m[2] - x, m[3] - y}; int k = 0; for (int i = 1; i < 4; ++i) if (d[i] < d[k]) k = i;
+    if (k & 1) y = m[k]; else x = m[k]; g_entry[0] = x; g_entry[1] = y; g_entry_how = 1;
+}
+static void Plans(DWORD id, float x, float y) { // the lines of one launcher: what it still has to fire
+    const Rack* r = RackOf(id, false); if (!r || !r->count) return; for (int k = r->taken; k < r->quota && g_shows < 40; ++k) { const int j = r->mine[k]; const Way& v = r->way[j]; Show s = {}; s.kind = j % 4; s.n = 1; s.p[0][0] = x; s.p[0][1] = y; for (int e = 0; e < v.n; ++e) memcpy(s.p[s.n++], v.p[e], 8); if (v.own) memcpy(s.p[s.n++], v.goal, 8); else if (r->aim[0] || r->aim[1]) memcpy(s.p[s.n++], r->aim, 8); else s.open = true; g_show[g_shows++] = s; }
+}
 // In every step: the player's launchers for the clicks, the routes for the drawing.
+static void Reaches(int now, DWORD me); static void PaintReach(DWORD manager);
 static void Routes() {
-    static int last; static DWORD world; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); } last = now; world = w;
+    static int last; static DWORD world; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); g_entry_how = 0; } last = now; world = w;
     if (!g_routes || !g_rack_kinds) { g_mines = g_shows = g_hides = 0; return; } const Arr p = Active(PLACE), c = Active(COMPANY); EnterCriticalSection(&g_cs); g_mines = g_shows = 0; g_show_world = w;
     const Arr hp = Active(0x38); auto dead = [&](DWORD id, DWORD unit, DWORD at) { const DWORD h = Of(hp, id); return Wreck(unit, at) || (h && *(float*)(h + 0x194) > 0 && *(float*)(h + 0x194) <= *(float*)(h + 0x19c)); }; // a plane that was shot down is no wreck yet while it falls
     for (auto& r : R) if (r.id && r.hold) { // on every computer the same: a launcher that is dead or gone, or a plane that has fired or flies away, has no route any more
@@ -184,23 +221,24 @@ static void Routes() {
     for (DWORD i = 0; i < p.count; ++i) {
         const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, unit = at ? Unit(id) : 0; if (!RackUnit(unit) || Player(unit) != me || dead(id, unit, at)) continue; const float x = *(float*)(at + 0x30), y = *(float*)(at + 0x34);
         const DWORD k = Of(c, id); if (g_mines < 64) g_mine[g_mines++] = {{Named2(id), k ? Named2(*(DWORD*)(k + 0x10)) : 0}, x, y, PointsOf(unit), Left(id), false};
-        const Rack* r = RackOf(id, false); if (!r || !r->count) continue; for (int k = r->taken; k < r->quota && g_shows < 40; ++k) { const int j = r->mine[k]; const Way& v = r->way[j]; Show s = {}; s.kind = j % 4; s.n = 1; s.p[0][0] = x; s.p[0][1] = y; for (int e = 0; e < v.n; ++e) memcpy(s.p[s.n++], v.p[e], 8); if (v.own) memcpy(s.p[s.n++], v.goal, 8); else if (r->aim[0] || r->aim[1]) memcpy(s.p[s.n++], r->aim, 8); else s.open = true; g_show[g_shows++] = s; }
+        Plans(id, x, y);
     }
-    const Arr wait = Idle(PLACE); for (DWORD i = 0; i < wait.count; ++i) { // planes that are not on the map yet can be sent out with a route
+    const Arr wait = Idle(PLACE); Entry(p, wait, me); for (DWORD i = 0; i < wait.count; ++i) { // planes that are not on the map yet can be sent out with a route
         const DWORD at = wait.at[i], id = at ? *(DWORD*)(at + 8) : 0, unit = at ? Unit(id) : 0; if (!unit || Of(p, id) || !RackUnit(unit) || !PointsOf(unit) || Player(unit) != me || g_mines >= 64) continue;
-        const DWORD k = Both(COMPANY, id); g_mine[g_mines++] = {{Named2(id), k ? Named2(*(DWORD*)(k + 0x10)) : 0}, 0, 0, PointsOf(unit), Left(id), true};
+        const DWORD k = Both(COMPANY, id); g_mine[g_mines++] = {{Named2(id), k ? Named2(*(DWORD*)(k + 0x10)) : 0}, g_entry[0], g_entry[1], PointsOf(unit), Left(id), !g_entry_how};
+        if (g_entry_how) Plans(id, g_entry[0], g_entry[1]);
     }
     if (g_plan.on && g_from_id) { bool in = false; for (int k = 0; k < g_mines; ++k) if (g_mine[k].id[0] == g_from_id || g_mine[k].id[1] == g_from_id) in = true; if (!in) g_plan.on = false; } // the launcher died while its route was planned
-    g_hides = 0; const Arr l = Active(LABEL, 0x40); for (auto& a : A) if (a.id && a.planned && now - a.seen >= 0 && now - a.seen < 5) { const DWORD t = LabelOf(l, c, a.id); if (t && g_hides < 40) g_hide[g_hides++] = t; }
-    for (auto& a : A) if (a.id && a.planned && now - a.seen >= 0 && now - a.seen < 5 && g_shows < 40) {
-        const DWORD at = Of(p, a.id), unit = at ? Unit(a.id) : 0; if (!unit || Player(unit) != me) continue; Show s = {}; s.kind = a.which % 4; s.n = 1; memcpy(s.p[0], (const void*)(at + 0x30), 8); for (int e = a.next; e < a.way.n; ++e) memcpy(s.p[s.n++], a.way.p[e], 8); memcpy(s.p[s.n++], a.last.p, 8); g_show[g_shows++] = s;
+    g_hides = 0; const Arr l = Active(LABEL, 0x40); for (auto& a : A) if (a.id && a.planned && !a.live && now - a.seen >= 0 && now - a.seen < 5) { const DWORD t = LabelOf(l, c, a.id); if (t && g_hides < 40) g_hide[g_hides++] = t; }
+    for (auto& a : A) if (a.id && (a.planned || a.live) && now - a.seen >= 0 && now - a.seen < 5 && g_shows < 40) {
+        const DWORD at = Of(p, a.id), unit = at ? Unit(a.id) : 0; if (!unit || Player(unit) != me) continue; Show s = {}; s.kind = a.which % 4; s.n = 1; memcpy(s.p[0], (const void*)(at + 0x30), 8); if (a.planned) { for (int e = a.next; e < a.way.n; ++e) memcpy(s.p[s.n++], a.way.p[e], 8); memcpy(s.p[s.n++], a.last.p, 8); } else { memcpy(s.p[s.n++], a.now.p, 8); for (int e = 0; e < a.n && s.n < (int)(sizeof s.p / sizeof s.p[0]); ++e) memcpy(s.p[s.n++], a.line[e].p, 8); if (a.n ? a.line[a.n - 1].move : a.now.move) s.open = true; } g_show[g_shows++] = s;
     }
-    LeaveCriticalSection(&g_cs);
+    Reaches(now, me); LeaveCriticalSection(&g_cs);
 }
 // Orders of the extension leave through this game function (cdecl; third value: the place). The extension never passes Shift on.
-static const DWORD ORDER_FN = 0xb361b0u;
+static const DWORD ORDER_FN = 0xb361b0u; static void GroupOrder(DWORD* at);
 extern "C" void __cdecl ShiftOrder(DWORD* at) {
-    if (g_busy) return; Attach(at);
+    if (g_busy) return; if (g_routes) GroupOrder(at); Attach(at);
     static float place[3]; const float* p = (const float*)at[3]; if (at[0] >= 0x401000u && at[0] < 0x1880000u) return; // the game's own orders have their own Shift
     if (!(GetAsyncKeyState(VK_SHIFT) & 0x8000) || !Rd(at[3], place, 12)) return; (void)p;
     place[0] = Down(place[0] / MARK) * MARK + MARK_X; place[1] = Down(place[1] / MARK) * MARK + MARK_Y; at[3] = (DWORD)place; static int said; if (++said <= 20) Log("order with Shift marked\r\n");
@@ -227,6 +265,12 @@ static void Boom(DWORD hits, DWORD ammo, DWORD team, DWORD owner, const float* a
 static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
     ((void (__fastcall*)(DWORD, void*, DWORD))DO_HIT)(hits, edx, hit);
+    if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9)) { // a missile with submunition that arrives: it opens above the target, and its bomblets go off all over the place. One that is shot down never gets here
+        static const float RING_[6][2] = {{1, 0}, {0.5f, 0.87f}, {-0.5f, 0.87f}, {-1, 0}, {-0.5f, -0.87f}, {0.5f, -0.87f}}; const float g0 = Ground(at); static int told; if (++told <= 20) Log("cluster missile: arrived, %d above the ground\r\n", (int)(at[2] - g0));
+        at[2] = g0 + 7400; Boom(hits, ammo, team, owner, at, 0, POP, 2);
+        for (int k = 0; k < 6; ++k) { float b[3] = {at[0] + 8500 * RING_[k][0], at[1] + 8500 * RING_[k][1], 0}; b[2] = Ground(b) + 5200; Boom(hits, ammo, team, owner, b, 0.15f + 0.12f * k, POP, 2); }
+        return;
+    }
     if (!ammo || (how & 3) != 3 || *(DWORD*)(ammo + 0xec) != 1 || !*(BYTE*)(ammo + 0xf1) || *(float*)(ammo + 0x54) != 40.0f) return;
     const bool cluster = *(BYTE*)(ammo + 0xf9) != 0; if (!cluster && !(*(float*)(ammo + 0xac) >= 3)) return;
     const float g = Ground(at); at[2] = (at[2] > g ? at[2] : g) + (cluster ? 7400 : 300); static int said; if (++said <= 12) Log("rocket artillery: %s\r\n", cluster ? "cluster" : "high explosive");
@@ -254,17 +298,19 @@ static DWORD __fastcall Look(DWORD table, void* edx, DWORD values) { // which en
     if (InterlockedCompareExchange(&made, 1, 0) == 0) { mine[0] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast"); mine[1] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast_Small"); InterlockedExchange(&made, 2); Log("effects: blast %s, small blast %s\r\n", mine[0] ? "ready" : "not in the mod", mine[1] ? "ready" : "not in the mod"); }
     return made == 2 ? mine[kind == BLAST + 2] : 0;
 }
+static bool Ballistic(DWORD id) { for (const auto& a : A) if (a.id == id && a.fall) return true; return false; }
 static void Bursts(int now) {
     const DWORD hits = *(DWORD*)HITS; const Arr p = Active(PLACE); if (!hits) return;
     for (auto& a : A) {
         if (!a.id || now - a.seen < 0 || now - a.seen > 3) continue; const DWORD at = Of(p, a.id); if (at && *(DWORD*)(at + 8) == a.id) continue;
         const float high = a.at[2] - Ground(a.at); const bool shot = !a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000 && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, shot ? "shot down, bursts" : "its own explosion");
-        if (shot) Boom(hits, a.ammo, a.team, a.owner, a.at, 0, BURST | BIG | SHIP, 6);
+        if (shot) Boom(hits, a.ammo, a.team, a.owner, a.at, 0, a.low ? BURST | SHIP | RING : BURST | BIG | SHIP, 6); // a cruise missile bursts like a rocket, a ballistic one like a ship
         a.id = 0;
     }
 }
 // Ballistic (fall): one parabola from the tubes to the target. The climb s and the curve k belong together: s = -high / r + k * r / 2, so the way is worked out anew
-// in every step from where the missile is, and still ends exactly on the target, also on one that drives. As in a real throw the speed over the ground stays the same.
+// in every step from where the missile is, and still ends exactly on the target, also on one that drives. As in a real throw the speed over the ground stays the same on the way up;
+// on the way down it falls out of the thin air and gets faster and faster, up to almost twice as fast.
 // Cruise (low): a missile from a plane. It goes down to LOW above the ground, follows the ground and its route there, and dives onto the target from close by.
 static const float FALL = 1.5f, HIGHEST = 230000, LOW = 26000, LOOK = 26000;
 static void Straight(Arc* a, const float* p, bool fresh, const float* nose, float top) {
@@ -274,13 +320,18 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
         float peak = r * 0.3f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true;
         static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)LOW);
     }
-    float flat = Root(d[0] * d[0] + d[1] * d[1]); if (flat < 0.02f) flat = 0.02f; const float hx = d[0] / flat, hy = d[1] / flat, was = d[2] / flat; float c = hx * x + hy * y, q = hx * y - hy * x; const float along = c; Limit(c, q, a->fall ? 0.2f : 0.12f);
+    float flat = Root(d[0] * d[0] + d[1] * d[1]); if (flat < 0.02f) flat = 0.02f; const float hx = d[0] / flat, hy = d[1] / flat, was = d[2] / flat; float c = hx * x + hy * y, q = hx * y - hy * x; const float along = c;
+    if (a->low && !a->planned && !move && along < 0.7f) { const float round = a->speed * STEP / 0.12f, side = q < 0 ? -round : round, u = r * q - side, v = r * c; if (u * u + v * v < round * round * 1.1f) a->away = true; if (r > 2.7f * round) a->away = false; if (a->away) { c = 1; q = 0; } } else a->away = false; /* too close to turn onto it: on, straight ahead, and round from farther away */
+    Limit(c, q, a->fall ? 0.2f : 0.12f);
     const float gx = hx * c - hy * q, gy = hy * c + hx * q; float s;
     if (a->fall) { s = r > 1 ? -high / r + a->curve * r / 2 : -20; if (along < 0.7f && s < 0.6f) s = 0.6f; if (s > LAUNCH) s = LAUNCH; }
     else if (!move && (r < 45000 || high > r) && along > 0.7f) s = r > 1 ? -high / r : -20;
     else { const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); s = ((g1 > g0 ? g1 : g0) + LOW - p[2]) / 40000; if (s < -0.7f) s = -0.7f; if (s > 0.8f) s = 0.8f; if (s > was + 0.12f) s = was + 0.12f; if (s < was - 0.12f) s = was - 0.12f; }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
-    const float limit = a->fall ? top * FALL / (n < 0.3f ? 0.3f : n) : top, more = top * 0.02f + a->speed * 0.14f; a->speed = a->speed + more < limit ? a->speed + more : limit;
+    const float drop = a->fall && s < 0 ? (s > -1 ? -s : 1) : 0, limit = a->fall ? top * FALL * (1 + 0.9f * drop) / (n < 0.3f ? 0.3f : n) : top, more = top * 0.02f + a->speed * 0.14f; float room = limit;
+    if (a->low && (move || r > 40000)) for (const auto& t : A) if (t.id && t.low && (t.id & 0xffff) < (a->id & 0xffff) && t.seen >= a->seen && t.seen - a->seen < 3) { const float u = t.at[0] - p[0], v = t.at[1] - p[1]; if (u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } // two in one place: the later one drops back
+    if (room < limit) { a->speed = a->speed - top * 0.1f > room ? a->speed - top * 0.1f : room; return; }
+    a->speed = a->speed + more < limit ? a->speed + more : limit;
 }
 static bool Fly(DWORD h) { // true: the place for this step is set
     const DWORD id = *(DWORD*)(h + 8), state = *(DWORD*)(h + 0x160); if (state > 3 && state != 5) return false;
@@ -290,7 +341,8 @@ static bool Fly(DWORD h) { // true: the place for this step is set
     if (!a) { for (auto& t : A) if (!a && (!t.id || now - t.seen > 100 || now < t.seen)) a = &t; if (!a) return false; *a = {}; a->id = id; a->born = now; a->speed = top * 0.03f; a->planned = Board(a, p); a->ammo = *(DWORD*)(m + 0x14); Owner(a); }
     const int age = now - a->born; float turn = a->now.move || age < 175 ? TURN : TURN * (1 + (age - 175) * 0.02f); // after 35 seconds it may turn harder, so it never circles for long
     if (a->planned && !a->up && p[2] - Ground(p) > TOP) a->up = true; const bool agile = a->planned && a->up && !a->steep; if (agile) { const float hard = a->speed > top ? AGILE * top / a->speed : AGILE; if (hard > turn) turn = hard; } // heavy at the start and in the dive, nimble in between
-    float* d = a->d; if (a->planned) Follow(a, m, p, fresh, top); else if (fresh) Next(a, m, 1e9f, 1, top, true); else { const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], q = Root(u * u + v * v); a->fresh = Next(a, m, q, u * d[0] + v * d[1], top, false); }
+    if (fresh) { a->first[0] = *(float*)(m + 0x28); a->first[1] = *(float*)(m + 0x2c); a->first_unit = *(DWORD*)(m + 0x1c); }
+    float* d = a->d; if (a->live && !fresh) Burn(a, m, p, false); if (a->planned && !fresh && a->live) Taken(a, m); if (a->dry) a->fresh = false; else if (a->planned) { Follow(a, m, p, fresh, top); if (fresh && a->live) Burn(a, m, p, true); } else if (fresh) Next(a, m, 1e9f, 1, top, true); else { const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], q = Root(u * u + v * v); a->fresh = Next(a, m, q, u * d[0] + v * d[1], top, false); }
     if (a->fall || a->low) {
         Straight(a, p, fresh, (const float*)(h + 0x1a0), top); const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], w = a->now.p[2] - p[2], D = Root(u * u + v * v + w * w); float go = a->speed * STEP; if (!a->now.move && go > D) { go = D + 1500; if (D > 1) { a->d[0] = u / D; a->d[1] = v / D; a->d[2] = w / D; } }
         float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { set[i] = p[i] + a->d[i] * go; nose[i] = a->d[i]; a->at[i] = set[i]; } a->seen = now; a->home = !a->now.move && D < go * 1.5f + 3000;
@@ -364,14 +416,20 @@ static int __cdecl Kind(DWORD* id) {
 static int __fastcall UnitKind(DWORD self, void* edx, DWORD* id) { return Right(id, ((int (__fastcall*)(DWORD, void*, DWORD*))0xba1040u)(self, edx, id)); } // the game has the same function a second time
 static void __fastcall SetKind(DWORD place, void* edx, const int* kind) { const int k = Right((DWORD*)(place + 8), *kind); ((void (__fastcall*)(DWORD, void*, const int*))0xb53a90u)(place, edx, &k); } // every change of height ends here
 // A missile that is a unit has to be detected before anybody may shoot at it, unlike the game's own missiles. This is where a weapon asks for that.
-static int __fastcall Detected(DWORD state, void* edx, DWORD team) {
-    const int level = ((int (__fastcall*)(DWORD, void*, DWORD))0xba5810u)(state, edx, team); const DWORD unit = *(DWORD*)(state + 0x10); if (!unit) return level; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20));
-    if (flags && (flags[3] & 0x2000)) { static int said, was = -1; if (level != was && ++said <= 40) { was = level; Log("interception: a weapon of side %d aims at missile %08x, detected %d\r\n", team, *(DWORD*)(unit + 0x20), level); } } return level;
+// Which weapon may shoot at which missile? A ballistic missile (fall) falls far too fast for a gun or a short missile: only missiles with MISSILES_ONLY or more range
+// against missiles (PorteeMaximaleProjectile) get a chance. Cruise missiles are fair game for every weapon that has such a range, also the radar guns.
+static bool Ballistic(DWORD id); static const float LONG_ARM = 230000;
+extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo) {
+    const int level = ((int (__fastcall*)(DWORD, void*, DWORD))0xba5810u)(state, nullptr, team); const DWORD unit = *(DWORD*)(state + 0x10); if (!unit) return level; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20));
+    if (flags && (flags[3] & 0x2000)) { static int said, was = -1; if (level != was && ++said <= 40) { was = level; Log("interception: a weapon of side %d aims at missile %08x, detected %d\r\n", team, *(DWORD*)(unit + 0x20), level); }
+        if (ammo && Ballistic(*(DWORD*)(unit + 0x20)) && (*(DWORD*)(ammo + 0xec) != 5 || *(float*)(ammo + 0x88) < LONG_ARM)) return 0; } return level;
 }
+// ecx: state, on the stack: team, edi: the ammunition of the weapon that asks (checked at 0xd89351 .. 0xd895c2)
+__attribute__((naked)) static void DetectedStub() { __asm__("movl 4(%esp), %eax\n pushl %edi\n pushl %eax\n pushl %ecx\n call _DetectedBy\n addl $12, %esp\n ret $4"); }
 static bool Kinds() {
     static const DWORD SET[7] = {0xa73711u, 0xba01cfu, 0xba02bfu, 0xba03afu, 0xba04ccu, 0xba055fu, 0xc6f821u}, SLOT[2] = {0x19a988cu + 88, 0x199440cu + 88}; DWORD v;
     for (DWORD c : SET) if (!Call(c, 0xb53a90u, nullptr, nullptr)) return false; for (DWORD c : SLOT) if (!Rd(c, &v, 4) || v != 0xba1040u) return false; if (!Call(KIND_CALL, KIND_FN, (void*)&Kind, nullptr)) return false;
-    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); Call(0xd895a7u, 0xba5810u, (void*)&Detected, nullptr); return true;
+    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); Call(0xd895a7u, 0xba5810u, (void*)&DetectedStub, nullptr); return true;
 }
 // The launcher. The game points a missile launcher straight at its target, so the tubes of one that shoots such an arc stayed flat.
 // For indirect missile ammunition (ProjectileType 5 with TirIndirect) they go up to the launch angle; the game's own turret code turns them.
@@ -407,25 +465,29 @@ static bool Visible(const Arr& l, const Arr& c, DWORD id) {
     const Drawn& w = W[(v[2] >> 4) % 512]; return w.label == v[2] && GetTickCount() - w.at < 1500;
 }
 static void Fires(int now, DWORD world) {
-    static struct { DWORD id; int since; } B[4096]; static DWORD was; static int last; static bool any; const int percent = FirePercent(); if (world != was || now < last) { memset(B, 0, sizeof B); any = false; } was = world; last = now; if (now % 5 || (!percent && !any)) return; any = percent != 0; // switched off: put the fires out once
-    static DWORD tag[5]; if (!tag[4]) { ((void (__fastcall*)(DWORD*, void*, const char*))0x4e8800u)(tag, nullptr, "Fx_Cadavre_Fire"); tag[4] = 1; }
+    static struct { DWORD id; int since; } B[4096]; static DWORD was; static int last; static bool any; const int points = FirePoints(); if (world != was || now < last) { memset(B, 0, sizeof B); any = false; } was = world; last = now; if (now % 5 || (!points && !any)) return; any = points != 0; // switched off: put the fires out once
+    static DWORD tag[5], smoke[5]; if (!tag[4]) { auto word = (void (__fastcall*)(DWORD*, void*, const char*))0x4e8800u; word(smoke, nullptr, "Stress_1"); word(smoke + 1, nullptr, "fumee_noire"); smoke[4] = 2; word(tag, nullptr, "Fx_Cadavre_Fire"); tag[4] = 1; } // up to four words and their count
     const Arr d = Active(0x38), p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
     for (DWORD i = 0; i < d.count && i < 4096; ++i) {
         const DWORD m = d.at[i]; if (!m) { B[i].id = 0; continue; } const DWORD id = *(DWORD*)(m + 8), unit = Unit(id); if (!unit || !Of(p, id)) { B[i].id = 0; continue; }
-        const float most = *(float*)(m + 0x194), left = most - *(float*)(m + 0x19c); bool burn = most > 1 && left > 0 && left * 100 <= most * percent, lit = B[i].id == id;
+        const float most = *(float*)(m + 0x194), left = most - *(float*)(m + 0x19c); bool burn = points && most > points && left > 0 && left < points + 0.5f, lit = B[i].id == id + 1; // + 1: unit 0 exists, 0 means empty
         if (burn) { const int type = ((int (__fastcall*)(DWORD, void*))0xa72d10u)(unit, nullptr); burn = type != 1 && (Side(Player(unit)) == mine || Visible(l, c, id)); } // 1: infantry
         const bool again = lit && burn && now - B[i].since > 575; if (burn == lit && !again) continue; DWORD key = id; const DWORD picture = ((DWORD (__cdecl*)(DWORD*))0xa72690u)(&key); if (!picture) { B[i].id = 0; continue; }
-        if (lit) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, tag); if (burn) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, tag); B[i].id = burn ? id : 0; B[i].since = now;
+        if (lit) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, smoke); if (burn) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, smoke); B[i].id = burn ? id + 1 : 0; B[i].since = now;
         static int said; if (++said <= 200) Log("fire: unit %08x %s, strength %d of %d\r\n", id, !burn ? "out" : again ? "goes on" : "burns", (int)(left * 10), (int)(most * 10));
     }
 }
 
+#include "view.h"
+#include "fuel.h"
+#include "group.h"
 // --- zones
 static void __cdecl Zones() {
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); }
+    Beat(0);
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int last; static DWORD world; int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD w = *(DWORD*)WORLD; if (now < last || w != world) memset(T, 0, sizeof T); last = now; world = w; // a new battle
-    Routes(); Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); // in every step
+    Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
     struct { DWORD m, at, zone; } S[64]; int n = 0; DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0xab0120u)(*(DWORD*)CLOCK, nullptr); const Arr c = Active(COMMANDER), p = Active(PLACE);
     for (DWORD i = 0; i < c.count; ++i) {
         DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at) continue;
@@ -456,6 +518,7 @@ static void Turn(Item& t, DWORD manager) { // puts the arrows of one unit where 
     }
 }
 static void __fastcall Draw(DWORD manager, void* edx, float time) {
+    Beat(1);
     if (*(DWORD*)WORLD) WeatherDraw();
     DWORD now = GetTickCount(), past = now - g_last;
     if (g_on && *(DWORD*)CLOCK && *(DWORD*)WORLD && past >= 25) {
@@ -471,7 +534,7 @@ static void __fastcall Draw(DWORD manager, void* edx, float time) {
             if (!has && S[i].leader && g_circle) for (auto& t : I) if (!t.used) { t = {}; t.used = true; t.id = S[i].id; t.leader = S[i].leader; t.x = S[i].x; t.y = S[i].y; break; }
         }
         for (auto& t : I) if (t.used) Turn(t, manager);
-        LeaveCriticalSection(&g_lock); if (g_routes) Paint(manager);
+        LeaveCriticalSection(&g_lock); if (g_routes) { Paint(manager); PaintReach(manager); }
     }
     ((void (__fastcall*)(DWORD, void*, float))g_next)(manager, edx, time);
 }
@@ -488,14 +551,35 @@ static void Smiley(const Pen& p) {
     Round(p, -0.31f, -0.26f, 0.12f, 0.2f, 2, DARK); Round(p, 0.31f, -0.26f, 0.12f, 0.2f, 2, DARK);
     for (int i = 0; i < 9; ++i) { float a = 0.42f + i * (3.14159265f - 0.84f) / 8; Box(p, 0.54f * Sin(a + 1.57079633f), 0.02f + 0.52f * Sin(a), 0.1f, 0.08f, DARK); }
 }
+// What a cargo plane carries: an inventory next to the name, one cell for each slot. A unit fills as many cells as it needs and has its sign in the middle of them.
+static struct Freight { DWORD label; int n, room; BYTE kind[12], size[12]; } F_[16]; static int g_freights;
+static void Freights(DWORD world) { // in every step
+    static Freight f[16]; int n = 0; const Arr p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
+    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 12); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); if ((f[n].label = LabelOf(l, c, id))) ++n; }
+    EnterCriticalSection(&g_lock); memcpy(F_, f, sizeof f); g_freights = n; LeaveCriticalSection(&g_lock);
+}
+static void Sign(const Pen& p, int kind) {
+    static const float S[3][14][4] = {
+        {{-0.02f, -0.66f, 0.17f, 0.17f}, {-0.02f, -0.8f, 0.12f, 0.06f}, {0, -0.2f, 0.24f, 0.3f}, {-0.42f, -0.36f, 0.62f, 0.055f}, {-0.72f, -0.42f, 0.12f, 0.03f}, {-0.28f, -0.2f, 0.2f, 0.09f}, {0.3f, -0.28f, 0.1f, 0.12f}, {0.02f, 0.22f, 0.24f, 0.16f}, {-0.28f, 0.24f, 0.22f, 0.11f}, {-0.42f, 0.52f, 0.11f, 0.3f}, {-0.5f, 0.8f, 0.18f, 0.07f}, {0.22f, 0.44f, 0.13f, 0.2f}, {0.32f, 0.68f, 0.24f, 0.1f}, {0.52f, 0.8f, 0.14f, 0.07f}},
+        {{0, 0.12f, 0.92f, 0.22f}, {-0.05f, -0.14f, 0.7f, 0.1f}, {0.05f, -0.36f, 0.3f, 0.14f}, {-0.5f, -0.38f, 0.42f, 0.05f}, {-0.86f, 0.02f, 0.08f, 0.1f}, {0, 0.44f, 0.86f, 0.12f}, {-0.62f, 0.6f, 0.14f, 0.1f}, {-0.2f, 0.6f, 0.14f, 0.1f}, {0.22f, 0.6f, 0.14f, 0.1f}, {0.62f, 0.6f, 0.14f, 0.1f}},
+        {{0, 0.2f, 0.96f, 0.16f}, {0.02f, -0.02f, 0.86f, 0.1f}, {0.16f, -0.3f, 0.46f, 0.2f}, {0.1f, -0.5f, 0.22f, 0.06f}, {-0.62f, -0.32f, 0.42f, 0.06f}, {-0.98f, -0.32f, 0.06f, 0.09f}, {0, 0.5f, 0.9f, 0.16f}, {0, 0.7f, 0.7f, 0.08f}},
+    }; for (int i = 0; i < 14; ++i) if (S[kind][i][2] > 0) Box(p, S[kind][i][0], S[kind][i][1], S[kind][i][2], S[kind][i][3], 0xffffff);
+}
 static bool Shown(DWORD part) { return part && (*(BYTE*)(part + 0x26) & 1); }
+static float Inventory(Pen p, const Freight& f, float h) { // from the left edge p.x on; returns the right edge
+    const int slots = f.room; const float cell = h * 0.31f, half = h * 0.33f, left = p.x, mid = p.y, gap = h * 0.022f; float x = left; static const DWORD BACK = 0x0c1410, NONE = 0x33423a, FULL[3] = {0x3f7d4a, 0x4a6f8a, 0x8a6a3a}; // infantry green, vehicles blue, tanks brown
+    auto box = [&](float x0, float x1, float y, DWORD rgb) { p.r = 1; p.x = (x0 + x1) / 2; p.y = mid; Box(p, 0, 0, (x1 - x0) / 2, y, rgb); };
+    box(left - gap * 1.5f, left + cell * slots + gap * 1.5f, half + gap * 1.5f, BACK); int used = 0;
+    for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 2 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); x += w; used += s; }
+    for (; used < slots; ++used, x += cell) box(x + gap, x + cell - gap, half - gap, NONE); return left + cell * slots + gap * 1.5f;
+}
 static void __fastcall Label(DWORD label, void* edx, DWORD to) {
     RainDraw(to);
     if (g_routes && Hidden(label)) return;
     Seen_(label);
     ((void (__fastcall*)(DWORD, void*, DWORD))LABEL_DRAW)(label, edx, to); if (*(BYTE*)(label + 0x148)) return; // hidden: part of a merged label
-    if (!g_on || !g_icon) return;
-    bool mark = false; EnterCriticalSection(&g_lock); if (g_world && g_world == *(DWORD*)WORLD) for (int i = 0; i < g_count && !mark; ++i) mark = S[i].label == label; LeaveCriticalSection(&g_lock); if (!mark) return;
+    bool mark = false; Freight load = {}; load.n = -1; EnterCriticalSection(&g_lock); if (g_on && g_icon && g_world && g_world == *(DWORD*)WORLD) for (int i = 0; i < g_count && !mark; ++i) mark = S[i].label == label;
+    for (int i = 0; i < g_freights; ++i) if (F_[i].label == label) load = F_[i]; LeaveCriticalSection(&g_lock); if (!mark && load.n < 0) return;
     DWORD body = *(DWORD*)(label + 0xb8), other = *(DWORD*)(label + 0xe4); if (!Shown(body)) body = other; if (!Shown(body)) return;
     const float* b = (const float*)(body + 0x14); const float h = b[3] - b[1]; float x = b[2]; if (!(h > 2 && h < 400)) return;
     int guard = 0; for (DWORD end = body + 0x54, n = *(DWORD*)(body + 0x5c); n && n != end && guard < 32; n = *(DWORD*)(n + 8), ++guard) { // the game's own icons stand to the right of the name: go behind them
@@ -503,7 +587,8 @@ static void __fastcall Label(DWORD label, void* edx, DWORD to) {
         if (q[2] > x && q[2] < b[2] + 10 * h && q[3] - q[1] > 1 && q[1] < b[3] && q[3] > b[1]) x = q[2];
     }
     DWORD color = 0xffffffff; ((void (__fastcall*)(DWORD, void*, DWORD*))0x11b5940u)(label, nullptr, &color); if (!(color >> 24)) return; // fades with the label
-    Pen p = {*(DWORD*)(*(DWORD*)(*(DWORD*)(*(DWORD*)(label + 0xb0) + 0x30) + 0x10) + 0x14), to, 0, 0, h * g_icon * 0.005f, (BYTE)(color >> 24)}; p.x = x + p.r + h * 0.08f; p.y = (b[1] + b[3]) / 2; Smiley(p);
+    Pen p = {*(DWORD*)(*(DWORD*)(*(DWORD*)(*(DWORD*)(label + 0xb0) + 0x30) + 0x10) + 0x14), to, 0, 0, h * 0.36f, (BYTE)(color >> 24)}; p.y = (b[1] + b[3]) / 2; if (load.n >= 0) { p.x = x + h * 0.12f; x = Inventory(p, load, h); } if (!mark) return;
+    p.r = h * g_icon * 0.005f; p.x = x + p.r + h * 0.08f; Smiley(p);
     static bool said; if (!said) { said = true; Log("smiley: first one, name box %d,%d to %d,%d, smiley at %d, radius %d\r\n", (int)b[0], (int)b[1], (int)b[2], (int)b[3], (int)p.x, (int)p.r); }
 }
 static bool Call(DWORD at, DWORD want, void* hook, DWORD* was) { // want 0: any target, remember it
@@ -520,13 +605,13 @@ static bool On() {
     while (file && ok && (n = NextLine(at, w, 2)) > 0) { ok = n == 2 && !strcmp(w[0], "moving") && g_names < 8 && strlen(w[1]) < 32; if (ok) { memcpy(g_name[g_names], w[1], strlen(w[1]) + 1); ++g_names; } }
     if (!ok) { Log("command: bad data file\r\n"); return false; } g_radius = v * METRE; g_on = file;
     if (!Call(ZONES_CALL, ZONES_FN, nullptr, nullptr)) { Log("command units off: unexpected game version\r\n"); return false; }
-    InitializeCriticalSection(&g_lock); g_ring = Call(DRAW_CALL, 0, nullptr, &g_next) && Call(DRAW_CALL, 0, (void*)&Draw, nullptr);
+    InitializeCriticalSection(&g_lock); Watched(&g_lock, "command"); g_ring = Call(DRAW_CALL, 0, nullptr, &g_next) && Call(DRAW_CALL, 0, (void*)&Draw, nullptr);
     g_smile = g_ring && Swap(LABEL_SLOT, LABEL_DRAW, (void*)&Label, "smileys");
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
-    InitializeCriticalSection(&g_cs); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
+    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
     Log("missile launcher angle %s\r\n", Call(PITCH_CALL, PITCH_FN, (void*)&Pitch, nullptr) ? "on" : "off: unexpected game version");
     Log("missiles as targets %s\r\n", Kinds() ? "on" : "off: unexpected game version");
     Log("steerable missiles %s\r\n", Call(FLIGHT_CALL, FLIGHT_FN, (void*)&MissileStep, nullptr) ? "on" : "off: unexpected game version");
@@ -541,11 +626,14 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
 }
 }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
-    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 16; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { g_rack_points[g_rack_kinds] = points[i] < 0 || points[i] > PLACES ? PLACES : points[i]; g_rack_kind[g_rack_kinds++] = unit[i]; } }
+    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 16; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -1 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
     int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
 }
 int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return command::Click(policy, at, queue, to); }
 int RouteMouse(DWORD policy, DWORD ev, float* to) { return command::Mouse(policy, ev, to); }
+void MissileFuel(int metres) { command::g_fuel = metres * command::METRE; }
 void RouteDrop() { command::Drop(); }
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units) { command::Settings(row, unit, units); }
 bool CommandStart() { return command::On(); }
+bool GroupPanel(DWORD box, bool& draw) { return command::GroupPanel_(box, draw); }
+void GroupClick(POINT p) { command::GroupClick_(p); }

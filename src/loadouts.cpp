@@ -12,7 +12,7 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 256, PANELS = 16, MOST = 64, PIECES = 100; // panels sit at x = 674 + their number
+static const int MENUS = 256, PANELS = 16, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
 static int PanelOf(int menu) { return menu < 200 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
@@ -67,7 +67,7 @@ static void Refresh() {
     for (int m = 0; m < MENUS; ++m) {
         Menu& e = fresh[m]; if (!e.count) { M[m].ok = false; continue; }
         int found = 0, row = 1; for (int k = 0; k < e.count; ++k) found += e.unit[k] != 0;
-        for (int i = 1; i <= 3; ++i) { e.list[i].row = row; if (e.list[i].count > 1) row += 3 * e.list[i].count; e.list[i].top = 208 - 45 * e.list[i].count; } // open lists end at the panel's lower edge
+        for (int i = 1; i <= 3; ++i) { e.list[i].row = row; if (e.list[i].count > 1) row += 3 * e.list[i].count; } { int rows = 0; for (int i = 1; i <= 3; ++i) if (e.list[i].count > 1) rows = i; for (int i = 1; i <= 3; ++i) e.list[i].top = 56 + 26 * rows; } // an open list hangs under the last row
         for (int i = 1; i <= 3; ++i) { e.list[i].title = row; if (e.list[i].count > 1) row += 1 + 3 * e.list[i].count; }
         e.pieces = row; bool ok = !bad[m] && found >= 2 && e.unit[0] && row <= PIECES; e.ok = false; M[m] = e; MemoryBarrier(); M[m].ok = ok; if (ok) { for (int k = 0; k < e.count; ++k) Keep(e.unit[k], m, k); if (e.old) Keep(e.unit[MOST], m, MOST); }
         Log("menu %d: %d.%d.%d, %d of %d units%s, %d pieces, %s\r\n", m, e.list[1].count, e.list[2].count, e.list[3].count, found, e.count, e.old ? " + old" : "", row, ok ? "on" : "OFF: tags do not fit together");
@@ -235,7 +235,7 @@ static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
 // of that class is drawn; it only acts on ours, which it recognises by the unique position.
 static const DWORD BOX_VT = 0x19e9234u, DRAW_SLOT = BOX_VT + 8, DRAW_FN = 0x10c4b90u;
 static volatile LONG g_open; // open list of the visible menu: 1, 2, 3
-static int PanelAt(DWORD p) { const float* f = (const float*)p; int m = (int)f[0] - 674; return m >= 0 && m < PANELS && f[0] == (float)(674 + m) && f[1] < -100.0f && f[1] > -400.0f ? m : -1; }
+static int PanelAt(DWORD p) { const float* f = (const float*)p; int m = (int)((f[0] - 356) * 16); return m >= 0 && m < PANELS && f[0] == 356 + m / 16.0f && f[1] == 368.5f ? m : -1; }
 // Where the game really put the visible menu, in window pixels: corner of the box and size of one panel unit.
 static volatile float g_left, g_top, g_unit;
 static bool Chosen(Spot& s) { // selected menu and option, false when no variant is selected on a visible deck screen
@@ -266,8 +266,8 @@ static int Pick(const Menu& e, int k, int list, int option) { // the unit with t
 // Looks of a clickable place, like the game's own buttons: normal, under the mouse, just pressed.
 static volatile LONG g_pressed; static volatile LONG g_last; static volatile DWORD g_closed; // place + 1; list that just closed, and when
 static int Place(const Menu& e, int k, double x, double y, int open) { // clickable place at panel position x, y, or -1
-    if (x >= 442 && x < 980 && y >= 130 && y < 208) { int row = (int)((y - 130) / 26); return Choice(e, k, row + 1) ? row : -1; }
-    if (!open || x < 0 || x >= 431 || y < e.list[open].top) return -1;
+    if (x >= 0 && x < 538 && y >= 24 && y < e.list[1].top - 32) { int row = (int)((y - 24) / 26); return Choice(e, k, row + 1) ? row : -1; }
+    if (!open || x < 107 || x >= 538 || y < e.list[open].top) return -1;
     int i = (int)((y - e.list[open].top) / 45), at = 3; if (i >= e.list[open].count) return -1;
     for (int l = 1; l < open; ++l) at += e.list[l].count;
     return at + i;
@@ -301,6 +301,7 @@ static bool Visible(const Menu& e, int i, int k, int open) {
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
     RainDraw(context);
     if (MenuDraw((DWORD)self)) { const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuInfo((DWORD)self, context); return r; }
+    { bool draw; if (GroupPanel((DWORD)self, draw)) return draw ? ((DrawFn)DRAW_FN)(self, edx, context) : 0; }
     DWORD o = (DWORD)self; int m = PanelAt(o + 0x84); if (m < 0) m = PanelAt(o + 0x1c);
     if (m >= 0) {
         static bool told[PANELS]; static int shown = -1; Spot s; bool any = Chosen(s); DWORD kid[PIECES + 1]; int n = 0;
@@ -311,7 +312,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         const Menu& e = M[s.menu]; if (n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
         bool reset = shown != s.menu; if (reset) { shown = s.menu; g_open = 0; g_last = 0; }
         if (*(BYTE*)(o + 0x26) & 8) { // layout done
-            const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[0] - box[0]) / 442.0f;
+            const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[2] - bg[0]) / 538.0f;
             if ((*(BYTE*)(kid[n - 1] + 0x26) & 8) && unit > 0.2f && unit < 5.0f) { g_left = box[0]; g_top = box[1]; g_unit = unit; }
         }
         int open = g_open; if (!open && g_last && GetTickCount() - g_closed < 160) open = g_last; // a picked list stays for the flash
@@ -325,12 +326,12 @@ static bool Click(POINT p, Spot& s) {
     if (!Chosen(s) || g_unit <= 0) return false;
     const Menu& e = M[s.menu]; const double x = (p.x - g_left) / g_unit, y = (p.y - g_top) / g_unit;
     LONG place = Place(e, s.option, x, y, g_open); if (place >= 0) InterlockedExchange(&g_pressed, place + 1);
-    if (x >= 442 && x < 980 && y >= 106 && y < 208) { // the menu itself, one row per list
-        int row = (int)((y - 130) / 26); LONG was = g_open;
-        g_open = y < 130 || row > 2 || !Choice(e, s.option, row + 1) ? 0 : was == row + 1 ? 0 : row + 1; return false;
+    if (x >= 0 && x < 538 && y >= 0 && y < e.list[1].top - 32) { // the menu itself, one row per list
+        int row = (int)((y - 24) / 26); LONG was = g_open;
+        g_open = y < 24 || row > 2 || !Choice(e, s.option, row + 1) ? 0 : was == row + 1 ? 0 : row + 1; return false;
     }
     LONG open = g_open; g_last = 0; g_open = 0;
-    if (!open || x < 0 || x >= 431) return false;
+    if (!open || x < 107 || x >= 538) return false;
     const int top = e.list[open].top;
     if (y < top) { if (y >= top - 28) g_open = open; return false; }
     int i = (int)((y - top) / 45); if (i >= e.list[open].count) return false;
@@ -345,7 +346,7 @@ static DWORD WINAPI Watch(LPVOID) {
             HWND w = GetForegroundWindow(); DWORD pid = 0, tid = GetWindowThreadProcessId(w, &pid); POINT p; RECT r; Spot s;
             if (pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(w, &p) && GetClientRect(w, &r)) {
                 if (!installed) { installed = true; g_hook = SetWindowsHookExW(WH_GETMESSAGE, OnMessage, nullptr, tid); }
-                if (Click(p, s)) PostThreadMessageW(tid, g_msg, s.option, s.menu);
+                GroupClick(p); if (Click(p, s)) PostThreadMessageW(tid, g_msg, s.option, s.menu);
             }
         }
         was = down;

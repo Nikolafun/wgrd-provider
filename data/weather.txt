@@ -4,14 +4,18 @@
 # change  1: clouds come and go, 0: the weather of the map stays
 # rain    1: it can rain
 # sky     1: the sky picture changes too, 0: only the light changes
-# In a battle, for trying it out: Ctrl + Alt + W changes the weather, Ctrl + Alt + H goes two hours on,
-# Ctrl + Alt + F turns burning units on or off. Only you see that.
-# fire    vehicles, helicopters and planes burn below this percentage of their strength, 0: never
+# lights  1: towns and villages are lit at night, on every map
+# fire    vehicles, helicopters and planes burn and smoke from this many points of strength on, 0: never
 # ground  how far from the camera fields are drawn in detail, in percent of the game's own distance. Below 100 the ground
-#         keeps one colour at every zoom and costs less. Ctrl + Alt + G in a battle: 45, 15, 100. Only you see that.
-day 40
+#         keeps one colour at every zoom and costs less.
+# lod     distance up to which houses and trees have their better models, in percent of the game's own distance (100: as the game)
+# missile way in metres that a cruise missile guided by its player can fly. THIS ONE CHANGES THE BATTLE: all players need the same number.
+day 80
 change 1
 rain 1
 sky 1
-fire 35
+lights 1
+fire 3
 ground 45
+lod 100
+missile 12000

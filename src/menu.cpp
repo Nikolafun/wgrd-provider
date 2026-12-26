@@ -7,6 +7,8 @@ struct Film { const wchar_t* file; BYTE path[16]; DWORD player, table; bool agai
 // The film frames of the mod name two files that the game brings but never shows; the bytes are the game's own hash of those names.
 static Film F[LOOKS] = {{L"wgrd_data\\menu_ussr.wmv", {0xe0, 0x3f, 0xe6, 0xa9, 0xbc, 0x82, 0xff, 0xc3, 0x81, 0xb7, 0x0d, 0x43, 0xd4, 0xdf, 0xb6, 0xa0}, 0, 0, false, 0, 0, 0}, {L"wgrd_data\\menu_nato.wmv", {0x5a, 0xbd, 0x9e, 0x4f, 0x0d, 0x53, 0x91, 0x25, 0xf4, 0x2b, 0xe8, 0x6a, 0x30, 0x3e, 0xd2, 0x68}, 0, 0, false, 0, 0, 0}};
 static bool g_on; static int g_side = 1; static DWORD g_menu_at, g_home_at, g_film_at; static bool g_home; static DWORD g_since;
+// The loading screen is a film as well (assets\\videos\\outgame.wmv). If wgrd_data has a film for it, that one is shown; same size (1920 x 1200), no sound.
+static const BYTE LOADING[16] = {0xf1, 0x31, 0x66, 0x4a, 0x29, 0xaf, 0x95, 0x94, 0xe5, 0xeb, 0x71, 0xc2, 0x5e, 0x2a, 0x4c, 0x42};
 static DWORD Ago(DWORD at) { return at ? GetTickCount() - at : ~0u; }
 static int Which(DWORD name) { BYTE h[16]; ((void* (__cdecl*)(void*, DWORD))0x513a40u)(h, name); for (int i = 0; i < LOOKS; ++i) if (!memcmp(h, F[i].path, 16)) return i; return -1; }
 // ---- films ----
@@ -55,7 +57,10 @@ static void Between(int i, void* reader) { // one entry in the reader's own list
 }
 // The film player hands the stream of a packed file to the Windows Media reader. For ours the reader opens the file next to the game instead.
 extern "C" HRESULT __stdcall OpenFilm(DWORD name, void* reader, void* stream) {
-    void** vt = *(void***)reader; const int i = Which(name); wchar_t p[MAX_PATH];
+    void** vt = *(void***)reader; const int i = Which(name); wchar_t p[MAX_PATH]; BYTE h[16];
+    if (i < 0 && (((void* (__cdecl*)(void*, DWORD))0x513a40u)(h, name), !memcmp(h, LOADING, 16)) && Beside(L"wgrd_data\\loading.wmv", p) && GetFileAttributesW(p) != INVALID_FILE_ATTRIBUTES) {
+        const HRESULT r = ((HRESULT (__stdcall*)(void*, const wchar_t*))vt[3])(reader, p); static int said; if (++said <= 5) Log("menu: film of the loading screen %s (%x)\r\n", r < 0 ? "refused by Windows" : "opened", r); if (r >= 0) return r;
+    }
     if (i >= 0 && Beside(F[i].file, p)) {
         HRESULT r = ((HRESULT (__stdcall*)(void*, const wchar_t*))vt[3])(reader, p); Log("menu: film %d, file %s (%x)\r\n", i, r < 0 ? "refused by Windows" : "opened", r); if (r >= 0) { Between(i, reader); return r; }
     }
@@ -160,7 +165,7 @@ void MenuInfo(DWORD o, DWORD to) { // after the last box was drawn
 bool MenuStart() {
     wchar_t p[MAX_PATH]; for (auto& f : F) if (!Beside(f.file, p) || GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) { Log("menu: a film is missing\r\n"); return false; }
     char t[64]; if (ReadData(KEEP, t, sizeof t) && t[0] == 'u') g_side = 0; // NATO, until the player chooses the other side
-    InitializeCriticalSection(&g_lock); if (!TakeReader()) { Log("menu off: unexpected game version\r\n"); return false; }
+    InitializeCriticalSection(&g_lock); Watched(&g_lock, "menu"); if (!TakeReader()) { Log("menu off: unexpected game version\r\n"); return false; }
     if (!SwapCall(OPEN_AT, OPEN_FN, (void*)&OpenHook) || !Swap(STEP_SLOT, STEP_FN, (void*)&StepHook, "menu films")) return false;
     HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr); if (h) CloseHandle(h); g_on = true; return true;
 }

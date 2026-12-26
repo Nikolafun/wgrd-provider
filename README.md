@@ -1,4 +1,4 @@
-# WGRD provider 1.31.0-test
+# WGRD provider 1.45.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -44,7 +44,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 674 + panel number (menu number % 8; menus from 200 on: menu number % 8 + 8) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 368.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8) in the armory's foreground components, so menus with the same lists can
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -55,7 +55,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    90d159526221e4c3aedaf2abf44afdf1c9a1e658dad30f62b8aec14c5a2d1715
+    d957206800cbf13e502710900855b9a76df67edeba91fe2ad9b96c4991dd17ec
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -105,10 +105,53 @@ approach, touch-down, roll-out to the ordered spot. Orders, loading and unloadin
 The landing arrows use the game's own path drawer (`direct_path_order`) in its own update call, only for the local player's
 units. They are drawing only. The flight itself uses simulation values, basic arithmetic and square roots, so all
 computers of a multiplayer game compute the same positions if they run the same DLL and the same mod.
-The Unload button works for these planes while they fly: the player clicks a place, which sends a move order and a queued unload order.
+The Unload and Land buttons work for these planes while they fly: the player clicks a place, which sends a move order and a queued unload (or land) order.
 Press, pull and release instead of a click also chooses the landing direction. The direction travels in the unused second point of the
 move order, so every computer gets it with the order; it is taken out again before the game carries the order out.
 Four calls in the order panel are redirected for that. Nothing of it runs inside the simulation.
+
+### The hold (src/hold.h)
+
+A plane carries several units: `slots` in cargo.txt is its room, the lines below it name the units that take another number of slots than usual
+(infantry 1, vehicles 2). Without the line `slots` a plane carries one unit, as in the game.
+The game keeps one load for each transporter. Each load also points back to its transporter, and that is all this part uses: nothing extra is stored.
+While the game's own function loads or unloads a unit, its single place is lent to that unit. Redirected are the test for the mouse pointer (three calls),
+the test of a unit on its way, the comparison in the loop that joins companies, the loss of a transporter (one call), and the start of three functions
+(unit in, unit out, company out). Units that leave get their own place on a circle around the plane, eight in the first ring.
+All of it runs in the simulation step with the same values on every computer. The name label of such a plane shows an inventory, for the own team only: one cell for each slot, and a unit with its sign over as many cells as it needs.
+The loading order of the two companies has its own test for "transporter is empty" (calls 0xd16c6e and 0xd16f12); for a plane it asks for room instead. Without that, only the first unit gets in. The game's last step waits until transporter and unit are at a meeting point, which a standing plane never reaches; `HoldStep` therefore sends the
+game's own "gets in" message (0xd17900) as soon as a unit with that order stands next to a plane on the ground. `wheels` in `cargo.txt` is how far the model reaches below its middle.
+Tested with the game's own functions on emulated memory; not yet in a battle.
+
+### Airbase (src/base.h, src/runway.h) and roads (src/roads.h)
+
+`plane` and `base` lines in cargo.txt: such a plane can only be bought while its player has a standing base, and a new plane starts there instead of at the map edge.
+A base is a building of the mod whose model is a runway. Its place and direction come from the place module of the unit (+0x30, +0x70). The first plane stands on the start of the runway, others beside it;
+they taxi behind the runway and wait until nobody is taking off. `Floor` is the ground or the top of a runway, whichever is higher.
+The game asks every production order on every computer whether it can be carried out (slot 9 of the order's class, 0xc0cfb0); there the order for a plane without a base is refused. Without `base` lines nothing changes.
+Landings follow roads: the game keeps the routes of land vehicles as one block, with points in the middle of the roads and links between them (in memory without the file's sign GRA3, so its parts are checked instead). The plane takes the road
+closest to the ordered place that has a long, not too bent way without a bridge, and rolls out along it. From a road it also takes off along the road. Without a road within 1.5 km it lands as before.
+Rule for all of this: a decision may depend on unit numbers, steps and simulation values, never on addresses, the clock of the computer, what the interface asked before or what an earlier battle left behind.
+
+A plane on the ground only takes off after two clicks on the map within a second, or after "Unload" / "Land" and a place. A single click, or a unit that wants to board, leaves it where it is. The bases of a team are there for all its players.
+Planes come with the base: when a deck is turned into the list of units that can be bought (0xbbdc60), two planes are added for each card of a base. They need no card and no activation points.
+A number behind a `plane` line is the room of that plane; without it `slots` counts.
+
+### Deployment anywhere (src/deploy.h)
+
+In the deployment phase a unit may be put anywhere on the map. Outside the own zone it waits at the free place of the zone with the shortest drive to it (Dijkstra over the road net, across country counts twice; helicopters: the closest place) and gets the game's own order for reinforcements when the battle starts.
+Redirected are three questions "is this place in the zone" (0xbd9108 and 0xbd920e under the mouse, 0xc0d051 when the order is checked; not the one of the computer player) and the call that makes one unit of an order (0xc08cb7). The clicked place travels inside the game's order, so every computer works out the same waiting place.
+
+### Group speed and ways (src/group.h)
+
+The mod brings a button (container `GroupSpeedPanel`). While it is on, a move order for several ground units carries a sign in its second point (slot 61, see the routes below), and on every computer they keep to the speed of the slowest one until they arrive or get another order.
+With Shift held, the ways of all own units are drawn, and after an order for four seconds those of the units that got it. They are the points of the game's own path search (`TTargetWithPath`, +0x94, 32 bytes each), only read.
+Colours by order: move green, fast move yellow, attack red, reverse blue. A way is worked out once and then only gets shorter from the near end; every drawn piece is found again by its far end, so nothing is laid anew while units drive. Queued orders (Shift) follow as straight lines: every order for a place is written down when it is carried out, and a unit's current way tells which of them are done.
+Not yet tested in a battle: all of this section, the deployment and the changes to take-off.
+
+### Scenery (src/weather.cpp)
+
+`ground` in weather.txt shortens `LevelBuild_Mid`, and the scenery reads the same value. So the distances of the map's scenery (`Range`, +0x5c in its levels) are pointed to copies with the game's own numbers times `lod` percent.
 
 ## Command units (src/command.cpp)
 
@@ -138,11 +181,21 @@ next to their name label (drawn from the game's own filled rectangles, no pictur
 Planning: button "fire position"; every click is one missile, never more than the selected launchers still carry (up to 8 targets). A second click on the same target adds one more missile there; Shift + click before the target sets places on the way (planes). The order goes out with the last missile, or earlier with a right click or a double click; a right click with an open place takes that place back. Launchers take turns; one without a missile gets no order. A launcher that has fired what was asked is held until its next target. A route ends when its launcher is dead or gone, and for planes when they have fired or fly away.
 In a multiplayer battle each place travels as a copy of the "fire position" order, packed into the second point that such an order carries. The call at 0xb3157e, where every computer carries out an order for a place, takes the copies out again. No other message is sent.
 
+`Points + 100` (103: three places on the way) also lets the player take over the missile in flight: it can be selected and flies its plan until it gets an order. Then a click on the ground sends it there, low, where it circles; attack or fire position makes it hit; Shift adds places.
+Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it obeys no more and comes down ahead of where it is. All players need the same number.
+`Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
 Missiles from a plane (launched more than 20000 above the ground) fly low: they go down to 26000 above the ground, follow it and the route, and dive from close by.
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.
+
+## When the game freezes
+A thread in `src/main.cpp` looks once a second whether the game's window still answers. After ten seconds without an answer it writes `FREEZE` into `wgrd_provider.log`: the last simulation step and picture, who holds the DLL's locks, and the callers of every thread, twice. It changes nothing.
+
+## Lights in towns (src/lights.h, src/weather.cpp)
+Needs `lights 1` in weather.txt. No map is changed: during the first minutes of a battle the kind of ground is read at places on a grid, and where it is one of the five kinds of building a light is put with some luck.
+They are drawn like the rain, as soft triangles below the interface, with the matrix of the battle's camera. A light behind a hill fades out. At most 1800 are drawn in one picture. The places are kept in `wgrd_data/lights_<number>.bin`, so the next battle on the map has them at once. Picture only; not seen in the game yet.
 
 ## Ground at every zoom (src/weather.cpp, Ground)
 The game's ground shader fades from detailed fields to a baked picture between 0.4 and 0.85 of the graphics value `LevelBuild_Mid`; the two have different colours. The value is made smaller during a battle (`ground` in weather.txt) and restored afterwards. Picture only.

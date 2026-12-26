@@ -1,0 +1,53 @@
+// Deployment like in newer games (part of cargo.cpp): in the deployment phase a unit may be put anywhere on the map. Outside the own zone that is not where it stands but where it shall go: it waits at
+// the free road place of the zone with the shortest drive (helicopters: the closest place), and drives off when the battle starts. The order for a new unit travels with the place that was clicked, and every computer
+// works out the rest from the map and the units that stand there already, so all come to the same result.
+static const DWORD ZONE_FN = 0xa9f500u, ZONE_CALLS[3] = {0xbd9108u, 0xbd920eu, 0xc0d051u}, MAKE_CALL = 0xc08cb7u, MAKE_FN = 0xc0a330u; // "is this place in the zone of that player?": twice under the mouse, once when the order is checked (the computer player keeps to its zone); one unit of an order is made
+static struct Dest { DWORD id, player; float sx, sy, x, y; } g_dest[256]; static int g_dests; static DWORD g_dest_world; static bool g_deploy;
+static DWORD PhaseManager() { return *(DWORD*)CLOCK ? *(DWORD*)(*(DWORD*)CLOCK + 0x38) : 0; }
+static int Phase() { const DWORD m = PhaseManager(); return m ? ((int (__fastcall*)(DWORD, void*))0xaa21c0u)(m, nullptr) : 0; } // 1: deployment, 2: battle
+static bool Zone(DWORD manager, const float* at, DWORD player) { return ((bool (__fastcall*)(DWORD, void*, const float*, DWORD))ZONE_FN)(manager, nullptr, at, player); }
+static bool __fastcall Anywhere(DWORD manager, void*, const float* at, DWORD player) { return Zone(manager, at, player) || (g_deploy && Phase() == 1 && at[0] > -4e6f && at[0] < 4e6f && at[1] > -4e6f && at[1] < 4e6f && OnMap(at[0], at[1])); }
+static const float CROSS = 2;
+static void Drive(const Net& n, const float* to, float* far_) { // Dijkstra. The same numbers in the same order on every computer
+    static struct { float d; int k; } heap[131072]; int c = 0; auto push = [&](float d, int k) { if (c >= 131072) return; int i = c++; while (i && heap[(i - 1) / 2].d > d) { heap[i] = heap[(i - 1) / 2]; i = (i - 1) / 2; } heap[i].d = d; heap[i].k = k; };
+    for (int k = n.first; k <= n.last; ++k) far_[k] = 1e18f; for (int k = n.first + 1; k < n.last; ++k) { const float dx = Node(n, k)[0] - to[0], dy = Node(n, k)[1] - to[1]; far_[k] = CROSS * Root(dx * dx + dy * dy); push(far_[k], k); }
+    while (c) {
+        const float d = heap[0].d; const int k = heap[0].k; const auto e = heap[--c]; int i = 0; for (int j; (j = 2 * i + 1) < c; i = j) { if (j + 1 < c && heap[j + 1].d < heap[j].d) ++j; if (heap[j].d >= e.d) break; heap[i] = heap[j]; } heap[i] = e; if (d > far_[k]) continue;
+        const float* p = Node(n, k); const DWORD* w = (const DWORD*)p; for (DWORD l = w[3]; l < w[9] && l < w[3] + 16; ++l) { const int j = n.link[l]; if (j <= n.first || j >= n.last) continue; const float dx = Node(n, j)[0] - p[0], dy = Node(n, j)[1] - p[1], v = d + Root(dx * dx + dy * dy); if (v < far_[j]) { far_[j] = v; push(v, j); } }
+    }
+}
+static bool Wait_(DWORD manager, DWORD player, const float* to, float* at, bool flies) { // the place in the zone
+    const Mods all = All(0xac); auto taken = [&](float x, float y) { for (DWORD i = 0; all.at && i < all.count; ++i) if (all.at[i]) { const float *p = (const float*)(all.at[i] + 0x30), dx = p[0] - x, dy = p[1] - y; if (dx * dx + dy * dy < 4200.0f * 4200.0f) return true; } return false; };
+    // The drive counts, not the straight line: along the roads as long as they are, across country twice that. All points of the road net get their distance to the goal, from there outwards.
+    Net n; const bool roads = Roads(n) && !flies; static float far_[65536]; if (roads) Drive(n, to, far_);
+    float best = 1e18f; bool found = false; auto look = [&](float x, float y, float cost) { if (cost >= best) return; const float p[3] = {x, y, Ground(x, y)}; if (!Zone(manager, p, player) || taken(x, y)) return; best = cost; found = true; memcpy(at, p, 12); };
+    auto across = [&](float x, float y) { const float dx = x - to[0], dy = y - to[1]; return CROSS * Root(dx * dx + dy * dy); };
+    if (roads) for (int k = n.first + 1; k < n.last; ++k) { const float* p = Node(n, k); look(p[0], p[1], far_[k]); if (n.link) { const DWORD* w = (const DWORD*)p; for (DWORD i = w[3]; i < w[9] && i < w[3] + 16; ++i) { const int j = n.link[i]; if (j <= k || j >= n.last) continue; const float *q = Node(n, j), dx = q[0] - p[0], dy = q[1] - p[1], l = Root(dx * dx + dy * dy); for (float s = 5000; s < l && s < 200000; s += 5000) { const float a = far_[k] + s, b = far_[j] + l - s; look(p[0] + dx * s / l, p[1] + dy * s / l, a < b ? a : b); } } } }
+    if (!found) { const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4); for (int i = 1; i < 96; ++i) for (int k = 1; k < 96; ++k) { const float x = m[0] + (m[2] - m[0]) * i / 96, y = m[1] + (m[3] - m[1]) * k / 96; look(x, y, across(x, y)); } }
+    return found;
+}
+static DWORD __fastcall Make(DWORD order, void* edx, DWORD a, DWORD i, DWORD c, DWORD* id) {
+    auto fn = (DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, DWORD*))MAKE_FN; const DWORD kind = *(DWORD*)(order + 0xc), player = *(DWORD*)(order + 8), more = *(DWORD*)(order + 0x5c); float* at = i < 4 ? (float*)(order + 0x1c + 16 * i) : more ? (float*)(more + 16 * (i - 4)) : nullptr;
+    if (!g_deploy || !at || *(int*)(order + 0x90) != 1 || Phase() != 1 || !kind || *(DWORD*)(kind + 0xa8) == 7) return fn(order, edx, a, i, c, id); // 7: planes wait beside the map
+    const DWORD manager = PhaseManager(); if (Zone(manager, at, player)) return fn(order, edx, a, i, c, id);
+    float to[3], from[3]; memcpy(to, at, 12); if (!Wait_(manager, player, to, from, *(DWORD*)(kind + 0xa8) == 11)) { static int said; if (++said <= 10) Log("deployment: no free place in the zone\r\n"); return fn(order, edx, a, i, c, id); }
+    memcpy(at, from, 12); const DWORD r = fn(order, edx, a, i, c, id); const DWORD world = *(DWORD*)WORLD; if (g_dest_world != world) { g_dests = 0; g_dest_world = world; }
+    if (r && *id != ~0u && g_dests < 256) { Dest& d = g_dest[g_dests]; d = {*id, player, from[0], from[1], to[0], to[1]}; MemoryBarrier(); ++g_dests; } static int said; if (++said <= 60) Log("deployment: unit %08x waits at %d,%d for %d,%d\r\n", *id, (int)from[0], (int)from[1], (int)to[0], (int)to[1]); return r;
+}
+static bool Waits(const Dest& d) { // still there, and nobody has moved it since
+    if (!((DWORD (__fastcall*)(const DWORD*, void*))0xb006d0u)(&d.id, nullptr)) return false; const Units u = Of(d.id); const DWORD m = u.count ? In(All(0xac), u.at[0]) : 0; if (!m) return false; const float x = *(float*)(m + 0x30) - d.sx, y = *(float*)(m + 0x34) - d.sy; return x * x + y * y < 6000.0f * 6000.0f;
+}
+static void DeployStep() { // in every step: the battle has begun, off they go. The same order as the game's own for a reinforcement that comes to a place (0xbd7eb0)
+    if (!g_dests) return; if (g_dest_world != *(DWORD*)WORLD) { g_dests = 0; return; } if (Phase() != 2) return; const int n = g_dests; g_dests = 0; int went = 0;
+    for (int i = 0; i < n; ++i) {
+        const Dest& d = g_dest[i]; if (!Waits(d) || PlaneCompany(d.id)) continue; alignas(8) BYTE how[0x40] = {}; ((void* (__fastcall*)(void*, void*))0xb38390u)(how, nullptr); how[1] = 0; how[2] = 1; *(DWORD*)(how + 0x10) = 4; DWORD none = 0; ((void (__cdecl*)(DWORD*))0xb6f190u)(&none); *(DWORD*)(how + 0x14) = none;
+        struct { const DWORD* at; DWORD count; } who = {&d.id, 1}, whom = {}; const float to[3] = {d.x, d.y, Ground(d.x, d.y)}; DWORD free_[2] = {0x7f800000, 0x7f800000};
+        ((DWORD (__cdecl*)(const void*, const void*, const float*, const void*, void*, DWORD, DWORD, DWORD, DWORD))0xb31620u)(&who, &whom, to, free_, how, 3, 0, 0, 0); ++went;
+    }
+    Log("deployment: %d of %d units drive off\r\n", went, n);
+}
+static int Lines_(float (*to)[4], int most) { int c = 0; const DWORD w = *(DWORD*)WORLD; if (!w || g_dest_world != w || Phase() != 1) return 0; const DWORD me = *(DWORD*)(w + 0x64); for (int i = 0; i < g_dests && c < most; ++i) { const Dest& d = g_dest[i]; if (d.player == me && Waits(d)) { to[c][0] = d.sx; to[c][1] = d.sy; to[c][2] = d.x; to[c++][3] = d.y; } } return c; }
+static void Deployment() {
+    BYTE b[5]; for (DWORD c : ZONE_CALLS) if (!Rd(c, b, 5) || b[0] != 0xe8 || c + 5 + *(DWORD*)(b + 1) != ZONE_FN) { Log("deployment anywhere off: unexpected game version\r\n"); return; }
+    if (!SwapCall(MAKE_CALL, MAKE_FN, (void*)&Make)) { Log("deployment anywhere off: unexpected game version\r\n"); return; } for (DWORD c : ZONE_CALLS) SwapCall(c, ZONE_FN, (void*)&Anywhere); g_deploy = true; Log("deployment anywhere on\r\n");
+}
