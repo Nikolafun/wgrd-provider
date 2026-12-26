@@ -1,0 +1,17 @@
+# Time of day, weather and fire. All of it is only the picture: units see and shoot as always.
+# All players should have the same file, so that they see the same sky. Delete this file to turn everything off.
+# day     length of a whole day in minutes, 0: the hour of the map stays
+# change  1: clouds come and go, 0: the weather of the map stays
+# rain    1: it can rain
+# sky     1: the sky picture changes too, 0: only the light changes
+# In a battle, for trying it out: Ctrl + Alt + W changes the weather, Ctrl + Alt + H goes two hours on,
+# Ctrl + Alt + F turns burning units on or off. Only you see that.
+# fire    vehicles, helicopters and planes burn below this percentage of their strength, 0: never
+# ground  how far from the camera fields are drawn in detail, in percent of the game's own distance. Below 100 the ground
+#         keeps one colour at every zoom and costs less. Ctrl + Alt + G in a battle: 45, 15, 100. Only you see that.
+day 40
+change 1
+rain 1
+sky 1
+fire 35
+ground 45

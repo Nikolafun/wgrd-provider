@@ -1,0 +1,5 @@
+# Runways of the mod "Mud Fight Airfield".
+# runway <x> <y> <ground height> <direction x> <direction y>
+# Positions in 1/1000 game units, direction in 1/1000000. They must match the plane entry points of the map.
+runway 834718062 407155594 32765586 -504846 863209
+runway 967312000 1406904750 36862055 70737 -997495

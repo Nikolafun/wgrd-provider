@@ -1,0 +1,3 @@
+# WARNO-style command units. Every player of a multiplayer game needs exactly the same file.
+radius 700        # metres around a command unit, as the game shows them (a supply truck has 700)
+moving T-80UK     # this command unit also holds a zone while it drives inside it

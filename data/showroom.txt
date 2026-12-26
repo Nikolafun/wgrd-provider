@@ -1,0 +1,5 @@
+# Where the armory shows vehicles, infantry and aircraft, in game units on the armory map.
+# Delete this file to get the hangar back. There must be exactly one line without #.
+# This is the shoulder of a mountain, 460 m above the lake. The lake is at 49980, so most low places are under water.
+# Flatter but lower:  664320 320640    Mountain tops, uneven:  1185920 1486720   467200 216320
+field 1270400 467840

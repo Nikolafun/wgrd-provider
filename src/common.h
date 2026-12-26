@@ -1,0 +1,44 @@
+// Shared helpers. No mod data lives in the DLL: units come from the mod's NDF data, runways from the files in wgrd_data.
+#pragma once
+#include <windows.h>
+#include <stdio.h>
+#include <stddef.h>
+#include <string.h>
+void Log(const char* format, ...);
+bool Rd(DWORD address, void* out, SIZE_T bytes);
+bool Beside(const wchar_t* name, wchar_t* path); // full path of a file next to the game, path holds MAX_PATH letters
+bool SwapCall(DWORD at, DWORD want, void* hook);  // retargets one checked call instruction
+bool Swap(DWORD slot, DWORD want, void* hook, const char* what); // replaces one checked function pointer
+
+// One small text file: "word word ...\n", # starts a comment. Returns the number of characters, 0 if the file is missing.
+int ReadData(const wchar_t* name, char* text, int size);
+// Splits the next line into words. Returns the word count, or -1 at the end of the text.
+int NextLine(char*& at, char** word, int most);
+bool Number(const char* word, int& value);            // plain decimal integer
+bool Hex(const char* word, BYTE* out, int bytes);     // exactly 2 * bytes hex digits
+
+bool MenuStart(); // needs the two films in wgrd_data
+bool MenuDraw(DWORD box); // for every container that is drawn; true: a box of the main menu
+bool LoadoutsStart(); // false: no data file, or it is not valid. Nothing was changed then.
+bool AirfieldStart();
+bool ShowroomStart();
+void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
+bool WeatherStart(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
+int FirePercent(); // time of day, clouds, rain; see weather.cpp
+bool CargoStart();
+struct AuraRow { DWORD radius, circle, arrows, icon; }; // one TCommandAuraSettings of the mod
+void CommandSettings(const AuraRow* row, const DWORD* unit, int units); // no row: the mod does not use command units
+void RouteSettings(const DWORD* unit, const DWORD* points, int n); // launchers whose missiles fly planned routes
+int RouteClick(DWORD policy, const float* at, DWORD queue, float* to); int RouteMouse(DWORD policy, DWORD ev, float* to); void RouteDrop(); // planning, see routes.h
+bool CommandTypes();   // the extension knows our command unit types
+bool CommandStart(); // after CargoStart: both watch the same drawing call
+struct SpecRow { DWORD side, place, type[2], units[2], second[2]; }; // one TDeckSpecDescriptor of the mod
+struct PairRow { DWORD side, first, second, type[2]; }; // one TDeckPairDescriptor: which two specs (their places) the deck type consists of
+static const int SPECS_MOST = 16, PAIRS_MOST = 64;
+void SpecSettings(const SpecRow* row, int rows, const PairRow* pair, int pairs); // a number below 0: that list stays. Without both lists the decks stay as they are
+bool SpecTypes();
+bool SpecsStart();
+struct LoadoutRow { DWORD unit; int menu, at[3]; };   // one TArmoryLoadoutDescriptor of the mod
+bool SchemaStart(const void* runtime);                // registers that class with the extension
+int LoadoutEntries(DWORD& version);
+bool LoadoutEntry(int index, LoadoutRow& row);

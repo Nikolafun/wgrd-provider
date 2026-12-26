@@ -1,0 +1,4 @@
+# Runway of the mod "Nuclear Flood" (island in the river).
+# runway <x> <y> <ground height> <direction x> <direction y>
+# Positions in 1/1000 game units, direction in 1/1000000. They must match the plane entry point of the map.
+runway 782051866 854637813 32767062 -504322 863516

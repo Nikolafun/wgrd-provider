@@ -1,0 +1,384 @@
+// Loadout menus for the armory. Every combination of options is a prebuilt unit of the mod. Picking an option selects the
+// matching unit through the game's own list handler. All units of one menu share one card limit.
+// The mod describes its menus itself: each of its units carries a tag inside the NDF property AliasName, for example
+//     T-80UM #menu 1 3.2.2 2.0.1
+// = menu 1, three lists with 3, 2 and 2 options, this unit is option 2 / 0 / 1. "old" instead of the options marks a unit
+// that only counts as a variant in older decks. Combinations may be missing: a list with only one possible option for the
+// choices above it is not shown. No unit, name or price is known to this DLL.
+// Changes in the running game: three function pointers, two compare spots, four calls to the list filter and one call to
+// the list builder. With no tagged units in the game all of them behave like the original code.
+#include "common.h"
+static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0x12bde40u;
+static HHOOK g_hook;
+
+// ---- the menus, read from the game's own unit table ----
+static const int MENUS = 256, PANELS = 16, MOST = 64, PIECES = 100; // panels sit at x = 674 + their number
+static int PanelOf(int menu) { return menu < 200 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth
+struct List { int row, title, count, top; };
+struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
+static Menu M[MENUS]; struct Spot { int menu, option; };
+static const int SLOTS = 4096; struct Slot { DWORD unit; Spot at; }; static Slot g_slot[SLOTS]; static int g_slots; // all units of all menus, found by address
+static void Keep(DWORD u, int menu, int option) {
+    if (!u || g_slots >= SLOTS / 2) return;
+    for (DWORD k = u >> 4;; ++k) { Slot& t = g_slot[k % SLOTS]; if (t.unit == u) return; if (!t.unit) { t.at = {menu, option}; t.unit = u; ++g_slots; return; } }
+}
+static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_version;
+static bool Tag(DWORD u, char* out, int size) { // the alias text of a unit, as plain characters
+    DWORD s = *(DWORD*)(u + 0x68), n, cap; if (!s || !Rd(s + 0x1c, &n, 4) || !Rd(s + 0x20, &cap, 4) || !n || n >= (DWORD)size) return false;
+    DWORD p = s + 0xc; if (cap >= 8 && !Rd(s + 0xc, &p, 4)) return false;
+    for (DWORD i = 0; i < n; ++i) { wchar_t c; if (!Rd(p + 2 * i, &c, 2)) return false; out[i] = c < 128 ? (char)c : '?'; }
+    out[n] = 0; return true;
+}
+static bool Three(const char*& t, int* v) { // "3.2.2 "
+    for (int i = 0; i < 3; ++i) { if (*t < '0' || *t > '9') return false; v[i] = *t++ - '0'; if (i < 2 && *t++ != '.') return false; }
+    while (*t == ' ') ++t; return true;
+}
+// Builds the menus once per unit table. Runs on the game's thread, before anything asks for a variant.
+static void Refresh() {
+    DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
+    DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version)) return;
+    g_table = list; g_total = total; g_version = version; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
+    // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
+    int size[MENUS][3] = {}; LoadoutRow r; DWORD kind;
+    for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && r.menu < MENUS && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
+    for (int i = 0; i < rows; ++i) {
+        if (!LoadoutEntry(i, r) || !Rd(r.unit, &kind, 4) || kind != UNIT_VT || r.menu < 0 || r.menu >= MENUS) { Log("loadouts: entry %d has no valid unit or menu\r\n", i); continue; }
+        Menu& e = fresh[r.menu]; const int* dim = size[r.menu]; ++tagged;
+        for (int k = 0; k < 3; ++k) { e.list[k + 1].count = dim[k]; if (dim[k] < 1 || dim[k] > 8) bad[r.menu] = true; } // a list with one option has no pieces and is never shown
+        e.count = dim[0] * dim[1] * dim[2]; if (bad[r.menu] || e.count > MOST) { bad[r.menu] = true; continue; }
+        if (r.at[0] == 255) { e.old = 1; e.unit[MOST] = r.unit; continue; }
+        if (r.at[0] < 0 || r.at[1] < 0 || r.at[2] < 0) { bad[r.menu] = true; continue; }
+        DWORD& slot = e.unit[r.at[0] + dim[0] * (r.at[1] + dim[1] * r.at[2])]; if (slot) bad[r.menu] = true; slot = r.unit;
+    }
+    for (DWORD i = 0; !rows && i < total; ++i) {
+        DWORD u, vt; char text[96]; if (!Rd(list + 4 * i, &u, 4) || !u || !Rd(u, &vt, 4) || vt != UNIT_VT || !Tag(u, text, sizeof text)) continue;
+        const char* t = strstr(text, "#menu "); if (!t) continue;
+        t += 6; int m = *t - '0', dim[3], at[3]; ++tagged;
+        if (m < 0 || m >= MENUS || *++t != ' ') { Log("loadouts: bad tag \"%s\"\r\n", text); continue; }
+        ++t; Menu& e = fresh[m];
+        if (!Three(t, dim)) { bad[m] = true; continue; }
+        for (int k = 0; k < 3; ++k) { int& c = e.list[k + 1].count; if ((c && c != dim[k]) || dim[k] < 1 || dim[k] > 8) bad[m] = true; c = dim[k]; }
+        e.count = dim[0] * dim[1] * dim[2]; if (e.count > MOST) { bad[m] = true; continue; }
+        if (!strcmp(t, "old")) { e.old = 1; e.unit[MOST] = u; continue; }
+        if (!Three(t, at) || at[0] >= dim[0] || at[1] >= dim[1] || at[2] >= dim[2]) { bad[m] = true; continue; }
+        DWORD& slot = e.unit[at[0] + dim[0] * (at[1] + dim[1] * at[2])]; if (slot) bad[m] = true; slot = u;
+    }
+    memset(g_slot, 0, sizeof g_slot); g_slots = 0;
+    for (int m = 0; m < MENUS; ++m) {
+        Menu& e = fresh[m]; if (!e.count) { M[m].ok = false; continue; }
+        int found = 0, row = 1; for (int k = 0; k < e.count; ++k) found += e.unit[k] != 0;
+        for (int i = 1; i <= 3; ++i) { e.list[i].row = row; if (e.list[i].count > 1) row += 3 * e.list[i].count; e.list[i].top = 208 - 45 * e.list[i].count; } // open lists end at the panel's lower edge
+        for (int i = 1; i <= 3; ++i) { e.list[i].title = row; if (e.list[i].count > 1) row += 1 + 3 * e.list[i].count; }
+        e.pieces = row; bool ok = !bad[m] && found >= 2 && e.unit[0] && row <= PIECES; e.ok = false; M[m] = e; MemoryBarrier(); M[m].ok = ok; if (ok) { for (int k = 0; k < e.count; ++k) Keep(e.unit[k], m, k); if (e.old) Keep(e.unit[MOST], m, MOST); }
+        Log("menu %d: %d.%d.%d, %d of %d units%s, %d pieces, %s\r\n", m, e.list[1].count, e.list[2].count, e.list[3].count, found, e.count, e.old ? " + old" : "", row, ok ? "on" : "OFF: tags do not fit together");
+    }
+    Log("loadouts: %d units in the game, %d in menus, from %s\r\n", total, tagged, rows ? "NDF entries" : "unit tags");
+}
+// Which menu and option is this unit? false for every other unit.
+static bool Find(DWORD u, Spot& s) {
+    if (!u) return false;
+    for (DWORD k = u >> 4;; ++k) { const Slot& t = g_slot[k % SLOTS]; if (!t.unit) return false; if (t.unit == u) { s = t.at; return true; } } // the table is never full
+}
+static int MenuOf(DWORD u) { Spot s; return Find(u, s) ? s.menu : -1; }
+
+// Replaces the game's "does this deck card contain this unit" test, which it uses only to count cards against
+// the unit's card limit. All units of one menu count as the same unit, so they share one limit.
+static const DWORD SAME_FN = 0xbcc220u;
+static bool __fastcall SameUnit(const DWORD* card, void*, DWORD unit) {
+    if (!unit) return false;
+    if (card[0] == unit || card[1] == unit || card[2] == unit) return true;
+    Refresh(); int m = MenuOf(unit); return m >= 0 && m == MenuOf(card[0]);
+}
+
+static bool ShareLimit() {
+    static const BYTE want[32] = {0x8b,0x44,0x24,0x04,0x85,0xc0,0x75,0x05,0x32,0xc0,0xc2,0x04,0x00,0x39,0x01,0x74,0x0a,0x39,0x41,0x04,0x74,0x05,0x39,0x41,0x08,0x75,0xed,0xb0,0x01,0xc2,0x04,0x00};
+    BYTE cur[32]; DWORD old; if (!Rd(SAME_FN, cur, 32) || memcmp(cur, want, 32)) { Log("shared limit off: unexpected game version\r\n"); return false; }
+    if (!VirtualProtect((void*)SAME_FN, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
+    *(volatile DWORD*)(SAME_FN + 1) = (DWORD)&SameUnit - (SAME_FN + 5); *(volatile BYTE*)SAME_FN = 0xe9;
+    VirtualProtect((void*)SAME_FN, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)SAME_FN, 5); Log("shared limit on\r\n"); return true;
+}
+
+// The "1/2" number in the unit list has its own loop over the deck. eax = deck card, edx = unit, esi = count.
+extern "C" bool __cdecl SameForCounter(const DWORD* card, DWORD unit) { return SameUnit(card, nullptr, unit); }
+__attribute__((naked)) static void CounterStub() {
+    __asm__("pushal\n pushl %edx\n pushl %eax\n call _SameForCounter\n addl $8, %esp\n cmpb $1, %al\n popal\n ret");
+}
+static bool ShareCounter() {
+    static const DWORD AT = 0x12bfbd2u; static const BYTE want[14] = {0x39,0x10,0x74,0x0a,0x39,0x50,0x04,0x74,0x05,0x39,0x50,0x08,0x75,0x01};
+    BYTE cur[14], put[14] = {0xe8,0,0,0,0,0x75,0x08,0x90,0x90,0x90,0x90,0x90,0x90,0x90}; DWORD old;
+    if (!Rd(AT, cur, 14) || memcmp(cur, want, 14)) { Log("shared counter off: unexpected game version\r\n"); return false; }
+    *(DWORD*)(put + 1) = (DWORD)&CounterStub - (AT + 5);
+    if (!VirtualProtect((void*)AT, 14, PAGE_EXECUTE_READWRITE, &old)) return false;
+    memcpy((void*)AT, put, 14); VirtualProtect((void*)AT, 14, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)AT, 14); Log("shared counter on\r\n"); return true;
+}
+
+// The armory asks this function whether a unit belongs in the list. The variants stay normal units for the rest of
+// the game, so they can be bought in battle; only the armory list leaves out all but the chosen one.
+static const DWORD FILTER_FN = 0xbeb9c0u; static const DWORD FILTER_CALLS[4] = {0x12bea8au, 0x12bebe6u, 0x12bfba6u, 0x12bfe45u};
+typedef bool (__cdecl *FilterFn)(DWORD unit, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e);
+static bool __cdecl InList(DWORD unit, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e) {
+    Refresh(); Spot s; if (Find(unit, s) && s.option != M[s.menu].listed) return false;
+    return ((FilterFn)FILTER_FN)(unit, a, b, c, d, e);
+}
+bool SwapCall(DWORD at, DWORD want, void* hook) { // retargets one checked call instruction
+    BYTE cur[5]; DWORD old; if (!Rd(at, cur, 5) || cur[0] != 0xe8 || at + 5 + *(DWORD*)(cur + 1) != want) return false;
+    if (!VirtualProtect((void*)at, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
+    *(DWORD*)(at + 1) = (DWORD)hook - (at + 5); VirtualProtect((void*)at, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 5); return true;
+}
+static bool HideVariants() {
+    BYTE cur[5];
+    for (DWORD at : FILTER_CALLS) if (!Rd(at, cur, 5) || cur[0] != 0xe8 || at + 5 + *(DWORD*)(cur + 1) != FILTER_FN) { Log("variant hiding off: unexpected game version\r\n"); return false; }
+    for (DWORD at : FILTER_CALLS) if (!SwapCall(at, FILTER_FN, (void*)&InList)) return false;
+    Log("variant hiding on\r\n"); return true;
+}
+
+// ---- the deck screen ----
+// g_screen is the screen's list handler part, 0x84 bytes into the screen object.
+typedef DWORD (__fastcall *SelectFn)(void* self, void* edx, DWORD unit, DWORD extra, DWORD rank, DWORD zero);
+static const DWORD SCREEN_VT = 0x1a0c44cu, SCREEN_SLOT = SCREEN_VT + 8, SCREEN_FN = 0x12c3d10u, PART = 0x84;
+static volatile DWORD g_screen, g_thread, g_drawn; static volatile bool g_rebuild;
+static bool ScreenAlive() { DWORD v; return g_screen && Rd(g_screen, &v, 4) && v == SELECT_SLOT; }
+static DWORD Selected() { DWORD v = 0; Rd(g_screen + 0x98, &v, 4); return v; }
+static DWORD __fastcall SelectHook(void* self, void* edx, DWORD unit, DWORD extra, DWORD rank, DWORD zero) {
+    g_screen = (DWORD)self; g_thread = GetCurrentThreadId(); return ((SelectFn)SELECT_FN)(self, edx, unit, extra, rank, zero);
+}
+static bool Install() {
+    DWORD cur[2] = {}, old; if (!Rd(SELECT_SLOT, cur, 8) || cur[0] != SELECT_FN || cur[1] != SELECT_FN) { Log("unexpected game version, nothing changed\r\n"); return false; }
+    if (!VirtualProtect((void*)SELECT_SLOT, 8, PAGE_READWRITE, &old)) return false;
+    ((volatile DWORD*)SELECT_SLOT)[0] = (DWORD)&SelectHook; ((volatile DWORD*)SELECT_SLOT)[1] = (DWORD)&SelectHook;
+    VirtualProtect((void*)SELECT_SLOT, 8, old, &old); Log("list handler connected\r\n"); return true;
+}
+// The open deck: a list of cards {unit, transport, transport, veterancy} and a counter that the screen watches.
+struct Card { DWORD unit, transport[2], rank; };
+struct Deck { DWORD manager; Card* card; int count; };
+static bool OpenDeck(Deck& d) {
+    typedef DWORD (__fastcall *GetFn)(DWORD); DWORD data, n, first;
+    d.manager = ((GetFn)0x70ac20u)(*(DWORD*)(g_screen + 0x10)); if (!d.manager || !Rd(d.manager + 4, &data, 4) || !data) return false;
+    if (!Rd(data + 0x28, &first, 4) || !Rd(data + 0x2c, &n, 4) || n > 200 || (n && !first)) return false;
+    d.card = (Card*)first; d.count = (int)n; return true;
+}
+// Puts the picked loadout into the deck when the card limit is used up. With a free card nothing in the deck changes:
+// the player can then add the new loadout as a second card.
+static void SwapCard(int menu, int from, int to) {
+    Deck d; if (!OpenDeck(d) || *(BYTE*)(d.manager + 0x14)) return; // 0x14: deck cannot be edited
+    int used = 0, hit = -1; bool exact = false; const Menu& e = M[menu];
+    for (int i = 0; i < d.count; ++i) if (MenuOf(d.card[i].unit) == menu) { ++used; if (!exact) { hit = i; exact = from >= 0 && d.card[i].unit == e.unit[from]; } }
+    if (hit < 0 || used < (int)*(DWORD*)(e.unit[to] + 0x90)) { Log("deck: %d card(s), not changed\r\n", used); return; }
+    d.card[hit].unit = e.unit[to]; ++*(DWORD*)(d.manager + 0x10); Log("deck: card %d changed\r\n", hit);
+}
+static UINT g_msg; static bool Chosen(Spot& s);
+static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
+    MSG* m = (MSG*)l; if (code == HC_ACTION && w == PM_REMOVE) WeatherPump();
+    if (code == HC_ACTION && w == PM_REMOVE && m->message == g_msg && m->hwnd == nullptr) {
+        int menu = (int)m->lParam, k = (int)m->wParam; Spot now; DWORD vt;
+        if (!ScreenAlive() || g_thread != GetCurrentThreadId() || !Chosen(now) || now.menu != menu || k < 0 || k >= M[menu].count || !M[menu].unit[k]) Log("pick ignored: the deck screen shows something else\r\n");
+        else if (!Rd(M[menu].unit[k], &vt, 4) || vt != UNIT_VT) Log("pick ignored: unit missing\r\n");
+        else if (k != now.option) {
+            Log("menu %d: option %d -> %d\r\n", menu, now.option, k); SwapCard(menu, now.option, k); M[menu].listed = k; g_rebuild = true;
+            ((SelectFn)SELECT_FN)((void*)g_screen, nullptr, M[menu].unit[k], 0, *(DWORD*)(g_screen + 0xa0), 0);
+        }
+    }
+    return CallNextHookEx(g_hook, code, w, l);
+}
+// The game's list builder selects the first unit of the new list. After our rebuilds the selection stays where it was.
+static const DWORD BUILD_AT = 0x12c3d7eu, BUILD_FN = 0x12bf630u; static bool g_can_rebuild;
+typedef DWORD (__fastcall *BuildFn)(DWORD self, void* edx, DWORD a, DWORD b, DWORD category, DWORD update);
+static bool g_ours;
+// A rebuild throws the whole tile grid away, and the new one starts at the top. This puts the old scroll position back.
+static float g_scroll[2]; static int g_scroll_frames; static bool g_scroll_ok;
+static DWORD ScrollView(DWORD screen) { // scroll container of the grid, 0 when it is not there
+    DWORD grid = 0, view = 0, bar = 0, vt = 0; if (!Rd(screen + 0xd4, &grid, 4) || !grid || !Rd(grid + 0xdc, &view, 4) || !view || !Rd(view, &vt, 4) || vt != 0x19fb330u) return 0;
+    return Rd(view + 0x6c, &bar, 4) && bar ? view : 0;
+}
+// A new grid also presses its first tile by itself when it is drawn for the first time (0x12d16d6). The flag says "already done".
+static void NoFirstPress(DWORD screen) {
+    DWORD grid = 0, rows = 0; BYTE done; if (Rd(screen + 0xd4, &grid, 4) && grid && Rd(grid + 0x120, &rows, 4) && rows && Rd(rows + 0x4c, &done, 1) && !done) *(BYTE*)(rows + 0x4c) = 1;
+}
+static void PressSelected(DWORD screen) { // the game's own "show this unit in the list and press its tile"
+    typedef void (__fastcall *PressFn)(DWORD grid, void* edx, DWORD unit, DWORD transport, DWORD transport2);
+    const DWORD* sel = (DWORD*)(screen + 0x11c); if (ScrollView(screen) && sel[0]) ((PressFn)0x12d0200u)(*(DWORD*)(screen + 0xd4), nullptr, sel[0], sel[1], sel[2]);
+}
+static void SetScroll(DWORD screen) {
+    typedef void (__fastcall *ScrollFn)(DWORD view, void* edx, const float* to);
+    DWORD view = ScrollView(screen); if (!view) return;
+    ((ScrollFn)0x10d0c50u)(view, nullptr, g_scroll);
+}
+static DWORD __fastcall BuildHook(DWORD self, void* edx, DWORD a, DWORD b, DWORD category, DWORD update) {
+    DWORD view = g_ours ? ScrollView(self) : 0; if (view) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
+    DWORD keep[3]; memcpy(keep, (void*)(self + 0x11c), 12); DWORD r = ((BuildFn)BUILD_FN)(self, edx, a, b, category, update);
+    if (g_ours && keep[0]) { memcpy((void*)(self + 0x11c), keep, 12); *(BYTE*)(self + 0x135) = 1; NoFirstPress(self); g_scroll_frames = 3; }
+    if (view) SetScroll(self);
+    g_ours = false; return r;
+}
+typedef DWORD (__fastcall *DrawFn)(void* self, void* edx, DWORD context);
+static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
+    static DWORD seen[MENUS][3]; DWORD screen = (DWORD)self + PART; bool first = screen != g_screen || !g_drawn || GetTickCount() - g_drawn > 1000;
+    g_screen = screen; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); Refresh();
+    Deck d; static DWORD deck; bool open = OpenDeck(d); if (open && d.manager != deck) { deck = d.manager; first = true; }
+    if (open) {
+        static struct { DWORD now[3]; int last; } C[MENUS]; for (auto& c : C) c = {{0, 0, d.manager}, -1}; // how many cards of each menu, and which ones
+        for (int i = 0; i < d.count; ++i) { Spot s; if (Find(d.card[i].unit, s)) { auto& c = C[s.menu]; ++c.now[0]; c.now[1] = c.now[1] * 65 + s.option + 1; if (s.option < M[s.menu].count) c.last = s.option; } }
+        for (int m = 0; m < MENUS; ++m) if (M[m].ok) {
+            if (first && C[m].last >= 0 && M[m].listed != C[m].last) { M[m].listed = C[m].last; g_rebuild = true; } // list what the deck holds
+            if (!first && memcmp(C[m].now, seen[m], sizeof seen[m])) g_rebuild = true; // a card was added or removed: the plain refresh would not bring a missing tile back
+            memcpy(seen[m], C[m].now, sizeof seen[m]);
+        }
+    }
+    if (g_rebuild && g_can_rebuild) { g_rebuild = false; g_ours = true; *(BYTE*)((DWORD)self + 0x136) = 1; }
+    DWORD r = ((DrawFn)SCREEN_FN)(self, edx, context); g_ours = false;
+    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll((DWORD)self); if (!--g_scroll_frames) { g_scroll_ok = false; PressSelected((DWORD)self); } } // the grid gets its final height while it is drawn
+    return r;
+}
+
+// ---- the menu picture ----
+// It is drawn by the game's container class. This hook runs on the game's own thread each time a container
+// of that class is drawn; it only acts on ours, which it recognises by the unique position.
+static const DWORD BOX_VT = 0x19e9234u, DRAW_SLOT = BOX_VT + 8, DRAW_FN = 0x10c4b90u;
+static volatile LONG g_open; // open list of the visible menu: 1, 2, 3
+static int PanelAt(DWORD p) { const float* f = (const float*)p; int m = (int)f[0] - 674; return m >= 0 && m < PANELS && f[0] == (float)(674 + m) && f[1] < -100.0f && f[1] > -400.0f ? m : -1; }
+// Where the game really put the visible menu, in window pixels: corner of the box and size of one panel unit.
+static volatile float g_left, g_top, g_unit;
+static bool Chosen(Spot& s) { // selected menu and option, false when no variant is selected on a visible deck screen
+    if (!ScreenAlive() || !g_drawn || GetTickCount() - g_drawn > 200) return false;
+    if (!Find(Selected(), s)) return false;
+    if (s.option == MOST) s.option = 0;
+    return true;
+}
+static int Option(const Menu& e, int k, int list) { return list == 1 ? k % e.list[1].count : list == 2 ? k / e.list[1].count % e.list[2].count : k / (e.list[1].count * e.list[2].count); }
+static bool Choice(const Menu& e, int k, int list) { // more than one option of this list exists for the choices in the lists above it
+    int seen = -1;
+    for (int i = 0; i < e.count; ++i) {
+        bool same = e.unit[i] != 0; for (int l = 1; l < list; ++l) same = same && Option(e, i, l) == Option(e, k, l);
+        if (!same) continue;
+        int o = Option(e, i, list); if (seen >= 0 && o != seen) return true;
+        seen = o;
+    }
+    return false;
+}
+static int Pick(const Menu& e, int k, int list, int option) { // the unit with this option that is closest to unit k, earlier lists first
+    int best = -1, most = -1;
+    for (int i = 0; i < e.count; ++i) if (e.unit[i] && Option(e, i, list) == option) {
+        int same = 0; for (int l = 1; l <= 3; ++l) if (l != list && Option(e, i, l) == Option(e, k, l)) same += 8 >> l;
+        if (same > most) { most = same; best = i; }
+    }
+    return best;
+}
+// Looks of a clickable place, like the game's own buttons: normal, under the mouse, just pressed.
+static volatile LONG g_pressed; static volatile LONG g_last; static volatile DWORD g_closed; // place + 1; list that just closed, and when
+static int Place(const Menu& e, int k, double x, double y, int open) { // clickable place at panel position x, y, or -1
+    if (x >= 442 && x < 980 && y >= 130 && y < 208) { int row = (int)((y - 130) / 26); return Choice(e, k, row + 1) ? row : -1; }
+    if (!open || x < 0 || x >= 431 || y < e.list[open].top) return -1;
+    int i = (int)((y - e.list[open].top) / 45), at = 3; if (i >= e.list[open].count) return -1;
+    for (int l = 1; l < open; ++l) at += e.list[l].count;
+    return at + i;
+}
+static bool Mouse(double& x, double& y) { // mouse in panel units, only while the game is the active window
+    HWND w = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(w, &pid);
+    if (g_unit <= 0 || pid != GetCurrentProcessId() || !GetCursorPos(&p) || !ScreenToClient(w, &p)) return false;
+    x = (p.x - g_left) / g_unit; y = (p.y - g_top) / g_unit; return true;
+}
+static bool ButtonDown() { return (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0; }
+static int g_over, g_hit; static DWORD g_hit_at; // place under the mouse, pressed place, time of the press
+static void Track(const Menu& e, int k, int open, bool reset) {
+    double x, y; g_over = Mouse(x, y) ? Place(e, k, x, y, open) : -1;
+    LONG hit = InterlockedExchange(&g_pressed, 0); if (reset) { g_hit = -1; hit = 0; }
+    if (hit > 0) { g_hit = hit - 1; g_hit_at = GetTickCount(); }
+    if (g_hit >= 0 && !ButtonDown() && GetTickCount() - g_hit_at > 120) g_hit = -1;
+}
+// Order of the pieces in the panel: background; per list its rows: normal, highlighted, pressed; then per list: title, options, marked options, highlighted options.
+static bool Visible(const Menu& e, int i, int k, int open) {
+    if (i == 0) return true;
+    int place = 3;
+    for (int list = 1; list <= 3; place += e.list[list++].count) {
+        const List& l = e.list[list]; const int now = Option(e, k, list), n = l.count; if (n < 2) continue;
+        if (i >= l.row && i < l.row + 3 * n) { int look = g_hit == list - 1 ? 2 : g_over == list - 1 || open == list; return (i - l.row) % n == now && (i - l.row) / n == look && Choice(e, k, list); }
+        if (i == l.title) return open == list;
+        int j = i - l.title - 1; if (j < 0 || j >= 3 * n) continue;
+        const int o = j % n, look = o == now || g_hit == place + o ? 1 : g_over == place + o ? 2 : 0; return open == list && j / n == look;
+    }
+    return false;
+}
+static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
+    RainDraw(context);
+    if (MenuDraw((DWORD)self)) { const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuInfo((DWORD)self, context); return r; }
+    DWORD o = (DWORD)self; int m = PanelAt(o + 0x84); if (m < 0) m = PanelAt(o + 0x1c);
+    if (m >= 0) {
+        static bool told[PANELS]; static int shown = -1; Spot s; bool any = Chosen(s); DWORD kid[PIECES + 1]; int n = 0;
+        for (DWORD c = *(DWORD*)(o + 0x58); c && c != o + 0x54 && n <= PIECES; c = *(DWORD*)(c + 4)) kid[n++] = c - 8;
+        if (!told[m]) { told[m] = true; Log("panel %d found, %d pieces\r\n", m, n); }
+        if (!any) { g_open = 0; shown = -1; return 0; }
+        if (PanelOf(s.menu) != m) return 0;
+        const Menu& e = M[s.menu]; if (n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
+        bool reset = shown != s.menu; if (reset) { shown = s.menu; g_open = 0; g_last = 0; }
+        if (*(BYTE*)(o + 0x26) & 8) { // layout done
+            const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[0] - box[0]) / 442.0f;
+            if ((*(BYTE*)(kid[n - 1] + 0x26) & 8) && unit > 0.2f && unit < 5.0f) { g_left = box[0]; g_top = box[1]; g_unit = unit; }
+        }
+        int open = g_open; if (!open && g_last && GetTickCount() - g_closed < 160) open = g_last; // a picked list stays for the flash
+        Track(e, s.option, open, reset);
+        for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (Visible(e, i, s.option, open)) *f |= 1; else *f &= 0xfe; } // newest piece is first in the list
+    }
+    return ((DrawFn)DRAW_FN)(self, edx, context);
+}
+// A click at window position p. Returns true and the new option for a pick. Opens and closes the lists.
+static bool Click(POINT p, Spot& s) {
+    if (!Chosen(s) || g_unit <= 0) return false;
+    const Menu& e = M[s.menu]; const double x = (p.x - g_left) / g_unit, y = (p.y - g_top) / g_unit;
+    LONG place = Place(e, s.option, x, y, g_open); if (place >= 0) InterlockedExchange(&g_pressed, place + 1);
+    if (x >= 442 && x < 980 && y >= 106 && y < 208) { // the menu itself, one row per list
+        int row = (int)((y - 130) / 26); LONG was = g_open;
+        g_open = y < 130 || row > 2 || !Choice(e, s.option, row + 1) ? 0 : was == row + 1 ? 0 : row + 1; return false;
+    }
+    LONG open = g_open; g_last = 0; g_open = 0;
+    if (!open || x < 0 || x >= 431) return false;
+    const int top = e.list[open].top;
+    if (y < top) { if (y >= top - 28) g_open = open; return false; }
+    int i = (int)((y - top) / 45); if (i >= e.list[open].count) return false;
+    i = Pick(e, s.option, open, i); if (i < 0) return false;
+    s.option = i; g_closed = GetTickCount(); g_last = open; return true;
+}
+static DWORD WINAPI Watch(LPVOID) {
+    bool was = false, installed = false; g_msg = RegisterWindowMessageW(L"WgrdLoadoutPick");
+    for (;; Sleep(10)) {
+        bool down = ButtonDown();
+        if (down && !was) {
+            HWND w = GetForegroundWindow(); DWORD pid = 0, tid = GetWindowThreadProcessId(w, &pid); POINT p; RECT r; Spot s;
+            if (pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(w, &p) && GetClientRect(w, &r)) {
+                if (!installed) { installed = true; g_hook = SetWindowsHookExW(WH_GETMESSAGE, OnMessage, nullptr, tid); }
+                if (Click(p, s)) PostThreadMessageW(tid, g_msg, s.option, s.menu);
+            }
+        }
+        was = down;
+    }
+}
+// ---- the mark on cards of units that have a menu ----
+// A small gear in the lower right corner of the card's picture. The game draws the card first; the gear is a few of its own
+// filled rectangles on top, with the card's own painter, so it scrolls, is cut off and fades together with the card.
+static const DWORD CARD_SLOT = 0x1a0d6a8u, CARD_DRAW = 0x1175a70u; 
+struct Gear { DWORD painter, to; int x, y; BYTE alpha; };
+static void Fill(const Gear& g, int x0, int y0, int x1, int y1, DWORD rgb, int alpha) { // pixels from the middle
+    const float at[4] = {(float)(g.x + x0), (float)(g.y + y0), (float)(g.x + x1), (float)(g.y + y1)}; const BYTE color[4] = {(BYTE)rgb, (BYTE)(rgb >> 8), (BYTE)(rgb >> 16), (BYTE)(alpha * g.alpha / 255)}; // blue first
+    ((void (__fastcall*)(DWORD, void*, DWORD, const float*, const BYTE*, int))0x10df610u)(g.painter, nullptr, g.to, at, color, -1);
+}
+static DWORD __fastcall CardHook(void* self, void* edx, DWORD to) {
+    DWORD o = (DWORD)self, r = ((DWORD (__fastcall*)(void*, void*, DWORD))CARD_DRAW)(self, edx, to); Spot s;
+    if (!Find(*(DWORD*)(o + 0xf0), s) || !(*(BYTE*)(o + 0x26) & 8)) return r;
+    const float *box = (const float*)(o + 0x14), *pic = (const float*)(o + 0x674); // the whole card, and its picture
+    if (!(pic[2] - pic[0] > 40 && pic[2] - pic[0] < 1000 && pic[3] - pic[1] > 20) || pic[2] > box[2] + 4 || pic[3] > box[3] + 4) return r;
+    DWORD style = *(DWORD*)(o + 0xc8), v = 0, fade = *(DWORD*)(o + 0x6c); if (!style || !Rd(style + 4, &v, 4) || !v || !Rd(v + 0xc, &v, 4) || !v || !Rd(v + 0x10, &v, 4) || !v || !fade) return r;
+    float alpha = ((float (__fastcall*)(DWORD, void*))**(DWORD**)fade)(fade, nullptr); if (!(alpha > 0.02f)) return r; if (alpha > 1) alpha = 1;
+    int u = (int)((pic[2] - pic[0]) / 88 + 0.5f); if (u < 1) u = 1; // one step of the drawing, two pixels on a card of 178
+    const int h = 6 * u; Gear g = {v, to, (int)pic[2] - h - u, (int)pic[3] - h - u, (BYTE)(alpha * 255)}; const DWORD DARK = 0x101408, GREEN = 0x7fff75;
+    Fill(g, -h, -h, h, h, DARK, 215);
+    Fill(g, -u, -5 * u, u, 5 * u, GREEN, 255); Fill(g, -5 * u, -u, 5 * u, u, GREEN, 255); // four teeth, then four between them
+    for (int k = 0; k < 4; ++k) { const int x = k & 1 ? 1 : -1, y = k & 2 ? 1 : -1; Fill(g, x > 0 ? 2 * u : -4 * u, y > 0 ? 2 * u : -4 * u, x > 0 ? 4 * u : -2 * u, y > 0 ? 4 * u : -2 * u, GREEN, 255); }
+    Fill(g, -2 * u, -3 * u, 2 * u, 3 * u, GREEN, 255); Fill(g, -3 * u, -2 * u, 3 * u, 2 * u, GREEN, 255); Fill(g, -u, -u, u, u, DARK, 255);
+    static bool said; if (!said) { said = true; Log("mark: first one on menu %d, picture %d,%d to %d,%d\r\n", s.menu, (int)pic[0], (int)pic[1], (int)pic[2], (int)pic[3]); }
+    return r;
+}
+bool LoadoutsStart() {
+    if (!Install()) return false;
+    ShareLimit(); ShareCounter(); HideVariants(); Swap(DRAW_SLOT, DRAW_FN, (void*)&DrawHook, "menu control"); Swap(SCREEN_SLOT, SCREEN_FN, (void*)&ScreenHook, "screen check"); Swap(CARD_SLOT, CARD_DRAW, (void*)&CardHook, "marks on cards");
+    g_can_rebuild = SwapCall(BUILD_AT, BUILD_FN, (void*)&BuildHook); Log("list rebuild %s\r\n", g_can_rebuild ? "on" : "off: unexpected game version");
+    HANDLE t = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr); if (!t) return false; CloseHandle(t); return true;
+}

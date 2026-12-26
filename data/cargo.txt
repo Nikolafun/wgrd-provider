@@ -1,0 +1,4 @@
+# Planes of the C130 Airlift mod: transport helicopters with this flying height.
+height 15000
+# Height after the altitude button: the normal height of the B-5.
+high 78000
