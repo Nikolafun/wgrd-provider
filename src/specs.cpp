@@ -193,7 +193,7 @@ static void Flags(DWORD o) { // with every picture of the window
     HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid);
     if (g_unit > 0 && pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p)) { over = PlaceAt((p.x - g_left) / g_unit, (p.y - g_top) / g_unit); inside = over >= 0; if (inside && !Offered(over, code)) over = -1; }
     const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
-    if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside) g_open = 0; } g_down = down;
+    if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside && g_open) { g_open = 0; *(BYTE*)(g_window + 0xf8) = 1; } } g_down = down;
     bool on[FLAG_PIECES] = {true};
     if (!g_open) { if (now >= 0) on[1 + now] = true; if (g_ally) on[strcmp(ALLIES[g_ally - 1].with, "NK") ? 9 : 10] = true; else if (ally) on[7] = true; // no second place for a nation without partners
         if (over >= 0) on[20 + over] = true; }

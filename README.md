@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    70347b168d97804719353dc3bdf27256d5ab6b419e195d67963e6e4b5053740e
+    5ba347ea06961ffdc11f56c106333abbe4cadf29e9758e63cebf9f399617af47
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
