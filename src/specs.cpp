@@ -204,7 +204,8 @@ static void Press(DWORD w) { // a moment after the click: a click on the open li
     if (g_press < 0 || GetTickCount() - g_press_at < 90) return; const int place = g_press; g_press = -1; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
     const char* code = CountryCode(CHOSEN(At(w + 0xbc))); if (!Offered(place, code)) return;
     if (place < 2) { if (!g_open) { g_open = place + 1; *(BYTE*)(w + 0xf8) = 1; } return; }
-    if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * 3 + place - 2]); if (id) PICK(At(w + 0xbc), nullptr, id - 1); } else if (g_open == 2) g_ally = place == 3 ? AllyOf(code) : 0;
+    if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * 3 + place - 2]); if (id) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
+    else if (g_open == 2) g_ally = place == 3 ? AllyOf(code) : 0;
     g_open = 0; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d, nation %s, partner %d\r\n", place, CountryCode(CHOSEN(At(w + 0xbc))), g_ally);
 }
 static DWORD Panel(DWORD list) { // one more of the panel, for the window
