@@ -45,9 +45,15 @@ static const Ids* TabUnit(DWORD view) { // the whole selection while a single un
 typedef void (__fastcall *Part)(DWORD, void*); typedef void (__fastcall *Part1)(DWORD, void*, DWORD); static const float RAISE = 190; // height of the unit's panel with the gap below it, in the units of the interface
 static float* Sizes(DWORD part) { return (float*)(part + 0x6c); } // 4, 5: width and height, 6, 7: shift, 12..15: which point of the part lies on which point of its parent, 0..1
 static DWORD Room(DWORD bytes) { return ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD))0x528c00u)(1, bytes, 1, *(DWORD*)0x1d6b084u); }
+// The group panel makes a card for every unit it gets and reads two entries of the interface for it without a question (0x11d2a07, 0x11d2a46): a unit that lacks one of them crashes the game. So the same questions first.
+static bool HasCard(DWORD view, DWORD id) {
+    const DWORD map = *(DWORD*)(view + 0x2c), keys = *(DWORD*)0x2026170u; if (!map || !keys) return false; const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0x131b350u)(map, nullptr, id); if (!o || !*(DWORD*)(o + 4)) return false;
+    return ((DWORD (__fastcall*)(DWORD, void*, DWORD))0x131b2e0u)(o, nullptr, *(DWORD*)(keys + 0x1ac)) != 0;
+}
 static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
     static DWORD mine; static bool late; /* the group panel made here; its frame is not in the list of parts yet */ DWORD &unit = *(DWORD*)(self + 0xb4), &group = *(DWORD*)(self + 0xb8); const DWORD screen = *(DWORD*)(self + 0xb0); const bool both = unit && group; static int said;
-    const Ids* all = TabUnit(((DWORD (__fastcall*)(DWORD, void*))0x93db30u)(screen, nullptr));
+    const DWORD view = ((DWORD (__fastcall*)(DWORD, void*))0x93db30u)(screen, nullptr); const Ids* all = TabUnit(view); static DWORD cards[256]; DWORD n = 0; bool in = false;
+    if (all) { for (DWORD i = 0; i < all->count && n < 256; ++i) if (HasCard(view, all->at[i])) { in |= all->at[i] == g_tab_unit; cards[n++] = all->at[i]; } if (n < all->count) { static int told; if (++told <= 10) Log("tab: %d of %d units have a card%s\r\n", (int)n, (int)all->count, in ? "" : ", not the picked one"); } if (n < 2 || !in) all = nullptr; } // then the game shows what it wants
     if (!all) { if (both) { unit = group = 0; ((Part)0x10c3720u)(self, nullptr); } ((Part1)CHOICE_FN)(self, edx, context); return; }
     if (!both || group != mine) {
         const DWORD had = group ? 2 : unit ? 1 : 0, a_ = Room(0x114), b_ = a_ ? Room(0x1a8) : 0; if (!b_) { ((Part1)CHOICE_FN)(self, edx, context); return; }
@@ -58,6 +64,6 @@ static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
         if (++said <= 10) Log("tab: group and unit panel, before %d, frame %s, last %d, parent %d x %d, unit %d x %d\r\n", had, now ? "there" : "comes later", last != first, (int)a[4], (int)a[5], (int)p[4], (int)p[5]);
     }
     else if (late) { const DWORD first = *(DWORD*)(self + 0x58); if (first && first != self + 0x54) { late = false; float* f = Sizes(first - 8); f[7] -= RAISE * f[15]; ((Part1)0x10c11a0u)(first - 8, nullptr, 0); } }
-    const DWORD whole[2] = {(DWORD)all->at, all->count}; ((Part1)0x11ddc90u)(group, nullptr, (DWORD)whole); g_tab_list[0] = (DWORD)&g_tab_unit; g_tab_list[1] = 1; ((Part1)0x11de550u)(unit, nullptr, (DWORD)g_tab_list); // the group copies its list
+    const DWORD whole[2] = {(DWORD)cards, n}; ((Part1)0x11ddc90u)(group, nullptr, (DWORD)whole); g_tab_list[0] = (DWORD)&g_tab_unit; g_tab_list[1] = 1; ((Part1)0x11de550u)(unit, nullptr, (DWORD)g_tab_list); // the group copies its list
     ((Part1)0x10c4b90u)(self, nullptr, context);
 }
