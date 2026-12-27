@@ -117,7 +117,7 @@ struct Goal { float p[3]; DWORD unit, mode; bool move; };
 static const float MARK = 256, MARK_X = 77, MARK_Y = 179;
 static float Down(float v) { int i = (int)v; return (float)(i > v ? i - 1 : i); }
 static bool Marked(const float* p) { const float x = p[0] - Down(p[0] / MARK) * MARK - MARK_X, y = p[1] - Down(p[1] / MARK) * MARK - MARK_Y; return x > -2 && x < 2 && y > -2 && y < 2; }
-struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, slope, reach, base; }; static Arc A[64];
+struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float was[2]; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, slope, reach, base; }; static Arc A[64];
 static float Root(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
 static DWORD Of(DWORD kind, DWORD id) { return Of(Active(kind), id); }
 // It is heavy: it leaves the launcher slowly, needs some seconds to its full speed, starts and ends a turn gradually and turns at most TURN
@@ -154,11 +154,11 @@ static bool Board(Arc* a, const float* p) {
     if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall; a->level = PointsOf(home) == -2 ? 170000.0f : 0; /* also from a truck: it climbs out of the tube and then flies low */ Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
-// The spread of the mod's data (DispersionAtMinRange, DispersionAtMaxRange): the place it flies to lies somewhere in a circle of that size around the marker. Worked out from the missile's number and its marker, so it is the same on every computer.
+// The spread of the mod's data (DispersionAtMinRange, DispersionAtMaxRange): the place it flies to lies somewhere in a circle of that size around the marker. Worked out from the step, the place of the launch and the marker, so it is the same on every computer (the missile's number is not).
 static void Scatter(const Arc* a, const float* p, float* to) {
     float near_, far_; if (!a->ammo || !Rd(a->ammo + 0x9c, &near_, 4) || !Rd(a->ammo + 0xa0, &far_, 4) || !(near_ >= 0 && near_ < 40000 && far_ >= 0 && far_ < 40000)) return;
     float way = Root((to[0] - p[0]) * (to[0] - p[0]) + (to[1] - p[1]) * (to[1] - p[1])) / 1500000; if (way > 1) way = 1; const float most = near_ + (far_ - near_) * way; if (most < 2) return;
-    DWORD h = a->id * 2654435761u ^ (DWORD)(int)to[0] * 40503u ^ (DWORD)(int)to[1] * 69069u; float x = 0, y = 0;
+    DWORD h = ((DWORD)a->born * 31u + (DWORD)(int)p[0] * 7919u + (DWORD)(int)p[1] * 104729u + (DWORD)a->which) * 2654435761u ^ (DWORD)(int)to[0] * 40503u ^ (DWORD)(int)to[1] * 69069u; float x = 0, y = 0;
     for (int i = 0; i < 16; ++i) { h ^= h << 13; h ^= h >> 17; h ^= h << 5; x = (float)(int)(h & 0xffff) / 32768 - 1; y = (float)(int)(h >> 16) / 32768 - 1; if (x * x + y * y <= 1) break; x = y = 0; }
     { const float q = Root(x * x + y * y), w = q > 0.01f ? (0.35f + 0.65f * q) / q : 1; x *= w; y *= w; } // never closer than a third of the circle
     to[0] += x * most; to[1] += y * most; static int said; if (++said <= 40) Log("spread: missile %08x lands %d,%d m beside its marker, circle %d m\r\n", a->id, (int)(x * most / METRE), (int)(y * most / METRE), (int)(most / METRE));
@@ -359,7 +359,8 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
     }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
     const float drop = a->fall && s < 0 ? (s > -STEEP ? -s : STEEP) : 0, limit = a->fall ? top * FALL * (1 + 0.9f * drop) / (n < 0.3f ? 0.3f : n) : top * Dash(a, move || along < 0.7f ? 1e9f : r, top), more = top * 0.02f + a->speed * 0.14f; float room = limit;
-    if (a->low && (move || r > 40000)) for (const auto& t : A) if (t.id && t.low && (t.id & 0xffff) < (a->id & 0xffff) && t.seen >= a->seen && t.seen - a->seen < 3) { const float u = t.at[0] - p[0], v = t.at[1] - p[1]; if (u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } // two in one place: the later one drops back
+    if (a->low && (move || r > 40000)) { const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); for (const auto& t : A) if (t.id && &t != a && t.low && now - t.seen >= 0 && now - t.seen < 3) { // where both were a step ago: which of them is worked out first in a step differs from computer to computer
+        const float *q = t.seen == now ? t.was : t.at, u = q[0] - p[0], v = q[1] - p[1]; const bool first = t.born != a->born ? t.born < a->born : q[0] != p[0] ? q[0] < p[0] : q[1] < p[1]; if (first && u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } } // two in one place: the later one drops back
     if (room < limit) { a->speed = a->speed - top * 0.1f > room ? a->speed - top * 0.1f : room; return; }
     a->speed = a->speed + more < limit ? a->speed + more : limit;
 }
@@ -377,7 +378,7 @@ static bool Fly(DWORD h) { // true: the place for this step is set
     float* d = a->d; if (a->live && !fresh) Burn(a, m, p, false); if (a->planned && !fresh && a->live) Taken(a, m); if (a->dry) a->fresh = false; else if (a->planned) { Follow(a, m, p, fresh, top); if (fresh && a->live) Burn(a, m, p, true); } else if (fresh) Next(a, m, 1e9f, 1, top, true); else { const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], q = Root(u * u + v * v); a->fresh = Next(a, m, q, u * d[0] + v * d[1], top, false); }
     if (a->fall || a->low) {
         Straight(a, p, fresh, (const float*)(h + 0x1a0), top); const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], w = a->now.p[2] - p[2], D = Root(u * u + v * v + w * w); float go = a->speed * STEP; if (!a->now.move && go > D) { go = D + 1500; if (D > 1) { a->d[0] = u / D; a->d[1] = v / D; a->d[2] = w / D; } }
-        float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { set[i] = p[i] + a->d[i] * go; nose[i] = a->d[i]; a->at[i] = set[i]; } a->seen = now; a->home = !a->now.move && D < go * 1.5f + 3000;
+        float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { set[i] = p[i] + a->d[i] * go; nose[i] = a->d[i]; if (i < 2) a->was[i] = a->at[i]; a->at[i] = set[i]; } a->seen = now; a->home = !a->now.move && D < go * 1.5f + 3000;
         *(float*)(h + 0x1d8) = a->speed; *(float*)(h + 0x1e0) = 0; return true;
     }
     const float* to = a->now.p; const bool move = a->now.move; float x = to[0] - p[0], y = to[1] - p[1]; const float r = Root(x * x + y * y), high = p[2] - Ground(to), D = Root(r * r + high * high) + 1; if (r > 1) { x /= r; y /= r; } else { x = d[0]; y = d[1]; }
@@ -420,7 +421,7 @@ static bool Fly(DWORD h) { // true: the place for this step is set
     // speed: slower in a tight turn, normal on the arc, and more and more in the dive as long as it can still follow its line
     float limit = c < 0.94f ? top * 0.7f : top, more = top * 0.008f + a->speed * 0.05f; if (dive && c > 0.99f) { limit = top * DIVE; more = top * 0.55f; if (round < (a->speed + more) * STEP / turn) limit = a->speed; }
     a->speed = a->speed + more < limit ? a->speed + more : a->speed - more > limit ? a->speed - more : limit;
-    float go = a->speed * STEP; if (dive && go > D + 1500) go = D + 1500; float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { d[i] = g[i]; set[i] = p[i] + g[i] * go; nose[i] = g[i]; a->at[i] = set[i]; }
+    float go = a->speed * STEP; if (dive && go > D + 1500) go = D + 1500; float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { d[i] = g[i]; set[i] = p[i] + g[i] * go; nose[i] = g[i]; if (i < 2) a->was[i] = a->at[i]; a->at[i] = set[i]; }
     a->home = !move && D < go * 1.5f + 3000; // it arrives now: what comes next is its own explosion
     *(float*)(h + 0x1d8) = a->speed; *(float*)(h + 0x1e0) = 0; return true;
 }
@@ -487,7 +488,14 @@ static void __fastcall MissileStep(DWORD m, void* edx) {
 }
 
 // --- weather and fire. Pictures only.
-static DWORD Dice() { const Arr p = Active(PLACE); DWORD h = 5381; for (DWORD i = 0; i < p.count; ++i) if (p.at[i]) { const DWORD* v = (const DWORD*)(p.at[i] + 0x30); h = (h * 33 + v[0]) * 33 + v[1]; } return h; }
+static DWORD Dice() { const Arr p = Active(PLACE); DWORD h = 5381; for (DWORD i = 0; i < p.count; ++i) if (p.at[i]) { const DWORD* v = (const DWORD*)(p.at[i] + 0x30); DWORD q = (v[0] * 2654435761u) ^ (v[1] * 40503u); q ^= q >> 15; h += q * 0x2c1b3c6du; } return h; } // a sum: the order of the units is another one on every computer
+// For the search of a desync: every five seconds the places of all units, by their number in the network, go into wgrd_sync.bin next to the game. The files of two players show the step and the unit where their battles part.
+static void Record(int now) {
+    static HANDLE f = INVALID_HANDLE_VALUE; static bool tried; static int battle, written; static struct { DWORD name; float x, y; } v[1024]; if (now % 25) return; const int b = Battle(); if (!tried) { tried = true; wchar_t p[MAX_PATH], q[MAX_PATH]; if (Beside(L"wgrd_sync.bin", p) && Beside(L"wgrd_sync.previous.bin", q)) { MoveFileExW(p, q, MOVEFILE_REPLACE_EXISTING); f = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr); } }
+    if (f == INVALID_HANDLE_VALUE || written > 30000000) return; DWORD done; if (b != battle) { battle = b; const DWORD h[4] = {0x434e5953, 0, (DWORD)b, (DWORD)now}; WriteFile(f, h, sizeof h, &done, nullptr); }
+    const Arr p = Active(PLACE); DWORD n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) if (p.at[i]) { v[n].name = Named2(*(DWORD*)(p.at[i] + 8)); memcpy(&v[n++].x, (const void*)(p.at[i] + 0x30), 8); }
+    if (!n) return; const DWORD h[4] = {0x50455453, n, (DWORD)now, Dice()}; WriteFile(f, h, sizeof h, &done, nullptr); WriteFile(f, v, n * 12, &done, nullptr); written += 16 + n * 12;
+}
 // A vehicle, helicopter or plane that is nearly destroyed gets the fire that the game shows on burning wrecks. The effect lasts two minutes, so it is lit again.
 struct Drawn { DWORD label, at; }; static Drawn W[512]; // labels that were drawn lately: an enemy without one is not seen, and its fire must not give it away
 static void Seen_(DWORD label) { Drawn& w = W[(label >> 4) % 512]; w.label = label; w.at = GetTickCount(); }
@@ -545,7 +553,7 @@ static void Owns(DWORD w) { // in every step: where the player's units are, with
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
     Beat(0);
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); }
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); Record(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
     TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step

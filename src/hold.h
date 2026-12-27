@@ -10,6 +10,7 @@ static Mods All(DWORD kind) {
 }
 static DWORD In(const Mods& m, DWORD id) { const DWORD i = id & 0xffff; if (id == ~0u) return 0; DWORD r = m.at && i < m.count ? m.at[i] : 0; if (!r && m.idle && i < m.idles) r = m.idle[i]; return r; }
 static DWORD UnitAt(DWORD id) { return id == ~0u ? 0 : ((DWORD (__fastcall*)(DWORD*, void*))0xb00690u)(&id, nullptr); }
+static DWORD NetName(DWORD id) { const DWORD e = id == ~0u ? 0 : ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&id, nullptr); return e ? *(DWORD*)(e + 0x1c) : 0; } // the number that orders carry. The unit numbers themselves differ from computer to computer: nothing in a battle may be put in order by them
 static int g_slots, g_plane_room[4]; static DWORD PlaneKind(int i); static struct Heavy { DWORD kind; int slots; } g_heavy[2048]; static int g_heavies; static char* g_names; static volatile bool g_known; // g_names: the lines of cargo.txt, looked up when the first plane is asked about
 static bool Plane_(DWORD id) { // one of our planes?
     if (id == ~0u) return false; const DWORD u = ((DWORD (__cdecl*)(DWORD*))UNIT_FN)(&id), d = u ? *(DWORD*)(u + 4) : 0; if (!d) return false; const float off = *(float*)(d + 0x18) - g_height; return off > -0.5f && off < 0.5f;
@@ -24,9 +25,9 @@ static int Bare(DWORD id) { // infantry 1, a vehicle that is not in the list 2
     if (!g_known && g_names) { EnterCriticalSection(&g_names_lock); if (!g_known) Names(); g_known = true; LeaveCriticalSection(&g_names_lock); }
     for (int i = 0; i < g_heavies; ++i) if (g_heavy[i].kind == kind) return g_heavy[i].slots; return 2;
 }
-static int Loads(DWORD plane, DWORD* to, int most) { // the units inside, by unit number
+static int Loads(DWORD plane, DWORD* to, int most) { // the units inside, by their number in the network
     const Mods m = All(LOADED); int n = 0; for (int part = 0; part < 2; ++part) { const DWORD* at = part ? m.idle : m.at; for (DWORD i = 0, c = part ? m.idles : m.count; at && i < c; ++i) if (at[i] && *(DWORD*)(at[i] + 0x10) == plane && n < most) { const DWORD id = *(DWORD*)(at[i] + 8); bool twice = false; for (int k = 0; k < n; ++k) twice |= to[k] == id; if (!twice) to[n++] = id; } }
-    for (int i = 1; i < n; ++i) for (int k = i; k && (to[k] & 0xffff) < (to[k - 1] & 0xffff); --k) { const DWORD t = to[k]; to[k] = to[k - 1]; to[k - 1] = t; } return n;
+    for (int i = 1; i < n; ++i) for (int k = i; k && NetName(to[k]) < NetName(to[k - 1]); --k) { const DWORD t = to[k]; to[k] = to[k - 1]; to[k - 1] = t; } return n;
 }
 static int Slots(DWORD id) { DWORD in[16]; int s = Bare(id); for (int i = 0, n = Loads(id, in, 16); i < n; ++i) s += Bare(in[i]); return s; } // a vehicle with infantry inside: both
 static DWORD CompanyModule(DWORD id) { return In(All(COMPANY_OF), id); }
@@ -89,8 +90,11 @@ static const float DOOR = 9500, DOOR_FAR = 17000; // a C-17 is about 11000 long 
 static struct Boarder { DWORD id; int seen, sent, still; float x, y; } g_board[64];
 static void HoldStep(int now) {
     if (g_slots < 1) return; DWORD going = 0; ((void (__cdecl*)(DWORD*))0xb6f160u)(&going); const Mods orders = All(0xc8), places = All(0xac);
-    for (int part = 0; part < 2; ++part) { DWORD* const at = part ? orders.idle : orders.at; for (DWORD i = 0, c = part ? orders.idles : orders.count; at && i < c; ++i) {
-        const DWORD m = at[i]; if (!m || *(DWORD*)(m + 0x10) != going || !*(DWORD*)(m + 0x18)) continue; const DWORD id = *(DWORD*)(m + 8), holder = *(DWORD*)(*(DWORD*)(m + 0x18) + 0x10); if (holder == ~0u || holder == id || !PlaneCompany(holder)) continue;
+    struct Way_ { DWORD name, m; }; static Way_ who_[256]; int all = 0; // two that want the last room: the order must be the same on every computer
+    for (int part = 0; part < 2; ++part) { DWORD* const at = part ? orders.idle : orders.at; for (DWORD i = 0, c = part ? orders.idles : orders.count; at && i < c && all < 256; ++i) if (at[i] && *(DWORD*)(at[i] + 0x10) == going) who_[all++] = {NetName(*(DWORD*)(at[i] + 8)), at[i]}; }
+    for (int i = 1; i < all; ++i) for (int k = i; k && who_[k].name < who_[k - 1].name; --k) { const Way_ t = who_[k]; who_[k] = who_[k - 1]; who_[k - 1] = t; }
+    { for (int i = 0; i < all; ++i) {
+        const DWORD m = who_[i].m; if (!m || *(DWORD*)(m + 0x10) != going || !*(DWORD*)(m + 0x18)) continue; const DWORD id = *(DWORD*)(m + 8), holder = *(DWORD*)(*(DWORD*)(m + 0x18) + 0x10); if (holder == ~0u || holder == id || !PlaneCompany(holder)) continue;
         const Units u = Of(id); const DWORD plane = Of(holder).at[0], pm = In(places, plane), l = u.count ? In(All(LOADED), u.at[0]) : 0; if (!pm || !l || Place_(l) != ~0u) continue;
         const Plane* p = nullptr; for (const auto& q : P) if (q.o && q.unit == plane && now - q.seen < 20) p = &q; float far_ = 0, x = 0, y = 0; bool there = true;
         for (int k = 0; k < u.count; ++k) { const DWORD um = In(places, u.at[k]); if (!um) { there = false; break; } x = *(float*)(um + 0x30); y = *(float*)(um + 0x34); const float a = x - *(float*)(pm + 0x30), b = y - *(float*)(pm + 0x34), d = Root(a * a + b * b); if (d > far_) far_ = d; } if (!there) continue;

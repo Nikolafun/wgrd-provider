@@ -493,7 +493,7 @@ static bool Chain() {
 #include "hold.h"
 #include "base.h"
 #include "deploy.h"
-static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = 0; g_runways = 0; }
+static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = g_spots = 0; g_runways = 0; }
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
 //             wheels <how far the wheels reach below the middle of the model>
 //             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four of each); a number behind a plane is its own room
@@ -518,4 +518,4 @@ bool CargoFlies(DWORD id) { // only a plane that was moved in this step or the l
     const DWORD clock = *(DWORD*)cargo::CLOCK; if (!clock) return false; const int now = *(int*)(clock + 0xd0); for (const auto& p : cargo::P) if (p.o && p.air && p.unit == id && now >= p.seen && now - p.seen <= 2) return true; return false;
 }
 DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most) { return cargo::Way(unit, end, way, most); }
-int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::NewBattle(); cargo::HoldStep(now); cargo::DeployStep(); } int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }
+int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::NewBattle(); cargo::HoldStep(now); cargo::DeployStep(now); } int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }

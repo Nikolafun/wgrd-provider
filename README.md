@@ -1,4 +1,4 @@
-# WGRD provider 0.65.0-test
+# WGRD provider 0.66.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    c4477ee50559a465dc68992f3824a9f7d0736fa6cc8843306ef6f3a5c513dfc8
+    f638134eaeeb78467705c32c0870780ecdff9df3f28db0bd58cce44a81c0d125
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -137,7 +137,7 @@ they taxi behind the runway and wait until nobody is taking off. `Floor` is the 
 The game asks every production order on every computer whether it can be carried out (slot 9 of the order's class, 0xc0cfb0); there the order for a plane without a base is refused. Without `base` lines nothing changes.
 Landings follow roads: the game keeps the routes of land vehicles as one block, with points in the middle of the roads and links between them (in memory without the file's sign GRA3, so its parts are checked instead). The plane takes the road
 closest to the ordered place that has a long, not too bent way without a bridge, and rolls out along it. From a road it also takes off along the road. Without a road within 1.5 km it lands as before.
-Rule for all of this: a decision may depend on unit numbers, steps and simulation values, never on addresses, the clock of the computer, what the interface asked before or what an earlier battle left behind.
+Rule for all of this: a decision may depend on steps, simulation values and the network number of a unit (`NetName`), never on the unit numbers of the game (they differ from computer to computer, found in the logs of a real battle), on the order of its lists, on addresses, the clock of the computer, what the interface asked before or what an earlier battle left behind.
 
 A plane on the ground only takes off after two clicks on the map within a second, or after "Unload" / "Land" and a place. A single click, or a unit that wants to board, leaves it where it is. The bases of a team are there for all its players.
 Planes come with the base: when a deck is turned into the list of units that can be bought (0xbbdc60), two planes are added for each card of a base. They need no card and no activation points.
@@ -203,6 +203,10 @@ All other missiles of such launchers fly low: 26000 above the ground, they follo
 ### Multiplayer: what may be remembered
 
 Everything the simulation remembers in this DLL belongs to one battle. `Battle()` (src/main.cpp) counts battles by the world and the step number; each part compares the count with the one it saw last and forgets all when it changed (`NewBattle`, `RoutesNew`, `PacesNew`). Otherwise a computer that has played before comes to other results than one that was just started: a helicopter with the number of a cargo plane of the battle before, for example, counted as a plane for all weapons. For the same reason there are no short cuts like "nobody has used this yet", and hooks that are put in late are put in at the first step of a battle.
+
+### Looking for a desync
+
+Every five seconds `Record` (src/command.cpp) writes the places of all units into `wgrd_sync.bin` next to the game; the file of the start before is `wgrd_sync.previous.bin`. All numbers are 32 bits. A battle begins with `SYNC`, 0, battle, step; then come blocks `STEP`, count, step, sum over all places, and for each unit its network number, x and y (floats). Two players' files show the first step and the unit where their battles part. Nothing is sent, and the files may be deleted.
 
 ### Line of sight
 
