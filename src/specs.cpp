@@ -195,14 +195,15 @@ static void Flags(DWORD o) { // with every picture of the window
     const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
     if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside) g_open = 0; } g_down = down;
     bool on[FLAG_PIECES] = {true};
-    if (!g_open) { if (now >= 0) on[1 + now] = true; if (g_ally) on[strcmp(ALLIES[g_ally - 1].with, "NK") ? 9 : 10] = true; else on[ally ? 7 : 8] = true; if (over >= 0) on[20 + over] = true; }
+    if (!g_open) { if (now >= 0) on[1 + now] = true; if (g_ally) on[strcmp(ALLIES[g_ally - 1].with, "NK") ? 9 : 10] = true; else if (ally) on[7] = true; // no second place for a nation without partners
+        if (over >= 0) on[20 + over] = true; }
     else { if (g_open == 1) { for (int i = 0; i < 3 && g_side < 2; ++i) if (IdOf(CODES[g_side * 3 + i])) on[11 + g_side * 3 + i] = true; } else { on[17] = true; if (ally) on[strcmp(ALLIES[ally - 1].with, "NK") ? 18 : 19] = true; } if (over >= 2) on[20 + over] = true; }
     for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (on[i]) *f |= 1; else *f &= 0xfe; }
 }
 static void Press(DWORD w) { // a moment after the click: a click on the open list of the sides, which hangs over the flags, is not one on a flag
     if (g_press < 0 || GetTickCount() - g_press_at < 90) return; const int place = g_press; g_press = -1; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
     const char* code = CountryCode(CHOSEN(At(w + 0xbc))); if (!Offered(place, code)) return;
-    if (place < 2) { if (!g_open) g_open = place + 1; return; }
+    if (place < 2) { if (!g_open) { g_open = place + 1; *(BYTE*)(w + 0xf8) = 1; } return; }
     if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * 3 + place - 2]); if (id) PICK(At(w + 0xbc), nullptr, id - 1); } else if (g_open == 2) g_ally = place == 3 ? AllyOf(code) : 0;
     g_open = 0; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d, nation %s, partner %d\r\n", place, CountryCode(CHOSEN(At(w + 0xbc))), g_ally);
 }
@@ -223,6 +224,7 @@ static void Fill(DWORD w) {
         for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == 2 && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
         PICK(list[k], nullptr, at); LOCK(list[k], nullptr, !g_mode); HEAR(list[k], nullptr, g_listen + 1 + k);
     }
+    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); Show(At(w + 0xc4), Name("DS_LOSS")); } // what a partner costs, instead of the nation's own bonus
     const PairRow* q = Chosen(); const Rule* rule = q ? RuleOf(T(q->type)) : nullptr; Show(At(w + 0xd4), g_mode ? 0 : Name("DS_FREE")); Show(At(w + 0xd8), 0);
     if (rule) { Text good, bad; TEXT_NONE(&good); TEXT_NONE(&bad); TELL((DWORD)rule, &good, &bad); SHOW(At(w + 0xe8), nullptr, &good); TEXT_FREE(&good); TEXT_FREE(&bad); }
     else Show(At(w + 0xe8), 0);
