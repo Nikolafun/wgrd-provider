@@ -27,18 +27,31 @@ static void TabHint(DWORD label, DWORD to) { // a short line at the mouse: which
     HWND w = GetForegroundWindow(); DWORD pid = 0; POINT p; RECT r; GetWindowThreadProcessId(w, &pid); if (pid != GetCurrentProcessId() || !GetCursorPos(&p) || !ScreenToClient(w, &p) || !GetClientRect(w, &r) || r.bottom < 300) return;
     char text[48]; if (g_tab_shown) wsprintfA(text, "UNIT %d OF %d", g_tab_shown, g_tab_of); else wsprintfA(text, "ALL %d UNITS", g_tab_of); const float dot = r.bottom / 720.0f < 1 ? 1 : r.bottom / 720.0f, wide = lstrlenA(text) * 6 * dot; Words(to, p.x - wide / 2, p.y - r.bottom * 0.05f, dot, text, 0xffffa845);
 }
-// While Tab has picked one unit, the panel of that unit with its weapons stands where the panel of the group was. The game chooses between the two with every picture (0x11f8ce0, called by the draw function of
-// their parent 0x11f9e90): more than one kind of unit selected, the group; otherwise the unit. Here the same steps as its own way to the unit (0x11f8fd3), with a list of one. The selection stays as it is.
+// While Tab has picked one unit, its panel with the weapons stands at the bottom as usual and the panel of the group above it. The game shows only one of the two: with every picture their parent (0x11f8ce0, called
+// by its draw function 0x11f9e90) takes the group (+0xb8) or the unit (+0xb4). Here the parent gets both: the group is kept up by the game itself, the unit is a second child made as in 0x11f7490, with a list of one.
+// As soon as nothing is picked any more, both go and the game makes its own again. The selection stays as it is.
 static const DWORD CHOICE_SLOT = 0x1a0185cu + 8, CHOICE_FN = 0x11f9e90u; static DWORD g_tab_unit, g_tab_list[2]; // the panel keeps the address of the list
 static bool TabUnit(DWORD view) { // is a single unit picked now? Not any more after an order, the game drops the pick then
     if (!view || view != g_view || g_view_world != *(DWORD*)WORLD || g_ring_at < 0 || g_ring_at >= g_ring_n) return false; const DWORD s = ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(view, nullptr); if (!s) return false;
     const Ids &all = *(const Ids*)(s + 0x10), &part = *(const Ids*)(s + 0x30); if (!all.at || all.count < 2 || !part.at || part.count != 1 || part.at[0] != g_ring_[g_ring_at]) return false;
     for (DWORD i = 0; i < all.count; ++i) if (all.at[i] == part.at[0]) { g_tab_unit = part.at[0]; return true; } return false; // still alive and selected
 }
+typedef void (__fastcall *Part)(DWORD, void*); typedef void (__fastcall *Part1)(DWORD, void*, DWORD); static const float RAISE = 190; // height of the unit's panel with the gap below it, in the units of the interface
+static float* Sizes(DWORD part) { return (float*)(part + 0x6c); } // 4, 5: width and height, 6, 7: shift, 12..15: which point of the part lies on which point of its parent, 0..1
+static void TabShow(DWORD panel) { g_tab_list[0] = (DWORD)&g_tab_unit; g_tab_list[1] = 1; ((Part1)0x11de550u)(panel, nullptr, (DWORD)g_tab_list); }
 static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
-    typedef void (__fastcall *Fn)(DWORD, void*); typedef void (__fastcall *Fn1)(DWORD, void*, DWORD);
-    if (!TabUnit(((DWORD (__fastcall*)(DWORD, void*))0x93db30u)(*(DWORD*)(self + 0xb0), nullptr))) { ((Fn1)CHOICE_FN)(self, edx, context); return; }
-    if (*(DWORD*)(self + 0xb8)) { *(DWORD*)(self + 0xb8) = 0; ((Fn)0x10c3720u)(self, nullptr); } // the panel of the group goes
-    ((Fn)0x11f7490u)(self, nullptr); if (const DWORD panel = *(DWORD*)(self + 0xb4)) { g_tab_list[0] = (DWORD)&g_tab_unit; g_tab_list[1] = 1; ((Fn1)0x11de550u)(panel, nullptr, (DWORD)g_tab_list); }
-    ((Fn1)0x10c4b90u)(self, nullptr, context); static bool said; if (!said) { said = true; Log("tab: panel of a single unit\r\n"); }
+    DWORD &unit = *(DWORD*)(self + 0xb4), &group = *(DWORD*)(self + 0xb8); const bool both = unit && group; static int said;
+    if (!TabUnit(((DWORD (__fastcall*)(DWORD, void*))0x93db30u)(*(DWORD*)(self + 0xb0), nullptr))) { if (both) { unit = group = 0; ((Part)0x10c3720u)(self, nullptr); } ((Part1)CHOICE_FN)(self, edx, context); return; }
+    if (both) { const DWORD u = unit, g = group; unit = 0; ((Part)0x11f8ce0u)(self, nullptr); if (group == g && !unit) { unit = u; TabShow(u); } } // otherwise the selection has changed, the next picture sees to it
+    else if (unit) TabShow(unit); // the game shows one panel for all, they are of one kind
+    else {
+        ((Part)0x11f8ce0u)(self, nullptr); const DWORD first = *(DWORD*)(self + 0x58);
+        if (group && !unit && first && first != self + 0x54) if (const DWORD room = ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD))0x528c00u)(1, 0x1a8, 1, *(DWORD*)0x1d6b084u)) {
+            const DWORD frame = first - 8, u = ((DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD))0x11d3680u)(room, nullptr, *(DWORD*)(self + 0xb0), 1); float *a = Sizes(self), *f = Sizes(frame), *p = Sizes(u);
+            a[5] += RAISE; f[7] -= RAISE * f[15]; p[7] -= 20; // 20: the gap that the game leaves below it
+            ((void (__fastcall*)(DWORD, void*, DWORD, int))0x10c3270u)(self, nullptr, u, -1); unit = u; TabShow(u); ((Part1)0x10c11a0u)(frame, nullptr, 0); ((Part1)0x10c11a0u)(self, nullptr, 0);
+            if (++said <= 10) Log("tab: unit panel below the group, parent %d x %d, group %d x %d at %d%%, unit %d x %d\r\n", (int)a[4], (int)a[5], (int)f[4], (int)f[5], (int)(f[15] * 100), (int)p[4], (int)p[5]);
+        }
+    }
+    ((Part1)0x10c4b90u)(self, nullptr, context);
 }

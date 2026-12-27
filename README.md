@@ -1,4 +1,4 @@
-# WGRD provider 0.62.0-test
+# WGRD provider 0.62.1-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    3f1259afac7b12317cf31858d1554dbf427a9570f3180526d86f675d0b85d22a
+    d49c2d35219d8f1345de9733daf8bf5d851cae3b5881493be27712f134df98b2
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -208,7 +208,7 @@ Hold L: a disc of 2800 m around the mouse shows what a land unit there would see
 
 ### Tab
 
-With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. While one unit is picked, its own panel with the weapons takes the place of the group panel. Interface only.
+With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. While one unit is picked, its own panel with the weapons stands at the bottom and the group panel above it. Interface only.
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.
