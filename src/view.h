@@ -65,7 +65,7 @@ static const Ids* TabUnit(DWORD view) { // the whole selection while a single ca
     const DWORD s = SelectionOf(view); if (!s || !g_view || s != SelectionOf(g_view) || !Hold_(s)) return nullptr; return (const Ids*)(s + 0x10);
 }
 typedef void (__fastcall *Part)(DWORD, void*); typedef void (__fastcall *Part1)(DWORD, void*, DWORD); static float g_raise; // how far the group goes up, in the units of the interface (the screen is 1200 high)
-static float Raise(int cards) { int rows = (cards + 4) / 5; if (rows > 4) rows = 4; return rows * 49.2f - 63; } // the game's room for the group holds four rows of five cards and is filled from the top; the last row used then stands 10 above the panel of the unit
+static float Raise(int cards) { int rows = (cards + 4) / 5; if (rows > 4) rows = 4; return rows * 49.2f - 68.4f; } // the game's room for the group holds four rows of five cards and is filled from the top; the last row used then stands 5 above the panel of the unit
 static float* Sizes(DWORD part) { return (float*)(part + 0x6c); } // 4, 5: width and height, 6, 7: shift, 12..15: which point of the part lies on which point of its parent, 0..1
 static DWORD Room(DWORD bytes) { return ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD))0x528c00u)(1, bytes, 1, *(DWORD*)0x1d6b084u); }
 static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
