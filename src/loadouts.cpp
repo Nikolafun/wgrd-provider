@@ -25,7 +25,7 @@ static void Keep(DWORD u, int menu, int option) {
 static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_version;
 // Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada) is open, and then instead of the usual menu of its unit: a menu
 // that shares a unit with a coalition menu is left out as a whole. So a unit of one nation can be an option of the other nation's card there, and stays a card of its own everywhere else.
-static int g_joint, g_joint_built; static bool g_shared[MENUS];
+static int g_joint, g_joint_built; static bool g_shared[MENUS]; static DWORD g_gone[32]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
 static bool Entry(int i, LoadoutRow& r, const bool* out) {
     if (!LoadoutEntry(i, r)) return false; const int joint = r.menu >= 0 ? r.menu >> 8 : 0; if (joint != 0 && joint != g_joint) return false; r.menu &= MENUS - 1; return joint || !out[r.menu];
 }
@@ -47,6 +47,8 @@ static void Refresh() {
     // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
     int size[MENUS][3] = {}; LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
     if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >> 8 == g_joint) { const DWORD unit = r.unit; g_shared[r.menu & (MENUS - 1)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && r.menu < MENUS) out[r.menu] = true; }
+    g_gones = 0; if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && r.menu < MENUS && out[r.menu]) {
+        const DWORD unit = r.unit; bool kept = false; for (int k = 0; k < rows && !kept; ++k) kept = LoadoutEntry(k, r) && r.menu >> 8 == g_joint && r.unit == unit; if (!kept && g_gones < 32) g_gone[g_gones++] = unit; }
     for (int i = 0; i < rows; ++i) if (Entry(i, r, out) && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
     for (int i = 0; i < rows; ++i) {
         if (LoadoutEntry(i, r) && !Entry(i, r, out)) continue; // of another coalition, or replaced here
@@ -135,7 +137,7 @@ static bool Carries(DWORD unit, DWORD transport) { // the game's own rule: the t
     return false;
 }
 extern "C" bool __cdecl PlaceInList(DWORD* place, const DWORD* rider, DWORD a, DWORD b, DWORD c, DWORD d, DWORD e) {
-    Refresh(); Spot s; DWORD u = *place;
+    Refresh(); Spot s; DWORD u = *place; for (int i = 0; i < g_gones; ++i) if (g_gone[i] == u) return false;
     if (Find(u, s)) {
         const Menu& m = M[s.menu]; int now = m.listed, first = FirstOf(m);
         if (rider) { // what this infantry can ride in
