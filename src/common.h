@@ -27,8 +27,9 @@ bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice
 int DeckCoalition(DWORD deck); // see specs.cpp
 bool FlagPanel(DWORD box, bool& draw);
 int FirePoints(); // time of day, clouds, rain; see weather.cpp
+int Battle(); // a number that changes with every new battle, for the simulation step only; see main.cpp
 bool CargoStart();
-int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most); int CargoSlots(DWORD id);  DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most); void CargoOrder(const DWORD* units, DWORD count, const float* place); bool GroupPanel(DWORD box, bool& draw); void GroupClick(POINT p); int DeployLines(float (*to)[4], int most); void CargoStep(int now); // what a plane carries, for the inventory at its name; -1: no such plane
+int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most); int CargoSlots(DWORD id);  DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most); void CargoOrder(const DWORD* units, DWORD count, const float* place); bool GroupPanel(DWORD box, bool& draw); void GroupClick(POINT p); bool TabKey(bool back); /* one selected unit after the other, see view.h */ int DeployLines(float (*to)[4], int most); void CargoStep(int now); // what a plane carries, for the inventory at its name; -1: no such plane
 struct Spent { int what; long long from; Spent(int w); ~Spent(); }; void Frame(const char* where); void Beat(int who); void Watched(CRITICAL_SECTION* lock, const char* name); // 0: a simulation step, 1: a picture. See main.cpp, Watch
 struct AuraRow { DWORD radius, circle, arrows, icon; }; // one TCommandAuraSettings of the mod
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units); // no row: the mod does not use command units

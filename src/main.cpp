@@ -9,6 +9,12 @@ void Log(const char* f, ...) {
     if (!memcmp(b, "api: ", 5) || !memcmp(b, "command: NDF", 12) || !memcmp(b, "route: ", 7)) { DWORD h = 5381; for (int i = 0; i < n; ++i) h = h * 33 + (BYTE)b[i]; if (memcmp(b, "route: m", 8)) { for (DWORD s : seen) if (s == h) return; seen[at++ & 15] = h; } }
     if (g_log != INVALID_HANDLE_VALUE) WriteFile(g_log, b, n, &w, nullptr);
 }
+// Which battle is this? Nothing that was remembered in an earlier one may count, or a computer that has played before comes to other results than one that was just started. Every part of the DLL
+// that remembers something for the simulation compares this number with the one it saw last and forgets everything when it is another one. It is asked in every step, so the steps never go back unnoticed.
+int Battle() {
+    static int last, count = 1; static DWORD was; const DWORD world = *(DWORD*)0x201d31cu, clock = *(DWORD*)0x201d318u; if (!world || !clock) return count;
+    const int now = *(int*)(clock + 0xd0); if (now < last || world != was) { ++count; Log("battle %d begins, step %d\r\n", count, now); } last = now; was = world; return count;
+}
 bool Rd(DWORD a, void* o, SIZE_T n) { SIZE_T g = 0; return a > 0xFFFF && ReadProcessMemory(GetCurrentProcess(), (void*)a, o, n, &g) && g == n; }
 bool Swap(DWORD slot, DWORD want, void* hook, const char* what) {
     DWORD cur = 0, old; if (!Rd(slot, &cur, 4) || cur != want) { Log("%s off: unexpected game version\r\n", what); return false; }
@@ -114,7 +120,7 @@ extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runt
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     { wchar_t old[MAX_PATH]; if (Beside(L"wgrd_provider.previous.log", old)) MoveFileExW(p, old, MOVEFILE_REPLACE_EXISTING); }
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider 1.60.2-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
+    Log("provider 1.61.0-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }

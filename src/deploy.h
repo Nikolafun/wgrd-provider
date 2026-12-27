@@ -26,8 +26,8 @@ static bool Wait_(DWORD manager, DWORD player, const float* to, float* at, bool 
     if (!found) { const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4); for (int i = 1; i < 96; ++i) for (int k = 1; k < 96; ++k) { const float x = m[0] + (m[2] - m[0]) * i / 96, y = m[1] + (m[3] - m[1]) * k / 96; look(x, y, across(x, y)); } }
     return found;
 }
-static DWORD __fastcall Make(DWORD order, void* edx, DWORD a, DWORD i, DWORD c, DWORD* id) {
-    auto fn = (DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, DWORD*))MAKE_FN; const DWORD kind = *(DWORD*)(order + 0xc), player = *(DWORD*)(order + 8), more = *(DWORD*)(order + 0x5c); float* at = i < 4 ? (float*)(order + 0x1c + 16 * i) : more ? (float*)(more + 16 * (i - 4)) : nullptr;
+static void NewBattle(); static DWORD __fastcall Make(DWORD order, void* edx, DWORD a, DWORD i, DWORD c, DWORD* id) {
+    NewBattle(); auto fn = (DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, DWORD*))MAKE_FN; const DWORD kind = *(DWORD*)(order + 0xc), player = *(DWORD*)(order + 8), more = *(DWORD*)(order + 0x5c); float* at = i < 4 ? (float*)(order + 0x1c + 16 * i) : more ? (float*)(more + 16 * (i - 4)) : nullptr;
     if (!g_deploy || !at || *(int*)(order + 0x90) != 1 || Phase() != 1 || !kind || *(DWORD*)(kind + 0xa8) == 7) return fn(order, edx, a, i, c, id); // 7: planes wait beside the map
     const DWORD manager = PhaseManager(); if (Zone(manager, at, player)) return fn(order, edx, a, i, c, id);
     float to[3], from[3]; memcpy(to, at, 12); if (!Wait_(manager, player, to, from, *(DWORD*)(kind + 0xa8) == 11)) { static int said; if (++said <= 10) Log("deployment: no free place in the zone\r\n"); return fn(order, edx, a, i, c, id); }

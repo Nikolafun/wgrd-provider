@@ -1,4 +1,4 @@
-# WGRD provider 1.60.2-test
+# WGRD provider 1.61.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    d2105d10d1b53b8e1574f2f8789929b363ba87cb47c8f2d125a266e4fe4510de
+    3d1841b05af7ddf0955842dc337193ecf7ee9b6bd21581d570cba0a6d3d5c3be
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -196,6 +196,15 @@ Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fl
 `Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target. `Points = -2` does the same high up (2300 m), like the old supersonic P-35: quick, but easy to see and to shoot at. It cruises level above the hills and comes down in one long curve that gets steeper and more than twice as fast; one with a `Maxspeed` above 80000 (3M44) even faster. Every cruise missile ends in such a curve, without a corner. Missiles from launchers land somewhere in a circle around their marker: `DispersionAtMinRange` and `DispersionAtMaxRange` of their ammunition. A value of 1 means exactly on the marker.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
 All other missiles of such launchers fly low: 26000 above the ground, they follow it and the route, and dive from close by. One from a plane goes down to that height, one from a truck climbs out of its tube first.
+
+
+### Multiplayer: what may be remembered
+
+Everything the simulation remembers in this DLL belongs to one battle. `Battle()` (src/main.cpp) counts battles by the world and the step number; each part compares the count with the one it saw last and forgets all when it changed (`NewBattle`, `RoutesNew`, `PacesNew`). Otherwise a computer that has played before comes to other results than one that was just started: a helicopter with the number of a cargo plane of the battle before, for example, counted as a plane for all weapons. For the same reason there are no short cuts like "nobody has used this yet", and hooks that are put in late are put in at the first step of a battle.
+
+### Tab
+
+With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. Interface only.
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.

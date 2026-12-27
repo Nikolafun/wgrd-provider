@@ -212,8 +212,9 @@ static void Plans(DWORD id, float x, float y) { // the lines of one launcher: wh
 }
 // In every step: the player's launchers for the clicks, the routes for the drawing.
 static void Guided(int now); static void Reaches(int now, DWORD me); static void Barrels(DWORD me); static void PaintReach(DWORD manager);
+static void RoutesNew() { static int seen; const int b = Battle(); if (b != seen) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); g_entry_how = 0; } seen = b; } // before anything of a battle is written down: orders, missiles, steps
 static void Routes() {
-    static int last; static DWORD world; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); g_entry_how = 0; } last = now; world = w;
+    RoutesNew(); const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64);
     Guided(now); if (!g_routes || !g_rack_kinds) { g_mines = g_shows = g_hides = 0; return; } const Arr p = Active(PLACE), c = Active(COMPANY); EnterCriticalSection(&g_cs); g_mines = g_shows = 0; g_show_world = w;
     const Arr hp = Active(0x38); auto dead = [&](DWORD id, DWORD unit, DWORD at) { const DWORD h = Of(hp, id); return Wreck(unit, at) || (h && *(float*)(h + 0x194) > 0 && *(float*)(h + 0x194) <= *(float*)(h + 0x19c)); }; // a plane that was shot down is no wreck yet while it falls
     for (auto& r : R) if (r.id && r.hold) { // on every computer the same: a launcher that is dead or gone, or a plane that has fired or flies away, has no route any more
@@ -357,7 +358,9 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
     if (room < limit) { a->speed = a->speed - top * 0.1f > room ? a->speed - top * 0.1f : room; return; }
     a->speed = a->speed + more < limit ? a->speed + more : limit;
 }
+static void RoutesNew();
 static bool Fly(DWORD h) { // true: the place for this step is set
+    RoutesNew();
     const DWORD id = *(DWORD*)(h + 8), state = *(DWORD*)(h + 0x160); if (state > 3 && state != 5) return false;
     const DWORD m = Of(Active(0x188, 0x40), id), at = Of(PLACE, id); if (!m || !at || *(DWORD*)m != MISSILE_VT || *(DWORD*)(m + 0xa8) != h || *(BYTE*)(m + 0x4c) || !Of(COMPANY, id)) return false;
     const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const float *p = (const float*)(h + 0x4c); const float top = *(float*)(h + 0x130); if (!(top > 1000 && top < 1e6f)) return false;
@@ -533,8 +536,8 @@ static void __cdecl Zones() {
     Beat(0);
     if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
-    static int last; static DWORD world; int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD w = *(DWORD*)WORLD; if (now < last || w != world) memset(T, 0, sizeof T); last = now; world = w; // a new battle
-    Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
+    static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
+    TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
     struct { DWORD m, at, zone; } S[64]; int n = 0; DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0xab0120u)(*(DWORD*)CLOCK, nullptr); const Arr c = Active(COMMANDER), p = Active(PLACE);
     for (DWORD i = 0; i < c.count; ++i) {
         DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at) continue;
@@ -626,7 +629,7 @@ static bool InUse(const Freight& f) { // interface thread: the inventory is only
     if (!g_view || g_view_world != *(DWORD*)WORLD) return false; const Ids* s = Selected(g_view); if (!s || !s->at) return false; for (DWORD k = 0; k < s->count && k < 256; ++k) if (s->at[k] && (s->at[k] == f.name[0] || s->at[k] == f.name[1])) return true; return false;
 }
 static void __fastcall Label(DWORD label, void* edx, DWORD to) {
-    RainDraw(to); BarrelHint(label, to);
+    RainDraw(to); BarrelHint(label, to); TabHint(label, to);
     if (g_routes && Hidden(label)) return;
     Seen_(label);
     ((void (__fastcall*)(DWORD, void*, DWORD))LABEL_DRAW)(label, edx, to); if (*(BYTE*)(label + 0x148)) return; // hidden: part of a merged label
@@ -690,3 +693,4 @@ void CommandSettings(const AuraRow* row, const DWORD* unit, int units) { command
 bool CommandStart() { return command::On(); }
 bool GroupPanel(DWORD box, bool& draw) { return command::GroupPanel_(box, draw); }
 void GroupClick(POINT p) { command::GroupClick_(p); }
+bool TabKey(bool back) { return command::TabKey_(back); }

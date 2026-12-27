@@ -88,7 +88,7 @@ static bool JoinJump() {
 static const float DOOR = 9500, DOOR_FAR = 17000; // a C-17 is about 11000 long and 11000 wide
 static struct Boarder { DWORD id; int seen, sent, still; float x, y; } g_board[64];
 static void HoldStep(int now) {
-    if (g_slots < 1) return; static int last; if (now < last) memset(g_board, 0, sizeof g_board); last = now; DWORD going = 0; ((void (__cdecl*)(DWORD*))0xb6f160u)(&going); const Mods orders = All(0xc8), places = All(0xac);
+    if (g_slots < 1) return; DWORD going = 0; ((void (__cdecl*)(DWORD*))0xb6f160u)(&going); const Mods orders = All(0xc8), places = All(0xac);
     for (int part = 0; part < 2; ++part) { DWORD* const at = part ? orders.idle : orders.at; for (DWORD i = 0, c = part ? orders.idles : orders.count; at && i < c; ++i) {
         const DWORD m = at[i]; if (!m || *(DWORD*)(m + 0x10) != going || !*(DWORD*)(m + 0x18)) continue; const DWORD id = *(DWORD*)(m + 8), holder = *(DWORD*)(*(DWORD*)(m + 0x18) + 0x10); if (holder == ~0u || holder == id || !PlaneCompany(holder)) continue;
         const Units u = Of(id); const DWORD plane = Of(holder).at[0], pm = In(places, plane), l = u.count ? In(All(LOADED), u.at[0]) : 0; if (!pm || !l || Place_(l) != ~0u) continue;

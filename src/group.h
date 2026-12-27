@@ -7,7 +7,9 @@ struct Pace { DWORD id; float base, road, bonus, x, y, wish, own; int since; }; 
 static void SetSpeed(DWORD h, float v) { ((void (__fastcall*)(DWORD, void*, float))SPEED_FN)(h, nullptr, v); }
 static void Free(Pace& p) { const DWORD h = Unit(p.id) ? Mover(p.id) : 0; if (h && *(DWORD*)h == LAND_VT && p.own > 0 && *(float*)(h + 0x160) == p.own) SetSpeed(h, p.wish); p.id = 0; }
 static bool In(const List* l, DWORD id) { const DWORD m = Both(COMPANY, id), group = m ? *(DWORD*)(m + 0x10) : 0; for (DWORD j = 0; j < l->count; ++j) if (l->at[j] == id || (group && l->at[j] == group)) return true; return false; }
+static void PacesNew() { static int seen; const int b = Battle(); if (b != seen) memset(G, 0, sizeof G); seen = b; }
 static void Paced(const List* units, bool on) { // every order for places comes by here
+    PacesNew();
     if (!units || !units->at || !units->count) return; for (auto& p : G) if (p.id && In(units, p.id)) Free(p); if (!on) return;
     static DWORD who[256]; int n = 0; float base = 1e9f, road = 1e9f; const Arr a = Active(PLACE);
     for (DWORD i = 0; i < a.count && n < 256; ++i) {
@@ -18,7 +20,8 @@ static void Paced(const List* units, bool on) { // every order for places comes 
     for (int i = 0; i < n; ++i) for (auto& p : G) if (!p.id) { p = {}; p.id = who[i]; p.base = base; p.road = road; p.bonus = *(float*)(*(DWORD*)(Mover(who[i]) + 4) + 0x20); const float* at = (const float*)(Of(a, who[i]) + 0x30); p.x = at[0]; p.y = at[1]; break; }
 }
 static void Paces(int now) { // in every step
-    static int last; static DWORD world; const DWORD w = *(DWORD*)WORLD; if (now < last || w != world) memset(G, 0, sizeof G); last = now; world = w; const Arr a = Active(PLACE);
+    PacesNew();
+    const Arr a = Active(PLACE);
     for (auto& p : G) if (p.id) {
         const DWORD at = Of(a, p.id), h = at ? Mover(p.id) : 0; if (!h || *(DWORD*)h != LAND_VT) { p.id = 0; continue; } if (!p.since) p.since = now ? now : 1; if (now - p.since > 25 && !*(DWORD*)(h + 0x164)) { Free(p); continue; } // it has arrived
         const float *q = (const float*)(at + 0x30), dx = q[0] - p.x, dy = q[1] - p.y, v = Root(dx * dx + dy * dy) / STEP; p.x = q[0]; p.y = q[1]; const float most = v > p.base * 1.08f ? p.road / (1 + p.bonus) : p.base; // faster than any of them off the road: it is on one

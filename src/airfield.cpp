@@ -158,14 +158,15 @@ static void Begin(DWORD o, Home& h) { // evacuation of a plane that took off her
     f->pitch = Clamp(p->vel[2] / all, -0.35f, 0.5f); float off = (p->pos[1] - r.y) * r.dx - (p->pos[0] - r.x) * r.dy; f->height = off > 0 ? 70000.0f : -70000.0f; Say("returns", *f, p);
 }
 typedef void (__fastcall *PlaceFn)(void* self, void* edx, DWORD a, DWORD b);
-static void __fastcall Place(void* self, void* edx, DWORD a, DWORD b) {
-    DWORD o = (DWORD)self, before = *(DWORD*)(o + 0x164); ((PlaceFn)PLACE_FN)(self, edx, a, b); if (Flight* old = Find(o)) old->plane = 0; for (auto& h : H) if (h.plane == o) h.plane = 0;
+static void NewBattle(); static void __fastcall Place(void* self, void* edx, DWORD a, DWORD b) {
+    NewBattle(); DWORD o = (DWORD)self, before = *(DWORD*)(o + 0x164); ((PlaceFn)PLACE_FN)(self, edx, a, b); if (Flight* old = Find(o)) old->plane = 0; for (auto& h : H) if (h.plane == o) h.plane = 0;
     bool known; Seen* s = Look(o, known); s->plane = 0; // a new life of this object: the first real step looks at it again
     if (before <= 1 && Flying(o) && Enter(o, "placed")) { s->plane = o; s->seen = g_steps; s->x = ((Pose*)(o + 0x170))->pos[0]; s->y = ((Pose*)(o + 0x170))->pos[1]; }
 }
 typedef void (__fastcall *StepFn)(void* self, void* edx);
+static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(F, 0, sizeof F); memset(H, 0, sizeof H); memset(K, 0, sizeof K); g_home = 0; g_steps = 0; }
 static void __fastcall Step(void* self, void* edx) {
-    DWORD o = (DWORD)self; Pose* p = (Pose*)(o + 0x170); ++g_steps; Flight* f = Find(o);
+    NewBattle(); DWORD o = (DWORD)self; Pose* p = (Pose*)(o + 0x170); ++g_steps; Flight* f = Find(o);
     if (f && !Flying(o)) { Say("ended early", *f, p); f->plane = 0; f = nullptr; }
     if (!f) { // the game flies the plane. While we move it, the game's own step is left out: it cannot handle a standing plane.
         ((StepFn)STEP_FN)(self, edx); if (!Flying(o) || (p->pos[0] * p->pos[0] + p->pos[1] * p->pos[1] < 1000000.0f)) return;

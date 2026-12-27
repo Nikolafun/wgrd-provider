@@ -42,7 +42,8 @@ static void Burst(const Gun& g, int shots) { if (g.stock && g.stock->part) { con
 static const DWORD PLACE_CALL = 0xb3157eu, PLACE_FN = 0xb31620u; struct List { DWORD* at; DWORD count; };
 typedef DWORD (__cdecl *PlaceFn)(const List*, const List*, const float*, const float*, DWORD, DWORD, DWORD, DWORD, DWORD);
 static void Paced(const List* units, bool on); static void Hastes(const List* units, bool on); static void See(DWORD policy); static void Queued(const List* units, const List* targets, const float* a, DWORD how);
-static DWORD __cdecl TakePlace(const List* units, const List* targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g) {
+static void RoutesNew(); static DWORD __cdecl TakePlace(const List* units, const List* targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g) {
+    RoutesNew();
     int slot, x, y; bool ours = Unpack(b, slot, x, y); float plain[2] = {a[0], a[1]}; const bool marked = ours && slot == 61, pace = marked && !(x & 2), hasty = marked && (x & 1); /* bits: 1 fast howitzers, 2 no group speed */ if (marked) { ours = false; b = plain; }
     if (!ours) { Queued(units, targets, a, c); Paced(units, pace); Hastes(units, hasty); CargoOrder(units ? units->at : nullptr, units && !(targets && targets->count) ? units->count : 0, a); }
     if (g_rack_kinds) {

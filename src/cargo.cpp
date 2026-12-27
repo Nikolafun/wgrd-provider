@@ -407,8 +407,8 @@ static bool g_place; // the order that is being carried out is "Unload" or "Land
 static void Ordered(const DWORD* at, DWORD count, const float* a) { // which of our planes does this order reach? at: numbers of units or of their companies
     if (!at || !count || count > 512) return; for (const auto& p : P) if (p.o) { const DWORD m = CompanyModule(p.unit), group = m ? *(DWORD*)(m + 0x10) : ~0u; for (DWORD i = 0; i < count; ++i) if (at[i] == p.unit || (group != ~0u && at[i] == group)) { Called(p.unit, a[0], a[1], g_place); if (++g_said <= 500) Log("CARGO unit %08x gets an order for %d,%d%s\r\n", p.unit, (int)a[0], (int)a[1], g_place ? ", place to land" : ""); break; } }
 }
-static void __fastcall Exec(DWORD item, void* edx, DWORD units, DWORD targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e) { // simulation thread of every computer: the order is carried out
-    float plain[2]; const bool place = b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK; g_place = place;
+static void NewBattle(); static void __fastcall Exec(DWORD item, void* edx, DWORD units, DWORD targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e) { // simulation thread of every computer: the order is carried out
+    NewBattle(); float plain[2]; const bool place = b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK; g_place = place;
     if (b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK) {
         float dx = (b[0] - MARK) / SPAN, dy = (b[1] - MARK) / SPAN, l = Root(dx * dx + dy * dy); if (l > 0.5f) { dx /= l; dy /= l; } else dx = dy = 0;
         ++g_stamp; g_course[g_stamp & 63] = {g_stamp, *(int*)(*(DWORD*)CLOCK + 0xd0), a[0], a[1], dx, dy}; plain[0] = a[0]; plain[1] = a[1]; b = plain;
@@ -426,9 +426,9 @@ static void Buttons() {
 
 static bool Mine(int state) { return state == 3 || state == 6 || state == 7 || state == 8 || state == 10 || state == 11; } // in the air and in control
 static int g_met[4096]; // when a plane with this unit number was last moved. Only numbers: an address differs from computer to computer and may not decide anything
-static Plane* Get(DWORD o, bool& fresh) {
+static void NewBattle(); static Plane* Get(DWORD o, bool& fresh) {
     int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD unit = *(DWORD*)(o + 8); Plane* spare = &P[0]; fresh = false;
-    static int last; if (now < last) { memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; } last = now; // a new battle: nothing from the armory or an earlier battle may remain, or two computers could differ
+    NewBattle(); // nothing from the armory or an earlier battle may remain, or two computers could differ
     int& met = g_met[unit & 4095]; const bool known = met && now + 1 - met <= 50; met = now + 1;
     for (auto& p : P) { if (p.o == o && p.unit == unit && now >= p.seen && now - p.seen < 20 && Abs(At(o, 0x174) - p.at[0]) + Abs(At(o, 0x178) - p.at[1]) + Abs(At(o, 0x17c) - p.at[2]) < 3000) { p.seen = now; return &p; } if (p.o == o) p.o = 0; }
     for (auto& p : P) if (!p.o || p.seen > now || now - p.seen > 100) { spare = &p; break; }
@@ -493,6 +493,7 @@ static bool Chain() {
 #include "hold.h"
 #include "base.h"
 #include "deploy.h"
+static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = 0; g_runways = 0; }
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
 //             wheels <how far the wheels reach below the middle of the model>
 //             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four of each); a number behind a plane is its own room
@@ -513,6 +514,8 @@ DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYT
 }
 void EraseArrow(DWORD manager, DWORD arrow) { cargo::Mark m = {}; m.manager = manager; m.drawer[0] = arrow; cargo::Remove(m, manager); }
 
-bool CargoFlies(DWORD id) { for (const auto& p : cargo::P) if (p.o && p.air && p.unit == id) return true; return false; }
+bool CargoFlies(DWORD id) { // only a plane that was moved in this step or the last one: a number may belong to another unit later, and in the next battle
+    const DWORD clock = *(DWORD*)cargo::CLOCK; if (!clock) return false; const int now = *(int*)(clock + 0xd0); for (const auto& p : cargo::P) if (p.o && p.air && p.unit == id && now >= p.seen && now - p.seen <= 2) return true; return false;
+}
 DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most) { return cargo::Way(unit, end, way, most); }
-int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::HoldStep(now); cargo::DeployStep(); } int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }
+int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::NewBattle(); cargo::HoldStep(now); cargo::DeployStep(); } int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }
