@@ -236,14 +236,27 @@ static DWORD Stick(const LampView& v, float mx, float my, DWORD held, float* spo
         const float up = y - v.height * 0.045f, off = y * y < up * up ? y : up, most = v.height * (u[i].id == held ? 0.055f : 0.035f), part = (x * x + off * off) / (most * most); /* on the unit or on its label above it */ if (part < close) { close = part; best = i; } }
     if (best < 0) return 0; spot[0] = u[best].p[0]; spot[1] = u[best].p[1]; return u[best].id;
 }
+// What belongs to a unit: rings for the ranges of its weapons (white: ground, blue: only helicopters or planes) around the middle of the disc, and the ruler: from the selected unit to the mouse, or, with nothing selected, from the
+// place where Alt was pressed. The numbers are metres as the armory shows them.
+static const float METRE = 74.286f;
+static void Number_(DWORD to, float x, float y, const LampView& v, const char* t, DWORD color) { int n = 0; while (t[n]) ++n; float dot = (float)(int)(v.height / 720 + 0.5f); if (dot < 1) dot = 1; const float w = (n * 6 - 1) * dot; x -= w / 2; y -= 4 * dot; Bar(to, x - 3 * dot, y - 2 * dot, x + w + 3 * dot, y + 9 * dot, 0xb0000000); Words(to, x, y, dot, t, color); }
+static void Measures(DWORD to, DWORD tool, const LampView& v, const float* middle, DWORD held, const float* mouse, bool fresh, float show) {
+    static OwnUnit own[1024], picked[64]; static RainPoint point[9000]; static unsigned number[13500]; static float start[2]; if (fresh) { start[0] = mouse[0]; start[1] = mouse[1]; } LosPen pen = {g_los, v, show, point, number, 9000, 0, 0}; const float wide = v.height / 720 < 1.5f ? 1.5f : v.height / 720;
+    const OwnUnit *with = nullptr, *from = nullptr; if (held) { const int n = OwnUnits(own, 1024); for (int i = 0; i < n; ++i) if (own[i].id == held) with = &own[i]; } const int n = PickedUnits(picked, 64); float close = 1e30f;
+    for (int i = 0; i < n; ++i) { const float dx = picked[i].p[0] - mouse[0], dy = picked[i].p[1] - mouse[1], d = dx * dx + dy * dy; if (picked[i].id != held && d < close) { close = d; from = &picked[i]; } } if (!with && n) with = from ? from : &picked[0];
+    struct { float at[2]; char t[24]; DWORD c; } label[8]; int labels = 0; static const float WHITE[4] = {255, 255, 255, 0.85f}, BLUE[4] = {110, 200, 255, 0.85f}, YELLOW[4] = {255, 235, 90, 0.95f}; static const char* const AFTER[3] = {" M", " M HELI", " M AIR"};
+    if (with) for (int i = 0; i < with->ranges; ++i) { const int air = with->air[i]; auto& l = label[labels]; if (LosRing(pen, middle[0], middle[1], with->range[i], wide, air ? BLUE : WHITE, l.at)) { wsprintfA(l.t, "%d%s", (int)(with->range[i] / METRE + 0.5f), AFTER[air]); l.c = air ? 0xff6ec8ff : 0xffffffff; ++labels; } }
+    const float a[2] = {from ? from->p[0] : start[0], from ? from->p[1] : start[1]}, dx = mouse[0] - a[0], dy = mouse[1] - a[1], far_ = RainRoot(dx * dx + dy * dy) / METRE; if (far_ > 60) { LosLine(pen, a, mouse, wide * 1.5f, YELLOW); auto& l = label[labels]; if (LosScreen(g_los, v, mouse[0], mouse[1], l.at)) { l.at[1] -= v.height * 0.03f; wsprintfA(l.t, "%d M", (int)(far_ + 0.5f)); l.c = 0xffffeb5a; ++labels; } }
+    if (pen.numbers) Triangles(to, tool, v.width, v.height, point, pen.points, number, pen.numbers); if (show > 0.6f) for (int i = 0; i < labels; ++i) Number_(to, label[i].at[0], label[i].at[1], v, label[i].t, label[i].c);
+}
 static void Sight(DWORD to) { // interface thread, in every picture
     static float show, at[2]; static DWORD held; static DWORD last, since; static bool drawn; static int said; const DWORD now = GetTickCount(), past = now - last; last = now; DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    const bool key = pid == GetCurrentProcessId() && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_TAB) >= 0 && g_los_world && g_los_world == *(DWORD*)WORLD; if (!key) since = now; const bool on = key && now - since > 90; // not for Alt + another key
+    const bool key = pid == GetCurrentProcessId() && KeyOf(KEY_SIGHT) && GetAsyncKeyState(KeyOf(KEY_SIGHT)) < 0 && (KeyOf(KEY_SIGHT) != VK_MENU || (GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_TAB) >= 0)) && g_los_world && g_los_world == *(DWORD*)WORLD; if (!key) since = now; const bool on = key && now - since > 90; // not for Alt + another key
     g_los_held = on; if (!g_los_world || g_los_world != *(DWORD*)WORLD) { show = 0; drawn = false; held = 0; return; } if (!on && show <= 0) { drawn = false; held = 0; return; }
     RECT r; POINT p; if (!g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) { if (on && ++said <= 3) Log("sight: no camera fits\r\n"); return; }
-    float spot[2]; if (on && GetCursorPos(&p) && ScreenToClient(g_window, &p) && LosSpot(g_los, v, eye, (float)p.x, (float)p.y, spot)) { held = Stick(v, (float)p.x, (float)p.y, held, spot); /* a unit moves five times a second: go after it softly */ const float gx = spot[0] - at[0], gy = spot[1] - at[1], f = held && drawn && gx * gx + gy * gy < 4e8f ? LosPart((past > 100 ? 100 : past) * 0.008f) : 1; at[0] += gx * f; at[1] += gy * f; g_los_at[0] = at[0]; g_los_at[1] = at[1]; } else if (!drawn) return;
+    static float mouse[2]; const bool before = drawn; float spot[2]; if (on && GetCursorPos(&p) && ScreenToClient(g_window, &p) && LosSpot(g_los, v, eye, (float)p.x, (float)p.y, spot)) { mouse[0] = spot[0]; mouse[1] = spot[1]; held = Stick(v, (float)p.x, (float)p.y, held, spot); /* a unit moves five times a second: go after it softly */ const float gx = spot[0] - at[0], gy = spot[1] - at[1], f = held && drawn && gx * gx + gy * gy < 4e8f ? LosPart((past > 100 ? 100 : past) * 0.008f) : 1; at[0] += gx * f; at[1] += gy * f; g_los_at[0] = at[0]; g_los_at[1] = at[1]; } else if (!drawn) return;
     static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a); const float step = (past > 100 ? 100 : past) * 0.001f; if (!LosLook(g_los, at[0], at[1], drawn ? LosPart(step / (step + 0.045f)) : 1)) return; drawn = true;
-    show += on ? step * 9 : -step * 9; show = LosPart(show); if (show <= 0) return; static RainPoint point[LOS_POINTS]; static unsigned number[LOS_NUMBERS]; int numbers; const int points = LosBuild(g_los, v, at[0], at[1], show, point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers);
+    show += on ? step * 9 : -step * 9; show = LosPart(show); if (show <= 0) return; static RainPoint point[LOS_POINTS]; static unsigned number[LOS_NUMBERS]; int numbers; const int points = LosBuild(g_los, v, at[0], at[1], show, point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers); Measures(to, tool, v, at, held, mouse, !before, show);
     QueryPerformanceCounter(&b); static DWORD told; if (now - told > 5000 && ++said <= 60) { told = now; Log("sight: from %d,%d, %d triangles, %d us\r\n", (int)at[0], (int)at[1], numbers / 3, (int)((b.QuadPart - a.QuadPart) * 1000000 / every.QuadPart)); }
 }
 static void Rain(DWORD to) {
@@ -311,16 +324,26 @@ DWORD FindObject(const char* path) { return Find(path); }
 // The two switches in the game's own options menu, "Rain" and "Day and night". The mod's NDF data holds the menu entries and their values ($/GameOptionsInterface/WeatherRain and
 // WeatherCycle, 0 or 1). The game would keep them only in the player's profile, which must stay readable without the mod, so they are kept in wgrd_data\\options.txt.
 // Called with every picture of the main menu and of a battle, looks four times a second. Without the entries weather.txt decides alone.
+// The keys of the mod's tools stand the same way in the game's list of keys. While the player has not chosen one himself, a tool takes the first key of its own that the game does not use.
+static const int OWN_KEYS[KEYS][3] = {{VK_TAB, VK_OEM_3, VK_OEM_5}, {VK_MENU, 0, 0}, {VK_CAPITAL, 0, 0}, {0, 0, 0}}; static int g_key[KEYS] = {-1, VK_MENU, VK_CAPITAL, 0}; static int g_wish[KEYS]; // 0: not chosen
+int KeyOf(int tool) { const int k = g_key[tool]; return k > 0 && k < 256 ? k : tool == KEY_NEXT && k == -1 ? VK_TAB : 0; }
 void WeatherOptions() {
-    static const char* const NAME[2] = {"$/GameOptionsInterface/WeatherRain", "$/GameOptionsInterface/WeatherCycle"}; bool* const on[2] = {&g_rains, &g_cycle}; static DWORD last, seen[2]; static bool read;
-    if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); if (g_day < 60) return;
-    if (!read) { read = true; static char text[256]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) { if (!strcmp(w[0], "rain")) g_rains = v != 0; else if (!strcmp(w[0], "daynight")) g_cycle = v != 0; } }
-    bool changed = false; for (int i = 0; i < 2; ++i) {
-        const DWORD o = Find(NAME[i]); DWORD vt = 0; if (!o || !Rd(o, &vt, 4) || vt != 0x193f2e4u) { seen[i] = 0; continue; } int& v = *(int*)(o + 0xc);
-        if (seen[i] != o) { seen[i] = o; v = *on[i]; static int said; if (++said <= 6) Log("options: %s found, %d\r\n", NAME[i], v); } else if ((v != 0) != *on[i]) { *on[i] = v != 0; changed = true; Log("options: %s now %d\r\n", NAME[i], v); }
+    static const char* const NAME[2 + KEYS] = {"$/GameOptionsInterface/WeatherRain", "$/GameOptionsInterface/WeatherCycle", "$/GameOptionsInterface/KeyNext", "$/GameOptionsInterface/KeySight", "$/GameOptionsInterface/KeyCareful", "$/GameOptionsInterface/KeyPace"}; static const char* const WORD_[2 + KEYS] = {"rain", "daynight", "keynext", "keysight", "keycareful", "keypace"};
+    static DWORD last, seen[2 + KEYS]; static bool read; int have[2 + KEYS] = {g_rains, g_cycle, g_key[0], g_key[1], g_key[2], g_key[3]};
+    if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); if (g_day < 60) return; bool changed = false;
+    if (!read) { read = true; static char text[512]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) for (int i = 0; i < 2 + KEYS; ++i) if (!strcmp(w[0], WORD_[i])) { if (i < 2) have[i] = v != 0; else if (v > 0 && v < 256) g_wish[i - 2] = v; } }
+    for (int i = 0; i < 2 + KEYS; ++i) {
+        const DWORD o = Find(NAME[i]); DWORD vt = 0; const bool there = o && Rd(o, &vt, 4) && vt == 0x193f2e4u; if (!there) seen[i] = 0; const int t = i - 2;
+        if (t >= 0) { // a key
+            if (there && seen[i] == o) { const int v = *(int*)(o + 0xc); if (v != have[i]) { g_wish[t] = v > 0 ? v : 0; have[i] = v; changed = true; Log("options: %s now %d\r\n", NAME[i], v); } }
+            { int k = g_wish[t] && !KeyTaken(g_wish[t]) ? g_wish[t] : -1; if (k < 0) for (int f : OWN_KEYS[t]) if (k < 0 && f && !KeyTaken(f)) { k = f; for (int o_ = 0; o_ < KEYS; ++o_) if (o_ != t && have[2 + o_] == f) k = -1; } if (k != have[i]) Log("options: %s takes key %d\r\n", NAME[i], k); have[i] = k; }
+            if (there) { seen[i] = o; *(int*)(o + 0xc) = have[i]; } continue;
+        }
+        if (!there) continue; int& v = *(int*)(o + 0xc); if (seen[i] != o) { seen[i] = o; v = have[i]; static int said; if (++said <= 6) Log("options: %s found, %d\r\n", NAME[i], v); } else if (v != have[i]) { have[i] = v; changed = true; Log("options: %s now %d\r\n", NAME[i], v); }
     }
-    if (!changed) return; wchar_t p[MAX_PATH]; char b[64]; DWORD n; if (!Beside(L"wgrd_data\\options.txt", p)) return; const HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return;
-    WriteFile(f, b, wsprintfA(b, "rain %d\r\ndaynight %d\r\n", g_rains, g_cycle), &n, nullptr); CloseHandle(f);
+    g_rains = have[0] != 0; g_cycle = have[1] != 0; for (int i = 0; i < KEYS; ++i) g_key[i] = have[2 + i];
+    if (!changed) return; wchar_t p[MAX_PATH]; char b[256]; int c = 0; DWORD n; for (int i = 0; i < 2 + KEYS; ++i) if (i < 2 || g_wish[i - 2]) c += wsprintfA(b + c, "%s %d\r\n", WORD_[i], i < 2 ? have[i] : g_wish[i - 2]);
+    if (!Beside(L"wgrd_data\\options.txt", p)) return; const HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return; WriteFile(f, b, c, &n, nullptr); CloseHandle(f);
 }
 int FirePoints() { return g_fire; }
 // weather.txt:  lod <percent: distance up to which houses and trees have their better models>   day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   lights <1: towns are lit at night>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>

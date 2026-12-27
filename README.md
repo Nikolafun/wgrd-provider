@@ -1,4 +1,4 @@
-# WGRD provider 0.66.5-test
+# WGRD provider 0.67.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    874782fca38cac9d0679e462c30bd250a41e8b2204aa6b57dc2ca4fc13cba1b9
+    041871df16d7706cbb62057ebd6f349db56b1cc000d1cccd1538efc2511fe38f
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -190,7 +190,7 @@ In a multiplayer battle each place travels as a copy of the "fire position" orde
 `Points + 100` (103: three places on the way) also lets the player take over the missile in flight: it can be selected and flies its plan until it gets an order. Then a click on the ground sends it there, low, where it circles; attack or fire position makes it hit; Shift adds places.
 ### Fast mode for old howitzers
 
-With Caps Lock on, an order for a place carries one more bit in the mark that group speed uses. On every computer the guns of the units in that order (indirect shells, power 200, at least 20 s of aim) then aim in a third of the time, 10 s at least, with 1.3 times the spread, until their next order without it (src/fast.h). While such a unit is selected and Caps Lock is on, the ring at the mouse is the spread of the next order (call 0xbdf76c) and a line shows the aim time and the spread in metres, also while a fire position is chosen. Nothing in the mod's data changes.
+With Caps Lock on (or after another key chosen in the options), an order for a place carries one more bit in the mark that group speed uses. On every computer the guns of the units in that order (indirect shells, power 200, at least 20 s of aim) then aim in a third of the time, 10 s at least, with 1.3 times the spread, until their next order without it (src/fast.h). While such a unit is selected and Caps Lock is on, the ring at the mouse is the spread of the next order (call 0xbdf76c) and a line shows the aim time and the spread in metres, also while a fire position is chosen. Nothing in the mod's data changes.
 
 Guided shells: a howitzer can carry them as a second weapon with its own stock. A shell in an arc with a spread of 1.5 units or less in the mod's data counts as one. With Caps Lock on the next order takes the guided shells, without it the normal ones; the weapon that has to wait gets a copy of its data with a range of zero. The line at the mouse then shows how many guided shells are left.
 
@@ -210,11 +210,23 @@ Every five seconds `Record` (src/command.cpp) writes the places of all units int
 
 ### Line of sight
 
-Hold Alt: a disc of 2200 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): light is seen, amber is seen only through a wood, dark is hidden. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
+Hold the key (Alt at first): a disc of 3500 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): green is seen, black is not (a wood in between counts as not seen). Rings show the ranges of that unit's weapons (white: ground targets, blue: helicopters or planes), and a yellow ruler goes from the nearest selected unit, or from the place where the key was pressed, to the mouse. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
+
+### Keys
+
+The keys of the tools stand in the game's own list of keys (options, controls), so the player changes them there: next unit in the group (Tab), line of sight (Alt, hold), quick fire (Caps Lock), same speed for the group (none). The mod brings four `TUserInputBinding` with their values, `$/GameOptionsInterface/KeyNext`, `KeySight`, `KeyCareful` and `KeyPace` (numbers 40 to 43 in the list), and the game itself keeps two actions from sharing a key. The values are kept in `wgrd_data\options.txt`, not in the player's profile, which must stay readable without the mod (`WeatherOptions` in src/weather.cpp, src/keys.h). A tool whose key the player has not chosen gives way when the game uses that key: the first tool then takes the key left of 1 or the backslash. Without the entries in the mod the first keys count.
+
+### Cards of a deck
+
+In the deck a card can be pulled to another place in its row (src/drag.h): the DLL changes the order in the list of the open deck and raises its counter, as the game does after a change. A green bar shows the place.
+
+### No rout
+
+Once a step the game looks which units give up (0xbf6370, called at 0xbdb2a9). Its own rule `DisableDeroute` skips exactly this part; the call goes to an empty function instead. Fear still makes units shoot worse. Every player needs the DLL.
 
 ### Tab
 
-With several units selected, Tab gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (s + 0x30): orders take it when it is not empty (0x1318dc0). The game empties it whenever it copies the selection (0x9b0ab0, hooked); the DLL puts it back until something else is selected. The selection exists only on the player's own computer and orders are sent by the game as always, so other players' games see nothing of it.
+With several units selected, Tab (or the key chosen in the options) gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (s + 0x30): orders take it when it is not empty (0x1318dc0). The game empties it whenever it copies the selection (0x9b0ab0, hooked); the DLL puts it back until something else is selected. The selection exists only on the player's own computer and orders are sent by the game as always, so other players' games see nothing of it.
 
 The group panel stays while a card is picked, with the panel of the picked units below it. The group panel wants ids of companies, not of units: 0x11f2080 turns one into the other (entry +0x138 of the interface, id at +0x18). The game marks a card only when all its units are picked (0x11e39d5).
 

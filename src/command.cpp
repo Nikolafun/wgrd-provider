@@ -260,7 +260,7 @@ static bool TakeOrders() {
 // Shot down: a missile that is gone although it was neither at its target nor on the ground bursts where it was. The game's own list of explosions
 // (HITS) draws it, with picture and sound (6) and without damage (1). In the air, without a unit that is hit, a missile's explosion is the big
 // one with fire ball and flash. Every computer does this in the same step.
-static const DWORD HITS = 0x203c328u, HIT_FN = 0xcf81f0u, BURST = 0x40000000u, POP = 0x20000000u, BIG = 0x10000000u, SHIP = 0x08000000u, RING = 0x04000000u, BLAST = 77, LOOK_CALL = 0x9b04bdu, LOOK_FN = 0x9a9040u, POWER_CALL = 0xcfb320u, POWER_FN = 0xcfd160u, SOON_CALL = 0xcdf2ecu, SOON_FN = 0xcff3d0u, HIT_CALL = 0xcff663u, DO_HIT = 0xcf8490u, WHERE_CALL = 0xcfb306u, WHERE_FN = 0xcfd4f0u;
+static const DWORD HITS = 0x203c328u, HIT_FN = 0xcf81f0u, BURST = 0x40000000u, POP = 0x20000000u, BIG = 0x10000000u, SHIP = 0x08000000u, RING = 0x04000000u, BITE = 0x02000000u, BLAST = 77, LOOK_CALL = 0x9b04bdu, LOOK_FN = 0x9a9040u, POWER_CALL = 0xcfb320u, POWER_FN = 0xcfd160u, SOON_CALL = 0xcdf2ecu, SOON_FN = 0xcff3d0u, HIT_CALL = 0xcff663u, DO_HIT = 0xcf8490u, WHERE_CALL = 0xcfb306u, WHERE_FN = 0xcfd4f0u;
 static void Owner(Arc* a) {
     const DWORD u = ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&a->id, nullptr); if (!u) return; a->owner = *(DWORD*)(u + 0x28); a->team = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xbb1330u)(*(DWORD*)WORLD, nullptr, *(DWORD*)(u + 0x3c));
 }
@@ -271,6 +271,7 @@ static void Boom(DWORD hits, DWORD ammo, DWORD team, DWORD owner, const float* a
 // Rocket artillery: an indirect shell (kind 1) with power 40, howitzers and mortars have 200. High explosive gets the blast of a ship where it lands,
 // a cluster rocket opens 100 m above the ground. Smoke (no damage) and napalm (damage 1) stay as they are. This runs in the game's list of explosions,
 // once for each rocket and in the same step on every computer. The rocket's own explosion, sound and damage are not touched.
+static void __cdecl NoRout() {}
 static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
     ((void (__fastcall*)(DWORD, void*, DWORD))DO_HIT)(hits, edx, hit);
@@ -280,6 +281,11 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
         for (int k = 0; k < 6; ++k) { float b[3] = {at[0] + 8500 * RING_[k][0], at[1] + 8500 * RING_[k][1], 0}; b[2] = Ground(b) + 5200; Boom(hits, ammo, team, owner, b, 0.15f + 0.12f * k, POP, 2); }
         return;
     }
+    if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1) && !*(BYTE*)(ammo + 0xf9) && *(float*)(ammo + 0x54) == 300.0f && *(float*)(ammo + 0xac) >= 10) { // a heavy high explosive missile that arrives: many small bangs all over the place, as with bomblets. Pictures and sounds only, its damage stays its own
+        static int told; if (++told <= 20) Log("high explosive missile: arrived\r\n"); const float wide = *(float*)(ammo + 0xa8) > 5000 && *(float*)(ammo + 0xa8) < 40000 ? *(float*)(ammo + 0xa8) : 11000;
+        static const float WAY[28][2] = {{0.19f, 0}, {-0.24f, 0.22f}, {0.03f, -0.37f}, {0.26f, 0.34f}, {-0.46f, -0.08f}, {0.41f, -0.26f}, {-0.13f, 0.51f}, {-0.26f, -0.48f}, {0.56f, 0.18f}, {-0.57f, 0.24f}, {0.26f, -0.58f}, {0.22f, 0.62f}, {-0.61f, -0.29f}, {0.69f, -0.2f}, {-0.4f, 0.62f}, {-0.13f, -0.74f}, {0.61f, 0.48f}, {-0.79f, 0.08f}, {0.55f, -0.61f}, {0, 0.83f}, {-0.57f, -0.64f}, {0.85f, 0.15f}, {-0.7f, 0.54f}, {0.17f, -0.89f}, {0.48f, 0.79f}, {-0.91f, -0.24f}, {0.81f, -0.46f}, {-0.28f, 0.92f}}; // from the middle outwards, every fourth with its sound
+        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.12f + 0.055f * k + 0.04f * (k * 7 % 5), POP | BITE, k % 4 ? 2 : 6); } return;
+    }
     if (!ammo || (how & 3) != 3 || *(DWORD*)(ammo + 0xec) != 1 || !*(BYTE*)(ammo + 0xf1) || *(float*)(ammo + 0x54) != 40.0f) return;
     const bool cluster = *(BYTE*)(ammo + 0xf9) != 0; if (!cluster && !(*(float*)(ammo + 0xac) >= 3)) return;
     const float g = Ground(at); at[2] = (at[2] > g ? at[2] : g) + (cluster ? 7400 : 300); static int said; if (++said <= 12) Log("rocket artillery: %s\r\n", cluster ? "cluster" : "high explosive");
@@ -287,7 +293,7 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
 }
 static int __cdecl Where(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const int w = ((int (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))WHERE_FN)(hit, b, c, d, e); return *(DWORD*)(hit + 0x50) & (BURST | POP) ? 5 : w; } // 5: in the air
 // How big: the game's own size is that of a small missile (some 5 m), nothing to see from a missile that is shot down 2 km above the ground.
-static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & POP) return 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
+static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
 // A weapon with submunition gets the picture of its impact already when it fires, set to the time of flight (6: picture and sound, no damage). A missile
 // may be shot down on the way or fly a route, and it makes its own impact when it arrives: no picture ahead of it.
 static void __fastcall Soon(DWORD hit, void* edx, DWORD how) { const DWORD ammo = *(DWORD*)hit; const bool missile = ammo && *(DWORD*)(ammo + 0xec) == 5; static bool said; if (missile && !said) { said = true; Log("missile: no impact picture ahead of it\r\n"); } ((void (__fastcall*)(DWORD, void*, DWORD))SOON_FN)(hit, edx, missile ? 0 : how); }
@@ -354,7 +360,7 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
         }
     }
     else {
-        a->from = 0; const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); const bool above = a->level > 0; float to_go = above ? a->base + a->level * Scale(a) : (g1 > g0 ? g1 : g0) + LOW; if (above && to_go < g1 + LOW) to_go = g1 + LOW; // a high one does not follow the hills
+        a->from = 0; const float look = a->speed * 0.65f > LOOK ? a->speed * 0.65f : LOOK, ahead[3] = {p[0] + gx * look, p[1] + gy * look, 0}, half[3] = {p[0] + gx * look / 2, p[1] + gy * look / 2, 0}; const float g0 = Ground(p), gh = Ground(half), ga = Ground(ahead), g1 = gh > ga ? gh : ga; /* a fast one looks farther */ const bool above = a->level > 0; float to_go = above ? a->base + a->level * Scale(a) : (g1 > g0 ? g1 : g0) + LOW; if (above && to_go < g1 + LOW) to_go = g1 + LOW; // a high one does not follow the hills
         s = (to_go - p[2]) / (above ? 110000.0f : 40000.0f); if (s < -0.7f) s = -0.7f; if (s > 0.9f) s = 0.9f; const float bend = above ? 0.1f : 0.12f; if (s > was + bend) s = was + bend; if (s < was - bend) s = was - bend;
     }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
@@ -547,8 +553,12 @@ static void Fires(int now, DWORD world) {
 // --- zones
 static OwnUnit g_own[1024]; static int g_owns; static CRITICAL_SECTION g_own_lock; static bool g_own_on;
 static void Owns(DWORD w) { // in every step: where the player's units are, without wrecks and buildings. Interface only
-    if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me || Wreck(u, at) || !Mover(id)) continue; o[n].id = id + 1; memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
+    if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me || Wreck(u, at) || !Mover(id)) continue; o[n].id = id + 1; const DWORD k = Both(COMPANY, id); o[n].name[0] = Named2(id); o[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; RangesOf(id, o[n]); memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
     EnterCriticalSection(&g_own_lock); memcpy(g_own, o, n * sizeof *o); g_owns = n; LeaveCriticalSection(&g_own_lock);
+}
+static int PickedUnits_(OwnUnit* to, int most) { // interface thread: the selected ones
+    const Ids* l = g_view && g_view_world == *(DWORD*)WORLD ? Selected(g_view) : nullptr; if (!g_own_on || !l || !l->at || !l->count || l->count > 512) return 0; int n = 0; EnterCriticalSection(&g_own_lock);
+    for (int i = 0; i < g_owns && n < most; ++i) for (DWORD k = 0; k < l->count; ++k) if (l->at[k] && (l->at[k] == g_own[i].name[0] || l->at[k] == g_own[i].name[1])) { to[n++] = g_own[i]; break; } LeaveCriticalSection(&g_own_lock); return n;
 }
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
@@ -681,6 +691,8 @@ static bool On() {
     if (!Call(ZONES_CALL, ZONES_FN, nullptr, nullptr)) { Log("command units off: unexpected game version\r\n"); return false; }
     InitializeCriticalSection(&g_lock); Watched(&g_lock, "command"); g_ring = Call(DRAW_CALL, 0, nullptr, &g_next) && Call(DRAW_CALL, 0, (void*)&Draw, nullptr);
     g_smile = g_ring && Swap(LABEL_SLOT, LABEL_DRAW, (void*)&Label, "smileys");
+    // No rout: once a step the game looks which units give up (0xbf6370, no arguments). Its own rule DisableDeroute skips exactly this. Fear still makes them shoot worse.
+    { const bool calm = Call(0xbdb2a9u, 0xbf6370u, (void*)&NoRout, nullptr); Log("routs %s\r\n", calm ? "off" : "as in the game: unexpected game version"); }
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
@@ -711,6 +723,8 @@ void RouteDrop() { command::Drop(); }
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units) { command::Settings(row, unit, units); }
 bool CommandStart() { return command::On(); }
 int OwnUnits(OwnUnit* to, int most) { return command::OwnUnits_(to, most); }
+int PickedUnits(OwnUnit* to, int most) { return command::PickedUnits_(to, most); }
 bool GroupPanel(DWORD box, bool& draw) { return command::GroupPanel_(box, draw); }
 void GroupClick(POINT p) { command::GroupClick_(p); }
+void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }

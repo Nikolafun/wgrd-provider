@@ -222,10 +222,13 @@ static void SwapRide(int menu, int from, int to) {
     d.card[hit].transport[0] = e.unit[to]; ++*(DWORD*)(d.manager + 0x10); Log("deck: transport of card %d changed\r\n", hit);
 }
 #include "columns.h"
+#include "keys.h"
+#include "drag.h"
 static UINT g_msg; static bool Chosen(Spot& s, int w);
 static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
     MSG* m = (MSG*)l; if (code == HC_ACTION && w == PM_REMOVE) WeatherPump();
-    if (code == HC_ACTION && w == PM_REMOVE && m->message == WM_KEYDOWN && m->wParam == VK_TAB && !(m->lParam & 1 << 30) && GetKeyState(VK_MENU) >= 0 && TabKey(GetKeyState(VK_SHIFT) < 0)) m->message = WM_NULL; // not while it is held, not Alt + Tab
+    if (code == HC_ACTION && w == PM_REMOVE && KeyPressed(*m)) m->message = WM_NULL;
+    if (code == HC_ACTION && w == PM_REMOVE && m->message >= WM_MOUSEMOVE && m->message <= WM_LBUTTONUP) DragCard(*m);
     if (code == HC_ACTION && w == PM_REMOVE && (m->message == WM_MOUSEWHEEL || m->message == WM_LBUTTONDOWN)) { POINT p; if (GetCursorPos(&p) && ScreenToClient(m->hwnd, &p) && (m->message == WM_LBUTTONDOWN ? TurnClick(p) : Turn(p, (short)HIWORD(m->wParam) < 0 ? 1 : -1))) m->message = WM_NULL; }
     if (code == HC_ACTION && w == PM_REMOVE && m->message == g_msg && m->hwnd == nullptr) {
         int menu = (int)m->lParam, k = (int)m->wParam, w = -1; Spot now; DWORD vt;
@@ -462,7 +465,7 @@ static DWORD __fastcall CardHook(void* self, void* edx, DWORD to) {
 }
 bool LoadoutsStart() {
     if (!Install()) return false;
-    Columns(); ShareLimit(); ShareCounter(); HideVariants(); Swap(DRAW_SLOT, DRAW_FN, (void*)&DrawHook, "menu control"); Swap(SCREEN_SLOT, SCREEN_FN, (void*)&ScreenHook, "screen check"); Swap(CARD_SLOT, CARD_DRAW, (void*)&CardHook, "marks on cards");
+    Columns(); ShareLimit(); ShareCounter(); HideVariants(); Swap(DRAW_SLOT, DRAW_FN, (void*)&DrawHook, "menu control"); Swap(SCREEN_SLOT, SCREEN_FN, (void*)&ScreenHook, "screen check"); Swap(CARD_SLOT, CARD_DRAW, (void*)&CardHook, "marks on cards"); Swap(LINE_SLOT, LINE_FN, (void*)&LineDraw, "cards of the deck change places"); Swap(BINDER_SLOT, BINDER_FN, (void*)&Binder, "keys of the player");
     g_can_rebuild = SwapCall(BUILD_AT, BUILD_FN, (void*)&BuildHook); Log("list rebuild %s\r\n", g_can_rebuild ? "on" : "off: unexpected game version");
     HANDLE t = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr); if (!t) return false; CloseHandle(t); return true;
 }

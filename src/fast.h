@@ -38,10 +38,16 @@ static void Guided(int now) { // on every computer the same: a howitzer that jus
 static const DWORD SPREAD_CALL = 0xbdf76cu, SPREAD_FN = 0xc9bc60u; static float g_spread[2]; static volatile DWORD g_spread_at; // of the next order, of a normal one
 static float __cdecl Spread(DWORD ammo, DWORD gun, DWORD place) {
     if (ammo && g_pairs) { DWORD real = ammo; for (const auto& q : OFF_) if (!q.real) break; else if (q.copy + 0x100 == ammo) real = *(DWORD*)(q.real + 0xc);
-        for (int i = 0; i < g_pairs; ++i) if (g_pair[i].plain == real || g_pair[i].guided == real) { float both[2]; both[0] = ((float (__cdecl*)(DWORD, DWORD, DWORD))SPREAD_FN)(g_pair[i].guided, gun, place); both[1] = ((float (__cdecl*)(DWORD, DWORD, DWORD))SPREAD_FN)(g_pair[i].plain, gun, place); g_spread[0] = both[0]; g_spread[1] = both[1]; g_spread_at = GetTickCount(); return both[GetKeyState(VK_CAPITAL) & 1 ? 0 : 1]; } }
+        for (int i = 0; i < g_pairs; ++i) if (g_pair[i].plain == real || g_pair[i].guided == real) { float both[2]; both[0] = ((float (__cdecl*)(DWORD, DWORD, DWORD))SPREAD_FN)(g_pair[i].guided, gun, place); both[1] = ((float (__cdecl*)(DWORD, DWORD, DWORD))SPREAD_FN)(g_pair[i].plain, gun, place); g_spread[0] = both[0]; g_spread[1] = both[1]; g_spread_at = GetTickCount(); return both[HastyOn() ? 0 : 1]; } }
     float r = ((float (__cdecl*)(DWORD, DWORD, DWORD))SPREAD_FN)(ammo, gun, place); if (!ammo || *(DWORD*)(ammo + 0xec) != 1) return r; bool hasty = false, tube = false; for (const auto& q : Q_) if (!q.real) break; else if (q.copy + 0x100 == ammo) hasty = tube = true;
     if (!tube) tube = *(BYTE*)(ammo + 0xf1) && *(float*)(ammo + 0x54) == 200.0f && *(float*)(ammo + 0x58) >= OLD_AIM; if (!tube) return r;
-    const float normal = hasty ? r / FAST_SPREAD : r; r = GetKeyState(VK_CAPITAL) & 1 ? normal * FAST_SPREAD : normal; g_spread[0] = r; g_spread[1] = normal; g_spread_at = GetTickCount(); return r;
+    const float normal = hasty ? r / FAST_SPREAD : r; r = HastyOn() ? normal * FAST_SPREAD : normal; g_spread[0] = r; g_spread[1] = normal; g_spread_at = GetTickCount(); return r;
+}
+static void RangesOf(DWORD id, OwnUnit& o) { // of all its weapons, without doubles, the longest first
+    o.ranges = 0; const DWORD m = Both(0x208, id); if (!m || *(DWORD*)m != 0x19bf3a8u) return; const DWORD* t = *(const DWORD**)(m + 0x20);
+    for (DWORD i = 0, c = *(DWORD*)(m + 0x24); t && i < c && i < 16; ++i) for (DWORD k = 0, at = *(DWORD*)(t[i] + 0x20), e = *(DWORD*)(t[i] + 0x24); at && k < e && k < 16; ++k, at += 0x70) {
+        const DWORD d = RealOf(*(DWORD*)(at + 0x14)), a = d ? *(DWORD*)(d + 0xc) : 0; if (!a) continue; const float ground = *(float*)(a + 0x6c), low = *(float*)(a + 0x74), high = *(float*)(a + 0x7c), r = ground > 0 ? ground : low > 0 ? low : high; const BYTE air = ground > 0 ? 0 : low > 0 ? 1 : 2; if (!(r > 0)) continue;
+        bool known = false; for (int j = 0; j < o.ranges; ++j) known |= o.air[j] == air && r > o.range[j] * 0.98f && r < o.range[j] * 1.02f; if (known || o.ranges == 6) continue; int j = o.ranges++; for (; j && o.range[j - 1] < r; --j) { o.range[j] = o.range[j - 1]; o.air[j] = o.air[j - 1]; } o.range[j] = r; o.air[j] = air; }
 }
 static int Haste(DWORD id, bool on) { // the weapons of one unit
     const DWORD m = Both(0x208, id); if (!m || *(DWORD*)m != 0x19bf3a8u) return 0; Shells o; if (ShellsOf(m, o)) { Choose(o, on); return 1; } const DWORD* t = *(const DWORD**)(m + 0x20); int n = 0;
@@ -68,7 +74,7 @@ static void Barrels(DWORD me) { // in every step, inside the lock
 }
 static void BarrelHint(DWORD label, DWORD to) { // interface thread, with the first name label of every picture
     static DWORD first, at; const DWORD t = GetTickCount(); if (label != first) { if (t - at < 120) return; first = label; } at = t;
-    if (!(GetKeyState(VK_CAPITAL) & 1) || !g_view || g_view_world != *(DWORD*)WORLD) return; const Ids* l = Selected(g_view); if (!l || !l->at) return; int aim = 0, guided = -1;
+    if (!HastyOn() || !g_view || g_view_world != *(DWORD*)WORLD) return; const Ids* l = Selected(g_view); if (!l || !l->at) return; int aim = 0, guided = -1;
     EnterCriticalSection(&g_cs); if (g_barrel_world == *(DWORD*)WORLD) for (int i = 0; i < g_barrels; ++i) for (DWORD k = 0; k < l->count && k < 64; ++k) if (l->at[k] && (l->at[k] == g_barrel[i].name[0] || l->at[k] == g_barrel[i].name[1]) && (g_barrel[i].aim > aim || g_barrel[i].guided >= 0)) { if (g_barrel[i].aim > aim) aim = g_barrel[i].aim; if (g_barrel[i].guided >= 0) guided = (guided < 0 ? 0 : guided) + g_barrel[i].guided; } LeaveCriticalSection(&g_cs); if (!aim) return;
     HWND w = GetForegroundWindow(); DWORD pid = 0; POINT p; RECT r; GetWindowThreadProcessId(w, &pid); if (pid != GetCurrentProcessId() || !GetCursorPos(&p) || !ScreenToClient(w, &p) || !GetClientRect(w, &r) || r.bottom < 300) return;
     char text[96]; const int quick = aim / 3 > (int)FAST_LEAST ? aim / 3 : (int)FAST_LEAST; const float metres = 1.75f / 130; if (guided >= 0) { if (!guided) lstrcpyA(text, "NO GUIDED SHELLS LEFT"); else wsprintfA(text, "GUIDED SHELLS: %d LEFT", guided); } else if (GetTickCount() - g_spread_at < 400) wsprintfA(text, "FAST AIM: %d S - SPREAD %d M, NOT %d M", quick, (int)(g_spread[0] * metres + 0.5f), (int)(g_spread[1] * metres + 0.5f)); else wsprintfA(text, "FAST AIM: %d S - SPREAD 1.3X", quick); const float dot = r.bottom / 720.0f < 1 ? 1 : r.bottom / 720.0f, wide = lstrlenA(text) * 6 * dot; float x = p.x - wide / 2, y = p.y + r.bottom * 0.085f;

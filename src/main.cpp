@@ -2,12 +2,15 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE;
+#define PROVIDER "0.67.0-test"
+static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
     static DWORD seen[16]; static int at; // the game loads the mod data many times over: say the same thing about it only once in a while
     if (!memcmp(b, "api: ", 5) || !memcmp(b, "command: NDF", 12) || !memcmp(b, "route: ", 7)) { DWORD h = 5381; for (int i = 0; i < n; ++i) h = h * 33 + (BYTE)b[i]; if (memcmp(b, "route: m", 8)) { for (DWORD s : seen) if (s == h) return; seen[at++ & 15] = h; } }
-    if (g_log != INVALID_HANDLE_VALUE) WriteFile(g_log, b, n, &w, nullptr);
+    static LONG size; const LONG had = InterlockedExchangeAdd(&size, n); static const LONG MOST = 10 << 20; // 10 MB, then only crashes
+    if (g_log != INVALID_HANDLE_VALUE && (had < MOST || g_crash)) { WriteFile(g_log, b, n, &w, nullptr); if (had < MOST && had + n >= MOST) WriteFile(g_log, "the log is full\r\n", 17, &w, nullptr); }
+    if (g_crash && g_crash_file != INVALID_HANDLE_VALUE) WriteFile(g_crash_file, b, n, &w, nullptr);
 }
 // Which battle is this? Nothing that was remembered in an earlier one may count, or a computer that has played before comes to other results than one that was just started. Every part of the DLL
 // that remembers something for the simulation compares this number with the one it saw last and forgets everything when it is another one. It is asked in every step, so the steps never go back unnoticed.
@@ -109,18 +112,19 @@ static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     static LONG said; const EXCEPTION_RECORD* r = e->ExceptionRecord; const CONTEXT* c = e->ContextRecord;
     if (r->ExceptionCode != 0xC0000005 && r->ExceptionCode != 0xC0000094 && r->ExceptionCode != 0xC00000FD && r->ExceptionCode != 0xC0000374 && r->ExceptionCode != 0xC0000409 && r->ExceptionCode != 0xC000001D && r->ExceptionCode != 0x80000003) return EXCEPTION_CONTINUE_SEARCH;
     if (InterlockedIncrement(&said) > 12) return EXCEPTION_CONTINUE_SEARCH;
-    char name[MAX_PATH] = "?"; HMODULE m = nullptr;
+    char name[MAX_PATH] = "?"; HMODULE m = nullptr; g_crash = GetCurrentThreadId(); // a crash is also kept in wgrd_crash.log, which no later start overwrites
+    if (g_crash_file == INVALID_HANDLE_VALUE) { wchar_t p[MAX_PATH]; if (Beside(L"wgrd_crash.log", p)) g_crash_file = CreateFileW(p, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr, OPEN_ALWAYS, 0, nullptr); SYSTEMTIME t; GetLocalTime(&t); Log("---- %d-%02d-%02d %02d:%02d, provider " PROVIDER ", step %d\r\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, *(DWORD*)0x201d318u ? *(int*)(*(DWORD*)0x201d318u + 0xd0) : -1); }
     if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)c->Eip, &m) && m) GetModuleFileNameA(m, name, sizeof name);
     const char* s = strrchr(name, '\\'); Log("CRASH %x at %x (%s+%x) touching %x, thread %d\r\n", r->ExceptionCode, c->Eip, s ? s + 1 : name, c->Eip - (DWORD)m, r->NumberParameters > 1 ? (DWORD)r->ExceptionInformation[1] : 0, GetCurrentThreadId());
     Log("  ax %x bx %x cx %x dx %x si %x di %x bp %x sp %x\r\n  from", c->Eax, c->Ebx, c->Ecx, c->Edx, c->Esi, c->Edi, c->Ebp, c->Esp);
     static DWORD stack[0x600]; SIZE_T got = 0; for (SIZE_T n = sizeof stack; n >= 256 && !got; n /= 2) if (Rd(c->Esp, stack, n)) got = n; Callers(stack, (int)(got / 4), 40);
-    Log("\r\n"); return EXCEPTION_CONTINUE_SEARCH;
+    Log("\r\n"); g_crash = 0; return EXCEPTION_CONTINUE_SEARCH;
 }
 extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runtime) {
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     { wchar_t old[MAX_PATH]; if (Beside(L"wgrd_provider.previous.log", old)) MoveFileExW(p, old, MOVEFILE_REPLACE_EXISTING); }
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider 0.66.5-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
+    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }
