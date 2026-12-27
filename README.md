@@ -1,4 +1,4 @@
-# WGRD provider 0.64.1-test
+# WGRD provider 0.64.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    47b647b94a5b2f7ed1ac25113107d5f78f277b4e7ef4fe27a79c661b4840f159
+    602ecf1183a6fcfdfeb62a909ff52da7aa5d481ab3b29bd8afb5bd8a80136ad0
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -206,11 +206,11 @@ Everything the simulation remembers in this DLL belongs to one battle. `Battle()
 
 ### Line of sight
 
-Hold L: a disc of 2800 m around the mouse shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): light is seen, amber is seen only through a wood, dark is hidden. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
+Hold Alt: a disc of 2200 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): light is seen, amber is seen only through a wood, dark is hidden. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
 
 ### Tab
 
-With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. While one unit is picked, its own panel with the weapons stands at the bottom and the group panel above it. Interface only.
+With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. While one unit is picked, its own panel with the weapons stands at the bottom and the group panel above it, with the picked card marked by the game; the DLL makes both panels itself for that time. Interface only.
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.

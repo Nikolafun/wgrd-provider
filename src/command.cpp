@@ -532,9 +532,15 @@ static void Fires(int now, DWORD world) {
 #include "group.h"
 #include "fast.h"
 // --- zones
+static OwnUnit g_own[1024]; static int g_owns; static CRITICAL_SECTION g_own_lock; static bool g_own_on;
+static void Owns(DWORD w) { // in every step: where the player's units are. Interface only
+    if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me) continue; o[n].id = id + 1; memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
+    EnterCriticalSection(&g_own_lock); memcpy(g_own, o, n * sizeof *o); g_owns = n; LeaveCriticalSection(&g_own_lock);
+}
+static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
     Beat(0);
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); }
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
     TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
@@ -629,7 +635,7 @@ static bool InUse(const Freight& f) { // interface thread: the inventory is only
     if (!g_view || g_view_world != *(DWORD*)WORLD) return false; const Ids* s = Selected(g_view); if (!s || !s->at) return false; for (DWORD k = 0; k < s->count && k < 256; ++k) if (s->at[k] && (s->at[k] == f.name[0] || s->at[k] == f.name[1])) return true; return false;
 }
 static void __fastcall Label(DWORD label, void* edx, DWORD to) {
-    RainDraw(to); BarrelHint(label, to); TabHint(label, to);
+    RainDraw(to); BarrelHint(label, to);
     if (g_routes && Hidden(label)) return;
     Seen_(label);
     ((void (__fastcall*)(DWORD, void*, DWORD))LABEL_DRAW)(label, edx, to); if (*(BYTE*)(label + 0x148)) return; // hidden: part of a merged label
@@ -666,7 +672,7 @@ static bool On() {
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
-    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
+    InitializeCriticalSection(&g_own_lock); Watched(&g_own_lock, "own units"); g_own_on = true; InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
     Log("missile launcher angle %s\r\n", Call(PITCH_CALL, PITCH_FN, (void*)&Pitch, nullptr) ? "on" : "off: unexpected game version");
     Log("spread of howitzers at the mouse %s\r\n", Call(SPREAD_CALL, SPREAD_FN, (void*)&Spread, nullptr) ? "on" : "off: unexpected game version");
     Log("missiles as targets %s\r\n", Kinds() ? "on" : "off: unexpected game version");
@@ -691,6 +697,7 @@ void MissileFuel(int metres) { command::g_fuel = metres * command::METRE; }
 void RouteDrop() { command::Drop(); }
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units) { command::Settings(row, unit, units); }
 bool CommandStart() { return command::On(); }
+int OwnUnits(OwnUnit* to, int most) { return command::OwnUnits_(to, most); }
 bool GroupPanel(DWORD box, bool& draw) { return command::GroupPanel_(box, draw); }
 void GroupClick(POINT p) { command::GroupClick_(p); }
 bool TabKey(bool back) { return command::TabKey_(back); }

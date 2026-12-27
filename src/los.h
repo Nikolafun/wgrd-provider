@@ -1,8 +1,8 @@
-// What does a land unit at this place see? A disc of 2800 m around the mouse: light where the ground is seen, amber where it is seen only through a wood, dark where it is hidden.
+// What does a land unit at this place see? A disc of 2200 m around the mouse or around the own unit next to it: light where the ground is seen, amber where it is seen only through a wood, dark where it is hidden.
 // No game code in here: the map comes as a grid of ground heights and of what stands on it, the test tool draws the same picture from a made-up map.
 #pragma once
 struct LosMap { const short* ground; const unsigned char* top; int nx, ny; float x0, y0, cell; }; // ground: height / 16, LOS_NONE not known yet; top: half metres above the ground, + 128 for walls (buildings)
-static const short LOS_NONE = -32768; static const float LOS_METRE = 215, LOS_REACH = 208000 /* 2800 m as the game counts ranges */, LOS_EYE = 2.6f * LOS_METRE, LOS_AIM = 2.0f * LOS_METRE, LOS_DEEP = 40 * LOS_METRE; // so far one sees into a wood
+static const short LOS_NONE = -32768; static const float LOS_METRE = 215, LOS_REACH = 163400 /* 2200 m as the game counts ranges */, LOS_EYE = 2.6f * LOS_METRE, LOS_AIM = 2.0f * LOS_METRE, LOS_DEEP = 40 * LOS_METRE; // so far one sees into a wood
 static const int LOS_RAYS = 288, LOS_RINGS = 56, LOS_POINTS = LOS_RAYS * (LOS_RINGS + 4) + 1, LOS_NUMBERS = LOS_RAYS * (LOS_RINGS + 2) * 6;
 static float g_los_way[LOS_RAYS][2], g_los_ring[LOS_RINGS + 1], g_los_now[LOS_RAYS][LOS_RINGS][3]; // now: hidden, through a wood, seen, 0..1 each
 static float LosHeight(const LosMap& m, float x, float y) {
@@ -34,7 +34,7 @@ static bool LosLook(const LosMap& m, float x, float y, float follow) { // follow
     return true;
 }
 static int LosBuild(const LosMap& m, const LampView& v, float x, float y, float show, RainPoint* out, unsigned* index, int& numbers) { // returns the points
-    static const float COLOR[3][4] = {{10, 14, 24, 0.52f}, {238, 168, 60, 0.30f}, {150, 232, 140, 0.20f}}; static bool good[LOS_POINTS]; const float hw = v.width / 2, hh = v.height / 2; numbers = 0;
+    static const float COLOR[3][4] = {{3, 5, 10, 0.76f}, {246, 170, 52, 0.36f}, {150, 232, 140, 0.20f}}; static bool good[LOS_POINTS]; const float hw = v.width / 2, hh = v.height / 2; numbers = 0;
     auto put = [&](int at, float px, float py, float r, float g, float b, float a) {
         const float pz = LosHeight(m, px, py) + 60, d = v.away[0] * px + v.away[1] * py + v.away[2] * pz + v.away[3]; good[at] = d > 3000 && pz > -1e8f; if (!good[at]) { out[at] = {0, 0, 0, 0, 0, 0, 0, 0.5f, 0.5f}; return 0.0f; }
         out[at] = {hw + hw * (v.right[0] * px + v.right[1] * py + v.right[2] * pz + v.right[3]) / d, hh - hh * (v.up[0] * px + v.up[1] * py + v.up[2] * pz + v.up[3]) / d, 0, (unsigned char)b, (unsigned char)g, (unsigned char)r, (unsigned char)(LosPart(a * show) * 255), 0.5f, 0.5f}; return d;

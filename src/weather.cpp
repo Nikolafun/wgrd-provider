@@ -190,7 +190,7 @@ static void Lamps(DWORD to) {
     int wanted; const int n = LampBuild(g_lamp, count, v, share, 1 - 0.35f * g_rain, point, number, wanted); Triangles(to, tool, v.width, v.height, point, n * LAMP_POINTS, number, n * LAMP_NUMBERS);
     static DWORD told; const DWORD now = GetTickCount(); if (now - told > 30000) { told = now; Log("lights: %d of %d drawn, %d on the screen, camera %d,%d,%d\r\n", n, count, wanted, (int)eye[0], (int)eye[1], (int)eye[2]); }
 }
-// ---- line of sight, while L is held ---- see los.h. The grid is read from the map once, in the simulation's thread as with the lights, a few milliseconds per step, first around the mouse, and then kept in
+// ---- line of sight, while Alt is held ---- see los.h. The grid is read from the map once, in the simulation's thread as with the lights, a few milliseconds per step, first around the mouse, and then kept in
 // wgrd_data\\sight_<map>.bin. It only reads, and nothing of the battle depends on it. Smoke is not in it, and what the player's units really see is still up to the game.
 static LosMap g_los; static short* g_los_ground; static unsigned char *g_los_top, *g_los_done; static int g_los_tiles[2], g_los_left, g_los_next; static DWORD g_los_world; static volatile bool g_los_held, g_los_full; static float g_los_at[2]; static const int TILE = 32;
 struct LosFile { DWORD sign, key; int nx, ny; float cell; }; static const DWORD LOS_SIGN = 0x31534f4c;
@@ -230,12 +230,18 @@ static void LosStep() {
     } while (g_los_left > 0 && (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < most);
     QueryPerformanceCounter(&b); spent += (int)((b.QuadPart - a.QuadPart) * 1000 / every.QuadPart); if (!g_los_left) { g_los_full = true; const bool kept = LosKept(true); Log("sight: grid ready after %d steps, %d ms%s\r\n", steps, spent, kept ? ", kept" : ""); steps = spent = 0; }
 }
+static DWORD Stick(const LampView& v, float mx, float my, DWORD held, float* spot) { // the player's own unit on the ground next to the mouse, 0 none. Only own ones: nothing here tells where the enemy is
+    static OwnUnit u[1024]; const int n = OwnUnits(u, 1024); int best = -1; float close = 1; for (int i = 0; i < n; ++i) { const float *q = u[i].p, g = LosHeight(g_los, q[0], q[1]); if (g < -1e8f || q[2] - g > 12 * LOS_METRE) continue; // it flies
+        const float d = v.away[0] * q[0] + v.away[1] * q[1] + v.away[2] * g + v.away[3]; if (d < 3000) continue; const float x = v.width / 2 * (1 + (v.right[0] * q[0] + v.right[1] * q[1] + v.right[2] * g + v.right[3]) / d) - mx, y = v.height / 2 * (1 - (v.up[0] * q[0] + v.up[1] * q[1] + v.up[2] * g + v.up[3]) / d) - my;
+        const float most = v.height * (u[i].id == held ? 0.075f : 0.05f), part = (x * x + y * y) / (most * most); if (part < close) { close = part; best = i; } }
+    if (best < 0) return 0; spot[0] = u[best].p[0]; spot[1] = u[best].p[1]; return u[best].id;
+}
 static void Sight(DWORD to) { // interface thread, in every picture
-    static float show, at[2]; static DWORD last, since; static bool drawn; static int said; const DWORD now = GetTickCount(), past = now - last; last = now; DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
-    const bool key = pid == GetCurrentProcessId() && GetAsyncKeyState('L') < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 && g_los_world && g_los_world == *(DWORD*)WORLD; if (!key) since = now; const bool on = key && now - since > 140; // a letter typed into the chat is shorter
-    g_los_held = on; if (!g_los_world || g_los_world != *(DWORD*)WORLD) { show = 0; drawn = false; return; } if (!on && show <= 0) { drawn = false; return; }
+    static float show, at[2]; static DWORD held; static DWORD last, since; static bool drawn; static int said; const DWORD now = GetTickCount(), past = now - last; last = now; DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool key = pid == GetCurrentProcessId() && GetAsyncKeyState(VK_MENU) < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_TAB) >= 0 && g_los_world && g_los_world == *(DWORD*)WORLD; if (!key) since = now; const bool on = key && now - since > 90; // not for Alt + another key
+    g_los_held = on; if (!g_los_world || g_los_world != *(DWORD*)WORLD) { show = 0; drawn = false; held = 0; return; } if (!on && show <= 0) { drawn = false; held = 0; return; }
     RECT r; POINT p; if (!g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) { if (on && ++said <= 3) Log("sight: no camera fits\r\n"); return; }
-    float spot[2]; if (on && GetCursorPos(&p) && ScreenToClient(g_window, &p) && LosSpot(g_los, v, eye, (float)p.x, (float)p.y, spot)) { at[0] = spot[0]; at[1] = spot[1]; g_los_at[0] = at[0]; g_los_at[1] = at[1]; } else if (!drawn) return;
+    float spot[2]; if (on && GetCursorPos(&p) && ScreenToClient(g_window, &p) && LosSpot(g_los, v, eye, (float)p.x, (float)p.y, spot)) { held = Stick(v, (float)p.x, (float)p.y, held, spot); /* a unit moves five times a second: go after it softly */ const float gx = spot[0] - at[0], gy = spot[1] - at[1], f = held && drawn && gx * gx + gy * gy < 4e8f ? LosPart((past > 100 ? 100 : past) * 0.008f) : 1; at[0] += gx * f; at[1] += gy * f; g_los_at[0] = at[0]; g_los_at[1] = at[1]; } else if (!drawn) return;
     static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a); const float step = (past > 100 ? 100 : past) * 0.001f; if (!LosLook(g_los, at[0], at[1], drawn ? LosPart(step / (step + 0.045f)) : 1)) return; drawn = true;
     show += on ? step * 9 : -step * 9; show = LosPart(show); if (show <= 0) return; static RainPoint point[LOS_POINTS]; static unsigned number[LOS_NUMBERS]; int numbers; const int points = LosBuild(g_los, v, at[0], at[1], show, point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers);
     QueryPerformanceCounter(&b); static DWORD told; if (now - told > 5000 && ++said <= 60) { told = now; Log("sight: from %d,%d, %d triangles, %d us\r\n", (int)at[0], (int)at[1], numbers / 3, (int)((b.QuadPart - a.QuadPart) * 1000000 / every.QuadPart)); }
