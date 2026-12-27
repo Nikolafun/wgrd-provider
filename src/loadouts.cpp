@@ -368,6 +368,7 @@ static bool Visible(const View& v, const Menu& e, int i, int k, int open) {
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
     RainDraw(context);
     if (MenuDraw((DWORD)self)) { const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuInfo((DWORD)self, context); return r; }
+    { bool draw; if (FlagPanel((DWORD)self, draw)) return draw ? ((DrawFn)DRAW_FN)(self, edx, context) : 0; }
     { bool draw; if (GroupPanel((DWORD)self, draw)) return draw ? ((DrawFn)DRAW_FN)(self, edx, context) : 0; }
     DWORD o = (DWORD)self; int w = 0, m = PanelAt(o + 0x84, w); if (m < 0) m = PanelAt(o + 0x1c, w);
     if (m >= 0) {

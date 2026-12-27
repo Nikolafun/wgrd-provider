@@ -25,6 +25,7 @@ bool ShowroomStart();
 void Words(DWORD to, float x, float y, float dot, const char* text, DWORD color); void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
 bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
 int DeckCoalition(DWORD deck); // see specs.cpp
+bool FlagPanel(DWORD box, bool& draw);
 int FirePoints(); // time of day, clouds, rain; see weather.cpp
 bool CargoStart();
 int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most); int CargoSlots(DWORD id);  DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most); void CargoOrder(const DWORD* units, DWORD count, const float* place); bool GroupPanel(DWORD box, bool& draw); void GroupClick(POINT p); int DeployLines(float (*to)[4], int most); void CargoStep(int now); // what a plane carries, for the inventory at its name; -1: no such plane

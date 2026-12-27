@@ -132,7 +132,7 @@ static void __cdecl SecondAbout(Token era, Text* good, Text* bad) { if (g_shown)
 // The window. What the player picked lives here; the game rebuilds its lists after every change and we write ours over them.
 // Coalitions are made here: a big nation in the first list, its partner in the second one. Which pairs there are is decided by hand, one line each.
 struct Ally { const char *first, *with, *coalition; }; static const Ally ALLIES[] = {{"US", "CAN", "NORAD"}, {"URSS", "NK", "REDDRAG"}, {"RFA", "CAN", "LAND"}};
-static DWORD g_partner, g_ally, g_nation; // the second list; picked partner (place in ALLIES + 1); the nation it was picked for
+static DWORD g_partner, g_panel, g_ally, g_nation; // the second list, or the panel with the flags instead of it; picked partner (place in ALLIES + 1); the nation it was picked for
 static int g_settle; static DWORD g_window, g_second, g_mode, g_pick[2], g_side; static bool g_marines; // pick: 0 nothing yet, else place of the spec + 1
 static const PairRow* Chosen() { return g_mode && g_pick[0] && g_pick[1] ? PairOf((int)g_side, (int)g_pick[0] - 1, (int)g_pick[1] - 1) : nullptr; }
 struct Listener { void** table; DWORD which; };
@@ -149,7 +149,7 @@ static bool Nations(DWORD w, DWORD want) { // want: what was chosen before the g
     static int told; if (++told <= 12) { Log("specs: side %d, the game lists %d nations%s:", (int)g_side, k, all ? " and all" : ""); for (int i = 0; i < k; ++i) Log(" %d", (int)id[i]); Log(", chosen %d, before %d\r\n", (int)CHOSEN(list), (int)want); }
     if (!n || !all) return false;
     DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), count = At(row + 0xc), code = At(row + 8);
-    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); if (!count || count + others > 32) return false; k = 0; for (DWORD i = 1; i <= count + (g_partner ? 0 : others); ++i) id[k++] = i; // countries first; coalitions only when there is no list for the partner
+    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); if (!count || count + others > 32) return false; k = 0; for (DWORD i = 1; i <= count + (g_partner || g_panel ? 0 : others); ++i) id[k++] = i; // countries first; coalitions only when there is no list for the partner
     DWORD now = want ? want : CHOSEN(list); int at = 0; for (int i = 0; i < k; ++i) if (id[i] == now) at = i;
     CLEAR(list); for (int i = 0; i < k; ++i) Add(list, id[i], Name(id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1)));
     static int said; if (++said <= 6) for (int i = 0; i < k; ++i) Log("specs: side %d offers %s\r\n", (int)g_side, id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1));
@@ -165,14 +165,55 @@ static DWORD __fastcall NationId(DWORD list) {
     static int said; if (++said <= 5) Log("specs: no coalition %s in this mod\r\n", a.coalition); return id;
 }
 static void Partners(DWORD w) { // the second list of the nation row
-    if (!g_partner) return; const DWORD id = CHOSEN(At(w + 0xbc)); if (id != g_nation) { if (g_nation) g_ally = 0; g_nation = id; } const char* code = CountryCode(id);
+    const DWORD id = CHOSEN(At(w + 0xbc)); if (id != g_nation) { if (g_nation) g_ally = 0; g_nation = id; } const char* code = CountryCode(id); if (!g_partner) return;
     CLEAR(g_partner); int place = 1, at = 0; bool any = false; for (const Ally& a : ALLIES) if (code && !strcmp(code, a.first)) any = true; Add(g_partner, 0, Name(any ? "DS_ALLY" : "DS_ALONE"));
     for (DWORD i = 0; i < sizeof ALLIES / sizeof *ALLIES; ++i) if (code && !strcmp(code, ALLIES[i].first)) { if (g_ally == i + 1) at = place; Add(g_partner, i + 1, Name(ALLIES[i].with)); ++place; }
     if (!at) g_ally = 0; PICK(g_partner, nullptr, at); LOCK(g_partner, nullptr, !any); HEAR(g_partner, nullptr, g_listen + 3);
 }
+// The panel with the flags. It is a container of the mod's own interface data (400 x 150, position 901.25, 77.5), so the game draws it; one more of it is made with the game's own
+// function for the nation row. It has two big places, nation and partner, and turns into three small ones while the player chooses. Pieces, in this order: background; nations at the first
+// place (CODES); at the second place: plus, no partner, CAN, NK; the small ones: CODES (three for each side), no partner, CAN, NK; the light on a place under the mouse: first, second, small 0 to 2.
+static const char* const CODES[6] = {"US", "RFA", "CAN", "URSS", "RDA", "NK"}; static const int FLAG_PIECES = 25; static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u;
+static DWORD g_plan, g_plan_kind; static int g_open, g_press = -1; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 the two places, 1 choosing the nation, 2 the partner
+static int CodeAt(const char* code) { for (int i = 0; code && i < 6; ++i) if (!strcmp(code, CODES[i])) return i; return -1; }
+static DWORD IdOf(const char* code) { for (DWORD i = 1; i < 32; ++i) { const char* c = CountryCode(i); if (!c) return 0; if (!strcmp(c, code)) return i; } return 0; }
+static int AllyOf(const char* code) { for (int i = 0; code && i < (int)(sizeof ALLIES / sizeof *ALLIES); ++i) if (!strcmp(code, ALLIES[i].first)) return i + 1; return 0; }
+static int PlaceAt(double x, double y) { // 0, 1: the big places; 2 to 4: the small ones; -1: none
+    if (y < 0 || y > 150) return -1; if (!g_open) return x >= 3 && x < 193 ? 0 : x >= 207 && x < 397 ? 1 : -1;
+    for (int i = 0; i < 3; ++i) if (x >= 2 + 134 * i && x < 130 + 134 * i) return 2 + i; return -1;
+}
+static bool Offered(int place, const char* code) { // can this place be pressed now?
+    if (place == 0) return true; if (place == 1) return AllyOf(code) != 0; if (g_open == 1) return g_side < 2 && IdOf(CODES[g_side * 3 + place - 2]) != 0; return place < 4;
+}
+static void Flags(DWORD o) { // with every picture of the window
+    DWORD kid[FLAG_PIECES + 1]; int n = 0; for (DWORD c = At(o + 0x58); c && c != o + 0x54 && n <= FLAG_PIECES; c = At(c + 4)) kid[n++] = c - 8;
+    static bool said; if (!said) { said = true; Log("specs: flags drawn, %d pieces\r\n", n); } if (n != FLAG_PIECES) return;
+    const DWORD back = kid[n - 1]; if ((*(BYTE*)(o + 0x26) & 8) && (*(BYTE*)(back + 0x26) & 8)) { const float* b = (const float*)(back + 0x14); const float u = (b[2] - b[0]) / 400; if (u > 0.2f && u < 6) { g_left = b[0]; g_top = b[1]; g_unit = u; } }
+    const char* code = CountryCode(CHOSEN(At(g_window + 0xbc))); const int now = CodeAt(code), ally = AllyOf(code); int over = -1; bool inside = false;
+    HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid);
+    if (g_unit > 0 && pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p)) { over = PlaceAt((p.x - g_left) / g_unit, (p.y - g_top) / g_unit); inside = over >= 0; if (inside && !Offered(over, code)) over = -1; }
+    const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+    if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside) g_open = 0; } g_down = down;
+    bool on[FLAG_PIECES] = {true};
+    if (!g_open) { if (now >= 0) on[1 + now] = true; if (g_ally) on[strcmp(ALLIES[g_ally - 1].with, "NK") ? 9 : 10] = true; else on[ally ? 7 : 8] = true; if (over >= 0) on[20 + over] = true; }
+    else { if (g_open == 1) { for (int i = 0; i < 3 && g_side < 2; ++i) if (IdOf(CODES[g_side * 3 + i])) on[11 + g_side * 3 + i] = true; } else { on[17] = true; if (ally) on[strcmp(ALLIES[ally - 1].with, "NK") ? 18 : 19] = true; } if (over >= 2) on[20 + over] = true; }
+    for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (on[i]) *f |= 1; else *f &= 0xfe; }
+}
+static void Press(DWORD w) { // a moment after the click: a click on the open list of the sides, which hangs over the flags, is not one on a flag
+    if (g_press < 0 || GetTickCount() - g_press_at < 90) return; const int place = g_press; g_press = -1; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
+    const char* code = CountryCode(CHOSEN(At(w + 0xbc))); if (!Offered(place, code)) return;
+    if (place < 2) { if (!g_open) g_open = place + 1; return; }
+    if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * 3 + place - 2]); if (id) PICK(At(w + 0xbc), nullptr, id - 1); } else if (g_open == 2) g_ally = place == 3 ? AllyOf(code) : 0;
+    g_open = 0; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d, nation %s, partner %d\r\n", place, CountryCode(CHOSEN(At(w + 0xbc))), g_ally);
+}
+static DWORD Panel(DWORD list) { // one more of the panel, for the window
+    DWORD kind = 0, make = 0; if (!g_plan || !Rd(g_plan, &kind, 4) || kind != g_plan_kind || !Rd(kind + 0x28, &make, 4) || make != MAKE_FN) { Log("specs: no flags in the mod, the lists stay\r\n"); return 0; }
+    const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))make)(g_plan, nullptr, At(list + 0xac)); if (!o) return 0;
+    const DWORD f = FRAME(o + 0x68); At(f + 0x18) = At(f + 0x1c) = 0; *(BYTE*)(o + 0x26) |= 1; return o;
+}
 static DWORD g_want;
 static void Fill(DWORD w) {
-    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; g_ally = g_nation = 0; }
+    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; g_ally = g_nation = 0; g_open = 0; }
     bool again = Nations(w, g_want); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = g_side != 0 || (code && !strcmp(code, "US")) || id > At(row + 0xc); }
     { const DWORD was = g_ally; Partners(w); if (was != g_ally) again = true; }
     if (!g_marines) for (DWORD& k : g_pick) if (k == 3) k = 0; DWORD type = At(w + 0xd0), list[2] = {At(w + 0xe4), g_second};
@@ -191,6 +232,7 @@ static void Fill(DWORD w) {
     if (again) *(BYTE*)(w + 0xf8) = 1;
 }
 static void __fastcall Refill(DWORD w) {
+    if (g_panel && g_window && w == g_window) { Press(w); *(BYTE*)(At(w + 0xbc) + 0x26) &= 0xfe; }
     bool dirty = *(BYTE*)(w + 0xf8) != 0; g_want = g_window && w == g_window && dirty ? CHOSEN(At(w + 0xbc)) : 0; REFILL(w); if (!g_rows || w != g_window || !g_second) return;
     if (dirty) Fill(w); if (g_settle) { --g_settle; LAY_OUT(At(w + 0x98), nullptr, 0); } // the window's height follows the texts
 }
@@ -208,6 +250,7 @@ static void __fastcall Put(DWORD row, void*, DWORD list) {
 static int g_rows_built;
 static void __fastcall PutNation(DWORD row, void*, DWORD list) {
     if (g_rows && g_window && g_rows_built++ == 0) {
+        if (const DWORD o = Panel(list)) { *(float*)(FRAME(list + 0x68) + 0x10) = 0; PUT(row, nullptr, list); *(BYTE*)(list + 0x26) &= 0xfe; PUT(row, nullptr, o); g_panel = o; g_open = 0; g_press = -1; g_down = true; g_unit = 0; return; }
         DWORD f = FRAME(list + 0x68); const float whole = *(float*)(f + 0x10); if (whole != 400) { PUT(row, nullptr, list); return; } *(float*)(f + 0x10) = 224; PUT(row, nullptr, list);
         void* m = NEW(1, 0x244, 1, At(0x1d6b084)); if (!m) return; const DWORD two = LIST(m, nullptr, 0, 0, At(list + 0xc0), At(g_window + 0xb0)); f = FRAME(two + 0x68); At(f + 0x20) = At(f + 0x24) = 0; *(float*)(f + 0x10) = 170;
         PUT(row, nullptr, two); g_partner = two; return;
@@ -216,9 +259,9 @@ static void __fastcall PutNation(DWORD row, void*, DWORD list) {
 }
 typedef void (__fastcall* BuildFn)(DWORD window); static const BuildFn BUILD = (BuildFn)0x123c350;
 static void __fastcall Build(DWORD w) {
-    g_window = g_rows ? w : 0; g_second = g_partner = g_ally = g_nation = 0; g_rows_built = 0; g_mode = 0; g_pick[0] = g_pick[1] = 0; g_side = 0xffffffff; BUILD(w);
+    g_window = g_rows ? w : 0; g_second = g_partner = g_panel = g_ally = g_nation = 0; g_rows_built = 0; g_mode = 0; g_pick[0] = g_pick[1] = 0; g_side = 0xffffffff; BUILD(w);
     if (g_window && !g_second) { g_window = 0; Log("specs: the window looks different, left as it is\r\n"); }
-    if (g_window) { Fill(w); *(BYTE*)(w + 0xf8) = 1; Log("specs: deck window ready, partner list %s\r\n", g_partner ? "on" : "off"); }
+    if (g_window) { Fill(w); *(BYTE*)(w + 0xf8) = 1; Log("specs: deck window ready, partner %s\r\n", g_panel ? "as flags" : g_partner ? "as a list" : "off"); }
 }
 // The game reads its own type and era lists by place; ours mean something else, so it sees "nothing chosen" there.
 static DWORD __fastcall Nothing(DWORD list) { return g_window ? 0 : CHOSEN(list); }
@@ -284,7 +327,7 @@ static bool On() {
         {0x1243603, 0x123e7d0, (void*)&Refill}, {0x123c50f, 0x10cb4c0, (void*)&Put},
         {0x1264b1b, 0x123c350, (void*)&Build}, {0x1264b3e, 0x123c350, (void*)&Build}, {0x123eac3, 0x1198b30, (void*)&Nothing}, {0x123eb01, 0x1198b30, (void*)&Nothing},
         {0x12398c3, 0x1198b30, (void*)&Nothing}, {0x12398cf, 0x1198b30, (void*)&Nothing}, {0x12398fb, 0x1198b30, (void*)&Nothing}, {0x1239907, 0x1198b30, (void*)&Nothing},
-        {0x12346ac, 0x10cb4c0, (void*)&PutNation}, {0x123ea52, 0x1198b30, (void*)&NationId}, {0x123984b, 0x1198b30, (void*)&NationId}, {0x123985d, 0x1198b30, (void*)&NationId},
+        {0x12346ac, 0x10cb4c0, (void*)&PutNation}, {0x123984b, 0x1198b30, (void*)&NationId}, {0x123985d, 0x1198b30, (void*)&NationId},
         {0x123993a, 0xbe2e20, (void*)&Deck}};
     for (auto& c : C) { BYTE b[5]; if (!Rd(c.at, b, 5) || b[0] != 0xe8 || *(DWORD*)(b + 1) != c.was - (c.at + 5)) { Log("deck specs off: unexpected game version at %x\r\n", c.at); return false; } }
     if (!Ticks()) { Log("deck specs off: unexpected unit list\r\n"); return false; }
@@ -296,6 +339,12 @@ static bool On() {
 void SpecSettings(const SpecRow* row, int rows, const PairRow* pair, int pairs) {
     using namespace specs; if (rows >= 0) { g_singles = rows; if (rows) memcpy(P, row, rows * sizeof(SpecRow)); } if (pairs >= 0) { g_pairs = pairs; if (pairs) memcpy(Q, pair, pairs * sizeof(PairRow)); }
     g_rows = g_singles && g_pairs ? g_singles : 0; if (!g_rows) g_window = 0; // both lists are needed
+}
+// Is this container the panel with the flags? draw: the game may draw it. The one that the mod's data puts on the armory's screen only shows how it is made, and is never seen.
+bool FlagPanel(DWORD o, bool& draw) {
+    using namespace specs; if (g_panel && o == g_panel && At(o + 0xb0) == g_plan) { draw = g_window != 0; if (draw) Flags(o); return true; }
+    const float* f = (const float*)(o + 0x84); if (f[0] != 901.25f || f[1] != 77.5f) return false;
+    if (g_plan != At(o + 0xb0)) { g_plan = At(o + 0xb0); g_plan_kind = At(g_plan); Log("specs: flags found\r\n"); } *(BYTE*)(o + 0x26) &= 0xfe; draw = false; return true;
 }
 // Which coalition is this deck of? 0: none that has menus of its own, 1: NORAD, 2: SOVKOR, 3: Germany and Canada. deck: the object with the cards; what it consists of stands at +8.
 int DeckCoalition(DWORD deck) {
