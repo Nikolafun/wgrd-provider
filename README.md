@@ -1,4 +1,4 @@
-# WGRD provider 0.66.1-test
+# WGRD provider 0.66.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    b3d5f4bc09f2c3320da1959042eb86e647688c54196d07757140cf3cd25b58b5
+    6bcede31393a4e66a0348b851024dbb03f31f66d91405d3edebc9fdcf59cdcc7
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -214,7 +214,9 @@ Hold Alt: a disc of 2200 m around the mouse, or around the own land unit next to
 
 ### Tab
 
-With several units selected, Tab gives the orders to one after the other, Shift + Tab goes back (src/view.h). It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the next Tab goes on with the next unit. While one unit is picked, its own panel with the weapons stands at the bottom and the group panel above it, with the picked card marked by the game; the DLL makes both panels itself for that time. Interface only.
+With several units selected, Tab gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the DLL puts it back until something else is selected.
+
+The group panel stays while a card is picked, with the panel of the picked units below it. The group panel wants ids of companies, not of units: 0x11f2080 turns one into the other (entry +0x138 of the interface, id at +0x18). The game marks a card only when all its units are picked (0x11e39d5).
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.
