@@ -52,8 +52,8 @@ static Token Label(Token type) { return type | 1ull << 60; } // text key the mod
 // What a deck consists of. The game keeps nation, type and category together, in this order.
 struct Choice { WORD country, coalition; DWORD x; Token type, era; };
 // The nations with specs. They share the two lists of the USA (0) and the USSR (1); only the USA has the Marines (place 2 of list 0).
-static int SideOf(const char* s) { static const struct { const char* code; int side; } N[] = {{"US", 0}, {"RFA", 0}, {"CAN", 0}, {"URSS", 1}, {"RDA", 1}, {"NK", 1}, {"NORAD", 0}, {"REDDRAG", 1}}; if (s) for (auto& n : N) if (!strcmp(s, n.code)) return n.side; return -1; }
-// Coalitions with specs: NORAD (USA and Canada) and SOVKOR (USSR and North Korea), which uses the game's place of the Red Dragons. A deck of a coalition has no country.
+static int SideOf(const char* s) { static const struct { const char* code; int side; } N[] = {{"US", 0}, {"RFA", 0}, {"CAN", 0}, {"URSS", 1}, {"RDA", 1}, {"NK", 1}, {"NORAD", 0}, {"LAND", 0}, {"REDDRAG", 1}}; if (s) for (auto& n : N) if (!strcmp(s, n.code)) return n.side; return -1; }
+// Coalitions with specs: NORAD (USA and Canada), SOVKOR (USSR and North Korea), which uses the game's place of the Red Dragons, and Germany with Canada, which uses the one of LANDJUT. A deck of a coalition has no country.
 static int Joint(const Choice* c) { return c->coalition ? SideOf(UNION(&c->coalition)) : -1; }
 static int Side(const Choice* c) { const int j = Joint(c); return j >= 0 ? j : c->country ? SideOf(CODE(&c->country)) : -1; }
 static const int PLACES = 6;
@@ -130,14 +130,17 @@ static Text* __fastcall SecondName(Text* out, void*, Token dictionary, Token key
 static void __cdecl SecondAbout(Token era, Text* good, Text* bad) { if (g_shown) ABOUT(g_pair, good, bad); else ((AboutFn)0x118a880)(era, good, bad); }
 
 // The window. What the player picked lives here; the game rebuilds its lists after every change and we write ours over them.
+// Coalitions are made here: a big nation in the first list, its partner in the second one. Which pairs there are is decided by hand, one line each.
+struct Ally { const char *first, *with, *coalition; }; static const Ally ALLIES[] = {{"US", "CAN", "NORAD"}, {"URSS", "NK", "REDDRAG"}, {"RFA", "CAN", "LAND"}};
+static DWORD g_partner, g_ally, g_nation; // the second list; picked partner (place in ALLIES + 1); the nation it was picked for
 static int g_settle; static DWORD g_window, g_second, g_mode, g_pick[2], g_side; static bool g_marines; // pick: 0 nothing yet, else place of the spec + 1
 static const PairRow* Chosen() { return g_mode && g_pick[0] && g_pick[1] ? PairOf((int)g_side, (int)g_pick[0] - 1, (int)g_pick[1] - 1) : nullptr; }
 struct Listener { void** table; DWORD which; };
 static void __fastcall Gone(Listener*, void*, DWORD) {}
 static void __fastcall Picked(Listener* l, void*, DWORD, DWORD, DWORD id) {
-    if (!g_window) return; if (l->which) g_pick[l->which - 1] = id; else g_mode = id; *(BYTE*)(g_window + 0xf8) = 1;
+    if (!g_window) return; if (l->which == 3) g_ally = id; else if (l->which) g_pick[l->which - 1] = id; else g_mode = id; *(BYTE*)(g_window + 0xf8) = 1;
 }
-static void* g_table[2] = {(void*)&Gone, (void*)&Picked}; static Listener g_listen[3] = {{g_table, 0}, {g_table, 1}, {g_table, 2}};
+static void* g_table[2] = {(void*)&Gone, (void*)&Picked}; static Listener g_listen[4] = {{g_table, 0}, {g_table, 1}, {g_table, 2}, {g_table, 3}};
 
 // The nation list without "All". Returns true when the chosen nation changed.
 static bool Nations(DWORD w, DWORD want) { // want: what was chosen before the game made its list again; it forgets coalitions
@@ -146,16 +149,32 @@ static bool Nations(DWORD w, DWORD want) { // want: what was chosen before the g
     static int told; if (++told <= 12) { Log("specs: side %d, the game lists %d nations%s:", (int)g_side, k, all ? " and all" : ""); for (int i = 0; i < k; ++i) Log(" %d", (int)id[i]); Log(", chosen %d, before %d\r\n", (int)CHOSEN(list), (int)want); }
     if (!n || !all) return false;
     DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), count = At(row + 0xc), code = At(row + 8);
-    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); if (!count || count + others > 32) return false; k = 0; for (DWORD i = 1; i <= count + others; ++i) id[k++] = i; // countries first, then coalitions: all that this side has in the mod
+    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); if (!count || count + others > 32) return false; k = 0; for (DWORD i = 1; i <= count + (g_partner ? 0 : others); ++i) id[k++] = i; // countries first; coalitions only when there is no list for the partner
     DWORD now = want ? want : CHOSEN(list); int at = 0; for (int i = 0; i < k; ++i) if (id[i] == now) at = i;
     CLEAR(list); for (int i = 0; i < k; ++i) Add(list, id[i], Name(id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1)));
     static int said; if (++said <= 6) for (int i = 0; i < k; ++i) Log("specs: side %d offers %s\r\n", (int)g_side, id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1));
     PICK(list, nullptr, at); LOCK(list, nullptr, k == 1); At(w + 0xcc) = id[at]; return id[at] != now;
 }
+static const char* CountryCode(DWORD id) { const DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side); return id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; }
+// The game asks the nation list for a number: countries from 1 on, behind them the coalitions of this side.
+static DWORD __fastcall NationId(DWORD list) {
+    const DWORD id = CHOSEN(list); if (!g_window || list != At(g_window + 0xbc) || !g_ally || g_ally > sizeof ALLIES / sizeof *ALLIES) return id;
+    const Ally& a = ALLIES[g_ally - 1]; const char* code = CountryCode(id); if (!code || strcmp(code, a.first)) return id;
+    const DWORD count = At(COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side) + 0xc), more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), n = At(more + 0xc);
+    for (DWORD i = 0; i < n && i < 32; ++i) { const char* u = UNION((const WORD*)At(more + 8) + i); if (u && !strcmp(u, a.coalition)) return count + 1 + i; }
+    static int said; if (++said <= 5) Log("specs: no coalition %s in this mod\r\n", a.coalition); return id;
+}
+static void Partners(DWORD w) { // the second list of the nation row
+    if (!g_partner) return; const DWORD id = CHOSEN(At(w + 0xbc)); if (id != g_nation) { if (g_nation) g_ally = 0; g_nation = id; } const char* code = CountryCode(id);
+    CLEAR(g_partner); int place = 1, at = 0; bool any = false; for (const Ally& a : ALLIES) if (code && !strcmp(code, a.first)) any = true; Add(g_partner, 0, Name(any ? "DS_ALLY" : "DS_ALONE"));
+    for (DWORD i = 0; i < sizeof ALLIES / sizeof *ALLIES; ++i) if (code && !strcmp(code, ALLIES[i].first)) { if (g_ally == i + 1) at = place; Add(g_partner, i + 1, Name(ALLIES[i].with)); ++place; }
+    if (!at) g_ally = 0; PICK(g_partner, nullptr, at); LOCK(g_partner, nullptr, !any); HEAR(g_partner, nullptr, g_listen + 3);
+}
 static DWORD g_want;
 static void Fill(DWORD w) {
-    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; }
+    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; g_ally = g_nation = 0; }
     bool again = Nations(w, g_want); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = g_side != 0 || (code && !strcmp(code, "US")) || id > At(row + 0xc); }
+    { const DWORD was = g_ally; Partners(w); if (was != g_ally) again = true; }
     if (!g_marines) for (DWORD& k : g_pick) if (k == 3) k = 0; DWORD type = At(w + 0xd0), list[2] = {At(w + 0xe4), g_second};
     CLEAR(type); Add(type, 0, Name("DS_UNSPEC")); Add(type, 1, Name("DS_SPEC")); PICK(type, nullptr, g_mode ? 1 : 0); LOCK(type, nullptr, 0); HEAR(type, nullptr, g_listen);
     for (int k = 0; k < 2; ++k) {
@@ -185,11 +204,21 @@ static void __fastcall Put(DWORD row, void*, DWORD list) {
     }
     PUT(row, nullptr, list);
 }
+// The same for the nation row, which is built first by a function that also makes the type row.
+static int g_rows_built;
+static void __fastcall PutNation(DWORD row, void*, DWORD list) {
+    if (g_rows && g_window && g_rows_built++ == 0) {
+        DWORD f = FRAME(list + 0x68); const float whole = *(float*)(f + 0x10); if (whole != 400) { PUT(row, nullptr, list); return; } *(float*)(f + 0x10) = 224; PUT(row, nullptr, list);
+        void* m = NEW(1, 0x244, 1, At(0x1d6b084)); if (!m) return; const DWORD two = LIST(m, nullptr, 0, 0, At(list + 0xc0), At(g_window + 0xb0)); f = FRAME(two + 0x68); At(f + 0x20) = At(f + 0x24) = 0; *(float*)(f + 0x10) = 170;
+        PUT(row, nullptr, two); g_partner = two; return;
+    }
+    PUT(row, nullptr, list);
+}
 typedef void (__fastcall* BuildFn)(DWORD window); static const BuildFn BUILD = (BuildFn)0x123c350;
 static void __fastcall Build(DWORD w) {
-    g_window = g_rows ? w : 0; g_second = 0; g_mode = 0; g_pick[0] = g_pick[1] = 0; g_side = 0xffffffff; BUILD(w);
+    g_window = g_rows ? w : 0; g_second = g_partner = g_ally = g_nation = 0; g_rows_built = 0; g_mode = 0; g_pick[0] = g_pick[1] = 0; g_side = 0xffffffff; BUILD(w);
     if (g_window && !g_second) { g_window = 0; Log("specs: the window looks different, left as it is\r\n"); }
-    if (g_window) { Fill(w); *(BYTE*)(w + 0xf8) = 1; Log("specs: deck window ready\r\n"); }
+    if (g_window) { Fill(w); *(BYTE*)(w + 0xf8) = 1; Log("specs: deck window ready, partner list %s\r\n", g_partner ? "on" : "off"); }
 }
 // The game reads its own type and era lists by place; ours mean something else, so it sees "nothing chosen" there.
 static DWORD __fastcall Nothing(DWORD list) { return g_window ? 0 : CHOSEN(list); }
@@ -255,6 +284,7 @@ static bool On() {
         {0x1243603, 0x123e7d0, (void*)&Refill}, {0x123c50f, 0x10cb4c0, (void*)&Put},
         {0x1264b1b, 0x123c350, (void*)&Build}, {0x1264b3e, 0x123c350, (void*)&Build}, {0x123eac3, 0x1198b30, (void*)&Nothing}, {0x123eb01, 0x1198b30, (void*)&Nothing},
         {0x12398c3, 0x1198b30, (void*)&Nothing}, {0x12398cf, 0x1198b30, (void*)&Nothing}, {0x12398fb, 0x1198b30, (void*)&Nothing}, {0x1239907, 0x1198b30, (void*)&Nothing},
+        {0x12346ac, 0x10cb4c0, (void*)&PutNation}, {0x123ea52, 0x1198b30, (void*)&NationId}, {0x123984b, 0x1198b30, (void*)&NationId}, {0x123985d, 0x1198b30, (void*)&NationId},
         {0x123993a, 0xbe2e20, (void*)&Deck}};
     for (auto& c : C) { BYTE b[5]; if (!Rd(c.at, b, 5) || b[0] != 0xe8 || *(DWORD*)(b + 1) != c.was - (c.at + 5)) { Log("deck specs off: unexpected game version at %x\r\n", c.at); return false; } }
     if (!Ticks()) { Log("deck specs off: unexpected unit list\r\n"); return false; }
@@ -266,5 +296,10 @@ static bool On() {
 void SpecSettings(const SpecRow* row, int rows, const PairRow* pair, int pairs) {
     using namespace specs; if (rows >= 0) { g_singles = rows; if (rows) memcpy(P, row, rows * sizeof(SpecRow)); } if (pairs >= 0) { g_pairs = pairs; if (pairs) memcpy(Q, pair, pairs * sizeof(PairRow)); }
     g_rows = g_singles && g_pairs ? g_singles : 0; if (!g_rows) g_window = 0; // both lists are needed
+}
+// Which coalition is this deck of? 0: none that has menus of its own, 1: NORAD, 2: SOVKOR, 3: Germany and Canada. deck: the object with the cards; what it consists of stands at +8.
+int DeckCoalition(DWORD deck) {
+    using namespace specs; Choice c; if (!deck || !Rd(deck + 8, &c, sizeof c) || !c.coalition || !g_rows) return 0; const char* u = UNION(&c.coalition); if (!u) return 0;
+    for (int i = 0; i < (int)(sizeof ALLIES / sizeof *ALLIES); ++i) if (!strcmp(u, ALLIES[i].coalition)) return i + 1; return 0;
 }
 bool SpecsStart() { return SpecTypes() && specs::On(); }

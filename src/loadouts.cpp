@@ -23,6 +23,12 @@ static void Keep(DWORD u, int menu, int option) {
     for (DWORD k = u >> 4;; ++k) { Slot& t = g_slot[k % SLOTS]; if (t.unit == u) return; if (!t.unit) { t.at = {menu, option}; t.unit = u; ++g_slots; return; } }
 }
 static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_version;
+// Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada) is open, and then instead of the usual menu of its unit: a menu
+// that shares a unit with a coalition menu is left out as a whole. So a unit of one nation can be an option of the other nation's card there, and stays a card of its own everywhere else.
+static int g_joint, g_joint_built; static bool g_shared[MENUS];
+static bool Entry(int i, LoadoutRow& r, const bool* out) {
+    if (!LoadoutEntry(i, r)) return false; const int joint = r.menu >= 0 ? r.menu >> 8 : 0; if (joint != 0 && joint != g_joint) return false; r.menu &= MENUS - 1; return joint || !out[r.menu];
+}
 static bool Tag(DWORD u, char* out, int size) { // the alias text of a unit, as plain characters
     DWORD s = *(DWORD*)(u + 0x68), n, cap; if (!s || !Rd(s + 0x1c, &n, 4) || !Rd(s + 0x20, &cap, 4) || !n || n >= (DWORD)size) return false;
     DWORD p = s + 0xc; if (cap >= 8 && !Rd(s + 0xc, &p, 4)) return false;
@@ -36,13 +42,15 @@ static bool Three(const char*& t, int* v) { // "3.2.2 "
 // Builds the menus once per unit table. Runs on the game's thread, before anything asks for a variant.
 static void Refresh() {
     DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
-    DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version)) return;
-    g_table = list; g_total = total; g_version = version; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
+    DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version && g_joint == g_joint_built)) return;
+    g_table = list; g_total = total; g_version = version; g_joint_built = g_joint; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
     // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
-    int size[MENUS][3] = {}; LoadoutRow r; DWORD kind;
-    for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && r.menu < MENUS && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
+    int size[MENUS][3] = {}; LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
+    if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >> 8 == g_joint) { const DWORD unit = r.unit; g_shared[r.menu & (MENUS - 1)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && r.menu < MENUS) out[r.menu] = true; }
+    for (int i = 0; i < rows; ++i) if (Entry(i, r, out) && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
     for (int i = 0; i < rows; ++i) {
-        if (!LoadoutEntry(i, r) || !Rd(r.unit, &kind, 4) || kind != UNIT_VT || r.menu < 0 || r.menu >= MENUS) { Log("loadouts: entry %d has no valid unit or menu\r\n", i); continue; }
+        if (LoadoutEntry(i, r) && !Entry(i, r, out)) continue; // of another coalition, or replaced here
+        if (!Entry(i, r, out) || !Rd(r.unit, &kind, 4) || kind != UNIT_VT || r.menu < 0 || r.menu >= MENUS) { Log("loadouts: entry %d has no valid unit or menu\r\n", i); continue; }
         Menu& e = fresh[r.menu]; const int* dim = size[r.menu]; ++tagged;
         for (int k = 0; k < 3; ++k) { e.list[k + 1].count = dim[k]; if (dim[k] < 1 || dim[k] > 8) bad[r.menu] = true; } // a list with one option has no pieces and is never shown
         e.count = dim[0] * dim[1] * dim[2]; if (bad[r.menu] || e.count > MOST) { bad[r.menu] = true; continue; }
@@ -137,7 +145,9 @@ extern "C" bool __cdecl PlaceInList(DWORD* place, const DWORD* rider, DWORD a, D
         }
         if (s.option != first) return false;
         if (now >= 0 && now < m.count && m.unit[now]) u = m.unit[now];
-        if (!((FilterFn)FILTER_FN)(u, a, b, c, d, e)) return false;
+        if (!((FilterFn)FILTER_FN)(u, a, b, c, d, e)) { // a card of two nations while the list shows only one of them: the first version that fits
+            if (rider || !g_shared[s.menu]) return false; int k = 0; for (; k < m.count; ++k) if (m.unit[k] && ((FilterFn)FILTER_FN)(m.unit[k], a, b, c, d, e)) break; if (k == m.count) return false; u = m.unit[k];
+        }
         *place = u; return true;
     }
     return ((FilterFn)FILTER_FN)(u, a, b, c, d, e);
@@ -261,7 +271,7 @@ static void Wake() { // the panels of the chosen unit and of its transport come 
 }
 static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
     static DWORD seen[MENUS][3]; DWORD screen = (DWORD)self + PART; bool first = screen != g_screen || !g_drawn || GetTickCount() - g_drawn > 1000;
-    g_screen = screen; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); Refresh(); Frame("armory"); Wake(); const Spent spent(2);
+    g_screen = screen; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); { Deck of; const int joint = OpenDeck(of) ? DeckCoalition(*(DWORD*)(of.manager + 4)) : 0; if (joint != g_joint) { g_joint = joint; g_rebuild = true; first = true; Log("loadouts: menus of coalition %d\r\n", joint); } } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
     Deck d; static DWORD deck; bool open = OpenDeck(d); if (open && d.manager != deck) { deck = d.manager; first = true; }
     if (open) {
         static struct { DWORD now[3]; int last; } C[MENUS]; for (auto& c : C) c = {{0, 0, d.manager}, -1}; // how many cards of each menu, and which ones
