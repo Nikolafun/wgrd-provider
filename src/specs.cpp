@@ -225,7 +225,7 @@ static void Fill(DWORD w) {
         for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == 2 && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
         PICK(list[k], nullptr, at); LOCK(list[k], nullptr, !g_mode); HEAR(list[k], nullptr, g_listen + 1 + k);
     }
-    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); Show(At(w + 0xc4), Name("DS_LOSS")); } // what a partner costs, instead of the nation's own bonus
+    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); const int a = g_ally ? (int)g_ally : AllyOf(CountryCode(CHOSEN(At(w + 0xbc)))); static const char* LOSS[] = {"DS_LOSS", "DS_LOSS1", "DS_LOSS2", "DS_LOSS3"}; Show(At(w + 0xc4), Name(LOSS[a > 0 && a < 4 ? a : 0])); } // what a partner costs, instead of the nation's own bonus
     const PairRow* q = Chosen(); const Rule* rule = q ? RuleOf(T(q->type)) : nullptr; Show(At(w + 0xd4), g_mode ? 0 : Name("DS_FREE")); Show(At(w + 0xd8), 0);
     if (rule) { Text good, bad; TEXT_NONE(&good); TEXT_NONE(&bad); TELL((DWORD)rule, &good, &bad); SHOW(At(w + 0xe8), nullptr, &good); TEXT_FREE(&good); TEXT_FREE(&bad); }
     else Show(At(w + 0xe8), 0);

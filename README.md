@@ -1,4 +1,4 @@
-# WGRD provider 1.60.1-test
+# WGRD provider 1.60.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -33,7 +33,7 @@ extension, because its header is not public. They need the author's confirmation
 
 Menus of a coalition: `Menu = 256 * coalition + number` (1 NORAD, 2 SOVKOR, 3 Germany and Canada). Such an entry counts only while a deck of that coalition is open, and then replaces the usual menus of its units, so
 a unit of one nation can be an option of the other nation's card there and stays a card of its own in every other deck. The coalition itself is made in the deck window: big flags for the nation and its partner (a panel of the
-mod, 25 pictures, at 901.25, 77.5; without it two lists) (`ALLIES` in src/specs.cpp, one line per pair; texts `DS_ALLY`, `DS_ALONE`, `DS_LOSS` in the mod's interface_outgame.dic).
+mod, 25 pictures, at 901.25, 77.5; without it two lists) (`ALLIES` in src/specs.cpp, one line per pair; texts `DS_ALLY`, `DS_ALONE`, `DS_LOSS` (or `DS_LOSS1` to `DS_LOSS3`, one for each coalition) in the mod's interface_outgame.dic).
 
 Without the extension, or without such objects, the DLL uses tags instead. A unit joins a menu through its NDF property `AliasName`:
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    00fd1f34d170716c715b314803bed929e489cfd2d49b3cb247dbfce4c35619b6
+    d2105d10d1b53b8e1574f2f8789929b363ba87cb47c8f2d125a266e4fe4510de
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
