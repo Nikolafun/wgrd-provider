@@ -1,4 +1,4 @@
-# WGRD provider 0.63.0-test
+# WGRD provider 0.64.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -31,9 +31,9 @@ With `blacktearemos_extensions.dll` (public-api-v1), each loadout is one object 
 `First = 255` marks a unit that only counts as a variant in older decks. The structures in `src/schema.cpp` were read from the
 extension, because its header is not public. They need the author's confirmation.
 
-Menus of a coalition: `Menu = 256 * coalition + number` (1 NORAD, 2 SOVKOR, 3 Germany and Canada). Such an entry counts only while a deck of that coalition is open, and then replaces the usual menus of its units, so
+Menus of a coalition: `Menu = 256 * coalition + number` (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany). Such an entry counts only while a deck of that coalition is open, and then replaces the usual menus of its units, so
 a unit of one nation can be an option of the other nation's card there and stays a card of its own in every other deck. The coalition itself is made in the deck window: big flags for the nation and its partner (a panel of the
-mod, 25 pictures, at 901.25, 77.5; without it two lists) (`ALLIES` in src/specs.cpp, one line per pair; texts `DS_ALLY`, `DS_ALONE`, `DS_LOSS` (or `DS_LOSS1` to `DS_LOSS3`, one for each coalition) in the mod's interface_outgame.dic).
+mod, 26 pictures, at 901.25, 77.5; without it two lists) (`ALLIES` in src/specs.cpp, one line per pair; texts `DS_ALLY`, `DS_ALONE`, `DS_LOSS` (or `DS_LOSS1` to `DS_LOSS4`, one for each coalition) in the mod's interface_outgame.dic).
 
 Without the extension, or without such objects, the DLL uses tags instead. A unit joins a menu through its NDF property `AliasName`:
 
@@ -48,7 +48,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version"; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    b739ec9abd9432b8acc110757f51c00252e69e14ece7b4ff7359bfcc31711fba
+    260181a5d4ec007bce4ffa8d7cd03ecf52e5931a54c8ba28bb3fca63a37ccdb9
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

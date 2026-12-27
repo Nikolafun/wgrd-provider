@@ -12,8 +12,9 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 256, PANELS = 96, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
-static int PanelOf(int menu) { return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right
+static const int MENUS = 256, PANELS = 128, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static int g_joint; static bool g_shared[MENUS];
+static int PanelOf(int menu) { if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
@@ -23,9 +24,9 @@ static void Keep(DWORD u, int menu, int option) {
     for (DWORD k = u >> 4;; ++k) { Slot& t = g_slot[k % SLOTS]; if (t.unit == u) return; if (!t.unit) { t.at = {menu, option}; t.unit = u; ++g_slots; return; } }
 }
 static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_version;
-// Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada) is open, and then instead of the usual menu of its unit: a menu
+// Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany) is open, and then instead of the usual menu of its unit: a menu
 // that shares a unit with a coalition menu is left out as a whole. So a unit of one nation can be an option of the other nation's card there, and stays a card of its own everywhere else.
-static int g_joint, g_joint_built; static bool g_shared[MENUS]; static DWORD g_gone[32]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
+static int g_joint_built; static DWORD g_gone[32]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
 static bool Entry(int i, LoadoutRow& r, const bool* out) {
     if (!LoadoutEntry(i, r)) return false; const int joint = r.menu >= 0 ? r.menu >> 8 : 0; if (joint != 0 && joint != g_joint) return false; r.menu &= MENUS - 1; return joint || !out[r.menu];
 }
@@ -147,8 +148,8 @@ extern "C" bool __cdecl PlaceInList(DWORD* place, const DWORD* rider, DWORD a, D
         }
         if (s.option != first) return false;
         if (now >= 0 && now < m.count && m.unit[now]) u = m.unit[now];
-        if (!((FilterFn)FILTER_FN)(u, a, b, c, d, e)) { // a card of two nations while the list shows only one of them: the first version that fits
-            if (rider || !g_shared[s.menu]) return false; int k = 0; for (; k < m.count; ++k) if (m.unit[k] && ((FilterFn)FILTER_FN)(m.unit[k], a, b, c, d, e)) break; if (k == m.count) return false; u = m.unit[k];
+        if (!((FilterFn)FILTER_FN)(u, a, b, c, d, e)) { // a card of two nations while the list shows only one of them, or versions for different decks: the first version that fits
+            if (rider) return false; int k = 0; for (; k < m.count; ++k) if (m.unit[k] && ((FilterFn)FILTER_FN)(m.unit[k], a, b, c, d, e)) break; if (k == m.count) return false; u = m.unit[k];
         }
         *place = u; return true;
     }
@@ -309,7 +310,7 @@ struct View {
 static View g_view[2] = {{0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}, {0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}};
 static int PanelAt(DWORD p, int& w) { // number of the panel; w: 1 for the lower ones, which belong to the transport
     const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1;
-    if (f[0] == 356 + m / 16.0f + 1 / 32.0f) { w = 0; return f[1] == 455.5f ? m + 64 : -1; } if (f[0] != 356 + m / 16.0f) return -1;
+    if (f[0] == 356 + m / 16.0f + 1 / 32.0f) { w = 0; return f[1] == 455.5f ? m + 64 : -1; } if (f[0] == 356 + m / 16.0f + 1 / 64.0f) { w = 0; return f[1] == 455.5f ? m + 96 : -1; } if (f[0] != 356 + m / 16.0f) return -1;
     if (f[1] == 513.5f) { w = 1; return m + 32; }
     w = 0; return f[1] == 455.5f || f[1] == 368.5f ? m : -1;
 }
