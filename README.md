@@ -1,4 +1,4 @@
-# WGRD provider 0.62.1-test
+# WGRD provider 0.63.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    d49c2d35219d8f1345de9733daf8bf5d851cae3b5881493be27712f134df98b2
+    b739ec9abd9432b8acc110757f51c00252e69e14ece7b4ff7359bfcc31711fba
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -128,6 +128,8 @@ game's own "gets in" message (0xd17900) as soon as a unit with that order stands
 Tested with the game's own functions on emulated memory; not yet in a battle.
 
 ### Airbase (src/base.h, src/runway.h) and roads (src/roads.h)
+
+The airbase is put away since 0.63.0: the mod has no base and `cargo.txt` has no `base` lines, so none of its hooks is set and the planes come from the edge of the map. The code stays for later. Landing on roads is not touched by this.
 
 `plane` and `base` lines in cargo.txt: such a plane can only be bought while its player has a standing base, and a new plane starts there instead of at the map edge.
 A base is a building of the mod whose model is a runway. Its place and direction come from the place module of the unit (+0x30, +0x70). The first plane stands on the start of the runway, others beside it;
