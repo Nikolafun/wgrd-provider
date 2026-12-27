@@ -52,7 +52,9 @@ static bool TabKey_(bool back) { // interface thread; false: nothing to go throu
     const Ids &all = *(const Ids*)(s + 0x10), &part = *(const Ids*)(s + 0x30); if (!all.at || all.count < 2 || all.count > 256) return false; const DWORD sum = Sum(all); static DWORD base; // which units the ring was made of
     const bool some = part.at && part.count && part.count < all.count; const int at = some && g_ring_n && sum == g_tab_all ? StepOf(part) : -1;
     if (at >= 0) g_ring_at = at; // a card of the ring is picked, by Tab or by a click
-    else { const Ids& from = some && part.count > 1 ? part : all; const DWORD b = Sum(from); if (sum != g_tab_all || !g_ring_n || b != base) { Ring(g_view, from); if (&from != &all && g_ring_card[0] == g_ring_card[g_ring_n - 1]) Ring(g_view, all); /* one card alone is a step, not a group */ base = b; g_tab_all = sum; } g_ring_at = -1; if (some) { const int i = StepOf(part); if (i >= 0) g_ring_at = i; } }
+    else { // all cards of the group, always; from a kind of cards that is picked on with its first one
+        const DWORD b = Sum(all); if (sum != g_tab_all || !g_ring_n || b != base) { Ring(g_view, all); base = b; g_tab_all = sum; } g_ring_at = -1;
+        if (some) { int i = StepOf(part); if (i < 0) { for (int k = 0; k < g_ring_n && i < 0; ++k) for (DWORD j = 0; j < part.count; ++j) if (part.at[j] == g_ring_[g_ring_from[k]]) i = k; if (i >= 0 && !back) --i; } g_ring_at = i; } }
     if (g_ring_n < 2) { g_ring_n = 0; return false; } g_ring_at += back ? -1 : 1; if (g_ring_at >= g_ring_n) g_ring_at = -1; if (g_ring_at < -1) g_ring_at = g_ring_n - 1;
     const int whole = g_ring_from[g_ring_n]; if (g_ring_at >= 0) Give_(s, g_ring_ + g_ring_from[g_ring_at], StepLength(g_ring_at)); else Give_(s, g_ring_, whole < (int)all.count ? whole : 0); // back to the whole group
     static int said; if (++said <= 60) Log("tab: card %d of %d (company %u, %d units), %d selected, %d picked, the game has %d\r\n", g_ring_at + 1, g_ring_n, (unsigned)(g_ring_at >= 0 ? g_ring_card[g_ring_at] : 0), g_ring_at >= 0 ? StepLength(g_ring_at) : 0, (int)all.count, (int)part.count, *(int*)(*(DWORD*)(s + 8) + 0x58)); return true;
