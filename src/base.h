@@ -40,7 +40,7 @@ static void AtBase(Plane& p, DWORD o) { // a new plane: on the start of the runw
     static const float PARK[7][2] = {{-17000, 0}, {-9000, 15500}, {-9000, -15500}, {10000, 15500}, {10000, -15500}, {29000, 15500}, {29000, -15500}};
     for (int i = 0; i < 55; ++i) {
         const int c = (i - 7) % 16; const float far_ = 44000 + 14000.0f * ((i - 7) / 16), a = i < 7 ? PARK[i][0] : DIR[c][0] * far_, s = i < 7 ? PARK[i][1] : DIR[c][1] * far_, x = r.x + a * r.dx - s * r.dy, y = r.y + a * r.dy + s * r.dx; if (!OnMap(x, y) || (i && !FreeGround(o, x, y))) continue;
-        bool taken = false; for (const auto& q : P) if (q.o && &q != &p && (q.mode == GROUND || q.mode == ROLL)) { const float ex = At(q.o, 0x174) - x, ey = At(q.o, 0x178) - y; if (ex * ex + ey * ey < 14000.0f * 14000.0f) taken = true; } if (taken) continue;
+        bool taken = false; for (const auto& q : P) if (Here(q) && &q != &p && (q.mode == GROUND || q.mode == ROLL)) { const float ex = At(q.o, 0x174) - x, ey = At(q.o, 0x178) - y; if (ex * ex + ey * ey < 14000.0f * 14000.0f) taken = true; } if (taken) continue;
         const float way = i ? -1.0f : 1.0f; p.hx = way * r.dx; p.hy = way * r.dy; p.mode = GROUND; p.speed = p.pitch = p.bank = 0; p.hold = 25; Write(o, p, x, y, Floor(x, y) + At(o, 0x1c4)); Say(p, o, "starts at the airbase"); return;
     }
 }

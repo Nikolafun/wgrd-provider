@@ -19,7 +19,7 @@ enum Mode { GROUND, ROLL, CLIMB, FLY, CIRCUIT, APPROACH, ROLLOUT };
 static const char* const NAME[] = {"on the ground", "takeoff", "climbing", "flying", "landing circuit", "approach", "touch-down"};
 static const int TRAIL = 40; struct Trail { int n; float p[TRAIL][2]; }; // places of a way along a road
 struct Plane { DWORD o, unit; int seen; bool air; Mode mode; float hx, hy, speed, pitch, bank, dx, dy, tx, ty, side, brake, ax, ay; bool circling, away, high; int tries, step; float at[3]; float ex, ey, gx, gy; bool goal, chosen; float nx, ny, vx, vy; DWORD stamp; bool landing; int hold; bool road, fresh, base, may; float run, full, taxi; Trail trail; };
-static Plane P[64]; static float g_height, g_high, g_wheels; static int g_said;
+static Plane P[64]; static bool Here(const Plane& q) { const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); return q.o && now >= q.seen && now - q.seen < 3; } /* it moved in this step or the last one. The memory of a plane that is gone holds something else on every computer */ static float g_height, g_high, g_wheels; static int g_said;
 
 static float Root(float v) { return v > 0 ? __builtin_sqrtf(v) : 0; }
 static float Clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -77,7 +77,7 @@ static void Steer(Plane& p, const float* way) { // the nose follows the road, bu
 }
 static int MyRunway(DWORD o, float x, float y); // a runway of the same player close by, or -1
 static bool RunwayBusy(const Plane& p, DWORD o, float x, float y) { // another plane is on its way to the take-off there
-    const int k = MyRunway(o, x, y); if (k < 0) return false; for (const auto& q : P) if (q.o && &q != &p && q.mode == ROLL && q.base) { float a, s; Along(g_runway[k], At(q.o, 0x174), At(q.o, 0x178), a, s); if (Abs(a) < 70000 && Abs(s) < 50000) return true; } return false;
+    const int k = MyRunway(o, x, y); if (k < 0) return false; for (const auto& q : P) if (Here(q) && &q != &p && q.mode == ROLL && q.base) { float a, s; Along(g_runway[k], At(q.o, 0x174), At(q.o, 0x178), a, s); if (Abs(a) < 70000 && Abs(s) < 50000) return true; } return false;
 }
 static void PickTakeoff(Plane& p, DWORD o, float x, float y) {
     const int k = MyRunway(o, x, y); p.base = k >= 0 && RunwayTrail(g_runway[k], x, y, p.trail, p.taxi); if (p.base) { p.road = true; Align(p); p.side = 0; return; }
