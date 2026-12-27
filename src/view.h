@@ -7,20 +7,20 @@ static void Look_(DWORD policy) { // the same way to the view as in 0x1207b36
 static void Before(); static void __fastcall Pick0(DWORD policy, void* edx, DWORD ev) { Look_(policy); Before(); ((PickFn)PICK[0][1])(policy, edx, ev); }
 static void __fastcall Pick1(DWORD policy, void* edx, DWORD ev) { Look_(policy); Before(); ((PickFn)PICK[1][1])(policy, edx, ev); }
 static void See(DWORD policy) { g_view = *(DWORD*)(policy + 0x10); g_view_world = *(DWORD*)WORLD; Before(); } // the mouse moves over the map
-static void Viewing() { Swap(PICK[0][0], PICK[0][1], (void*)&Pick0, "selecting"); Swap(PICK[1][0], PICK[1][1], (void*)&Pick1, "selecting, box"); }
-// Tab with several units selected: one card after the other gets the orders alone, Shift + Tab goes back, after the last one all of them again. The game has this already for a click on a card of the panel
-// (0x11dc9f0): a selection inside the selection (s + 0x30), used by every order. A card is a company, all vehicles that were bought together, and the game marks it only when all its units are picked
-// (0x11e39d5), so one step is one card. A selection of one company only has no cards: there one step is one vehicle. The game drops the pick after an order and at other times, so Hold_ puts it back before
-// every picture and before every mouse event over the map: it stays until Tab is pressed again, another card is clicked or something else is selected.
+static void __fastcall Copied(DWORD self, void* edx);
+static void Viewing() { Swap(PICK[0][0], PICK[0][1], (void*)&Pick0, "selecting"); Swap(PICK[1][0], PICK[1][1], (void*)&Pick1, "selecting, box"); Swap(0x1987510u, 0x9b0ab0u, (void*)&Copied, "copying the selection"); }
+// Tab with several units selected: one card after the other gets the orders alone, Shift + Tab goes back, after the last one all of them again. The game knows a selection inside the selection (s + 0x30):
+// orders take it when it is not empty, else the whole selection (0x1318dc0, 0x1207499), and the panel marks the cards in it. A card is a company, all vehicles that were bought together, marked only when all
+// its units are picked (0x11e39d5), so one step is one card. A selection of one company only has no cards: there one step is one vehicle. The game empties the inner list whenever it copies the selection
+// (0x9b0ab0), so Copied puts it back at once: the pick stays until Tab is pressed again or something else is selected. All this is the selection of this player only; orders travel as the game's own.
 static DWORD g_ring_[256], g_ring_card[256]; static int g_ring_from[257], g_ring_n, g_ring_at = -1; static DWORD g_tab_all; // the units step by step, the company of each step, where each step begins
 static DWORD g_row[256]; static int g_row_n; // the cards as the game's own panel had them last, from left to right
 static DWORD SelectionOf(DWORD view) { return view ? ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(view, nullptr) : 0; }
 static DWORD Sum(const DWORD* at, DWORD count) { DWORD sum = count; for (DWORD i = 0; i < count; ++i) sum += at[i] * 2654435761u; return sum; } // the same units, in any order
 static DWORD Sum(const Ids& l) { return Sum(l.at, l.count); }
 static void Assign(DWORD list, const DWORD* from, int n) { *(DWORD*)(list + 0xc) = 0; DWORD spare = 0; ((void (__fastcall*)(DWORD, void*, const DWORD*, const DWORD*, DWORD))0x1317ed0u)(list, nullptr, from, from + n, (DWORD)&spare); } // as the game copies such a list (0x1319580)
-static void Give_(DWORD s, const DWORD* ids, int n) { // the selection inside the selection: in the game's list and in the copy that orders and panels read
-    ((void (__fastcall*)(DWORD, void*))0x1318cf0u)(s, nullptr); for (int i = 0; i < n; ++i) ((void (__fastcall*)(DWORD, void*, DWORD))0x13193d0u)(s, nullptr, ids[i]); Assign(s + 0x30, ids, n);
-}
+// Only the inner list is written. 0x1318cf0 and 0x13193d0 must not be used for it: they change the selection itself (list +0x54 of s + 8), the group would be gone with the next picture.
+static void Give_(DWORD s, const DWORD* ids, int n) { static const DWORD none = 0; Assign(s + 0x30, n ? ids : &none, n); }
 static DWORD Entry(DWORD view, DWORD id, DWORD key) { // what the interface knows of a unit or a company under one of its keys
     const DWORD map = *(DWORD*)(view + 0x2c), keys = *(DWORD*)0x2026170u; if (!map || !keys) return 0; const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0x131b350u)(map, nullptr, id); if (!o || !*(DWORD*)(o + 4)) return 0;
     return ((DWORD (__fastcall*)(DWORD, void*, DWORD))0x131b2e0u)(o, nullptr, *(DWORD*)(keys + key));
@@ -40,12 +40,14 @@ static bool Hold_(DWORD s) { // interface thread. True: one card is picked
     static int said; if (++said <= 10) Log("tab: the game dropped the pick, put back\r\n"); Give_(s, g_ring_ + g_ring_from[g_ring_at], StepLength(g_ring_at)); return part.count != 0;
 }
 static void Before() { if (g_view && g_ring_at >= 0) Hold_(SelectionOf(g_view)); }
+static DWORD g_tab_thread; static void __fastcall Copied(DWORD self, void* edx) { ((void (__fastcall*)(DWORD, void*))0x9b0ab0u)(self, edx); if (g_ring_at >= 0 && GetCurrentThreadId() == g_tab_thread) Before(); }
 static void Ring(DWORD view, const Ids& from) {
     static DWORD card[256]; const int n = CompaniesOf(view, from, card); g_ring_n = 0; g_ring_from[0] = 0; int k = 0;
     if (n < 2) { for (DWORD i = 0; i < from.count; ++i) { g_ring_card[g_ring_n] = n ? card[0] : 0; g_ring_[k++] = from.at[i]; g_ring_from[++g_ring_n] = k; } return; }
     for (int c = 0; c < n; ++c) { for (DWORD i = 0; i < from.count; ++i) if (CompanyOf(view, from.at[i]) == card[c]) g_ring_[k++] = from.at[i]; g_ring_card[g_ring_n] = card[c]; g_ring_from[++g_ring_n] = k; }
 }
 static bool TabKey_(bool back) { // interface thread; false: nothing to go through, the key is the game's
+    g_tab_thread = GetCurrentThreadId();
     if (!g_view || g_view_world != *(DWORD*)WORLD || !*(DWORD*)WORLD) return false; const DWORD s = SelectionOf(g_view); if (!s) return false;
     const Ids &all = *(const Ids*)(s + 0x10), &part = *(const Ids*)(s + 0x30); if (!all.at || all.count < 2 || all.count > 256) return false; const DWORD sum = Sum(all); static DWORD base; // which units the ring was made of
     const bool some = part.at && part.count && part.count < all.count; const int at = some && g_ring_n && sum == g_tab_all ? StepOf(part) : -1;

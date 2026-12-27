@@ -1,4 +1,4 @@
-# WGRD provider 0.66.2-test
+# WGRD provider 0.66.3-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    6bcede31393a4e66a0348b851024dbb03f31f66d91405d3edebc9fdcf59cdcc7
+    171d924c17f7d96e8864f5e7ab5ca8d627a0e1c0092e3b2478f4239bac55e04f
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -214,7 +214,7 @@ Hold Alt: a disc of 2200 m around the mouse, or around the own land unit next to
 
 ### Tab
 
-With several units selected, Tab gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (0x1318cf0 empties it, 0x13193d0 adds a unit), which the game drops after an order; the DLL puts it back until something else is selected.
+With several units selected, Tab gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (s + 0x30): orders take it when it is not empty (0x1318dc0). The game empties it whenever it copies the selection (0x9b0ab0, hooked); the DLL puts it back until something else is selected. The selection exists only on the player's own computer and orders are sent by the game as always, so other players' games see nothing of it.
 
 The group panel stays while a card is picked, with the panel of the picked units below it. The group panel wants ids of companies, not of units: 0x11f2080 turns one into the other (entry +0x138 of the interface, id at +0x18). The game marks a card only when all its units are picked (0x11e39d5).
 
