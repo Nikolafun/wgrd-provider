@@ -117,7 +117,7 @@ struct Goal { float p[3]; DWORD unit, mode; bool move; };
 static const float MARK = 256, MARK_X = 77, MARK_Y = 179;
 static float Down(float v) { int i = (int)v; return (float)(i > v ? i - 1 : i); }
 static bool Marked(const float* p) { const float x = p[0] - Down(p[0] / MARK) * MARK - MARK_X, y = p[1] - Down(p[1] / MARK) * MARK - MARK_Y; return x > -2 && x < 2 && y > -2 && y < 2; }
-struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, reach; }; static Arc A[64];
+struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, slope, reach, base; }; static Arc A[64];
 static float Root(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
 static DWORD Of(DWORD kind, DWORD id) { return Of(Active(kind), id); }
 // It is heavy: it leaves the launcher slowly, needs some seconds to its full speed, starts and ends a turn gradually and turns at most TURN
@@ -319,24 +319,19 @@ static void Bursts(int now) {
 // in every step from where the missile is, and still ends exactly on the target, also on one that drives. As in a real throw the speed over the ground stays the same on the way up;
 // on the way down it falls out of the thin air and gets faster and faster, up to almost twice as fast.
 // Cruise (low): a missile from a plane. It goes down to LOW above the ground, follows the ground and its route there, and dives onto the target from close by.
+// A cruise missile that flies high (Redut) climbs to its height, cruises level over all hills and then comes down in one long curve that gets steeper and faster up to the hit. One curve for the whole way down: no level part near the ground, no second bend.
 static const float FALL = 1.5f, HIGHEST = 340000, STEEP = 1.6f, SPAN = 900000, LOW = 26000, LOOK = 26000;
-// A cruise missile that flies high (Redut) goes down in a long soft S while it gets faster, and flies the last part low and fast, as the real one does: the improved one (3M44, known by its speed) longer and lower.
-static float Scale(const Arc* a) { return a->way.n ? 1.0f : a->reach > SPAN ? 1.0f : a->reach < 0.35f * SPAN ? 0.35f : a->reach / SPAN; }
-static bool Better(float top) { return top > 80000; }
-static float Dip(const Arc* a) { float d = a->speed * STEP * 9; const float least = a->level > 0 ? 120000.0f : 100000.0f; if (d < least) d = least; return d > 240000 ? 240000 : d; }
-static float Run(const Arc* a, float top) { return (Better(top) ? 420000.0f : 280000.0f) * Scale(a); }
-static float Sink(const Arc* a) { return 420000.0f * Scale(a); }
-static float Level(const Arc* a, float r, float top) {
-    if (!(a->level > 0)) return LOW; const float k = Scale(a), high = a->level * k, low = Better(top) ? 20000.0f : 32000.0f, run = Run(a, top), sink = Sink(a); float t = (r - run) / sink; if (t <= 0) return low; if (t >= 1 || high <= low) return high; return low + (high - low) * t * t * (3 - 2 * t);
-}
+static float Scale(const Arc* a) { return a->way.n || a->reach > SPAN ? 1.0f : a->reach < 0.3f * SPAN ? 0.3f : a->reach / SPAN; }
+static bool Better(float top) { return top > 80000; } // the improved one (3M44) is known by its speed
+static float Dip(const Arc* a) { if (a->level > 0) return 520000.0f * Scale(a); float d = a->speed * STEP * 12; if (d < 130000) d = 130000; return d > 240000 ? 240000 : d; } // where the last part begins
 static float Dash(const Arc* a, float r, float top) { // how much faster than in cruise
-    if (!(a->level > 0)) return r < 150000 ? 1.2f : 1.0f; float t = (r - Run(a, top)) / Sink(a); if (t < 0) t = 0; if (t > 1) t = 1; return 1 + (1 - t) * (Better(top) ? 1.1f : 0.9f);
+    const float all = a->from > 0 ? a->from : 1; if (!(a->from > 0)) return 1; float t = 1 - r / all; if (t < 0) t = 0; if (t > 1) t = 1; return 1 + t * (a->level > 0 ? Better(top) ? 1.8f : 1.4f : 0.3f);
 }
 static void Straight(Arc* a, const float* p, bool fresh, const float* nose, float top) {
     const float* to = a->now.p; const bool move = a->now.move; float x = to[0] - p[0], y = to[1] - p[1], *d = a->d; const float r = Root(x * x + y * y), high = p[2] - to[2] + (move ? 104000 : 0); if (r > 1) { x /= r; y /= r; } else { x = d[0]; y = d[1]; }
     if (fresh) {
         const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); const bool truck = p[2] - Ground(p) < 20000; a->speed = a->low && !truck ? top * 0.5f : top * (a->low ? 0.15f : 0.05f); if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } d[2] = a->low && !truck ? -0.1f : LAUNCH;
-        float peak = r * 0.4f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true; a->reach = r;
+        float peak = r * 0.4f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true; a->reach = r; { const float g0 = Ground(p), g1 = Ground(to); a->base = g0 > g1 ? g0 : g1; }
         static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)(a->level > 0 ? a->level : LOW)); a->from = 0;
     }
     float flat = Root(d[0] * d[0] + d[1] * d[1]); if (flat < 0.02f) flat = 0.02f; const float hx = d[0] / flat, hy = d[1] / flat, was = d[2] / flat; float c = hx * x + hy * y, q = hx * y - hy * x; const float along = c;
@@ -344,13 +339,18 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
     Limit(c, q, a->fall ? 0.2f : 0.12f);
     const float gx = hx * c - hy * q, gy = hy * c + hx * q; float s;
     if (a->fall) { s = r > 1 ? -high / r + a->curve * r / 2 : -20; if (along < 0.7f && s < 0.6f) s = 0.6f; if (s > STEEP) s = STEEP; if (s > was + 0.1f && was > 0) s = was + 0.1f; }
-    else if (!move && along > 0.7f && r < (a->from > 0 ? a->from * 1.1f : Dip(a))) { // the last part: from level flight ever steeper onto the target, a parabola without a corner
-        if (!(a->from > 0)) { a->from = r > 1 ? r : 1; a->dip = high; } const float step = a->speed * STEP;
-        if (r < step * 1.5f || a->dip < 6000) s = r > 1 ? -high / r : -20; // there, or a target that lies higher than the missile flies
-        else { const float next = r - step, v = 1 - next / a->from, z = a->dip * (1 - v * v); s = (z - high) / step; }
-        if (r >= step * 1.5f) { if (s > was + 0.3f) s = was + 0.3f; if (s < was - 0.3f) s = was - 0.3f; }
+    else if (!move && along > 0.7f && r < (a->from > 0 ? a->from * 1.1f : Dip(a))) { // the last part: a cubic from the height and the climb it has now down to the target
+        if (!(a->from > 0)) { a->from = r > 1 ? r : 1; a->dip = high; a->slope = was; } const float step = a->speed * STEP;
+        if (r < step * 1.5f || a->dip < 4000) s = r > 1 ? -high / r : -20; // there, or a target that lies higher than the missile flies
+        else {
+            float end = -1.9f * a->dip / a->from; if (end > -0.3f) end = -0.3f; if (end < -1.5f) end = -1.5f; const float x = 1 - (r - step) / a->from, q2 = x * x, q3 = q2 * x;
+            s = (a->dip * (2 * q3 - 3 * q2 + 1) + a->from * (a->slope * (q3 - 2 * q2 + x) + end * (q3 - q2)) - high) / step; if (s > was + 0.25f) s = was + 0.25f; if (s < was - 0.25f) s = was - 0.25f;
+        }
     }
-    else { a->from = 0; const float level = Level(a, move || along < 0.7f ? 1e9f : r, top), soft = a->level > 0 ? 60000.0f : 40000.0f; const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); s = ((g1 > g0 ? g1 : g0) + level - p[2]) / soft; if (s < -0.7f) s = -0.7f; if (s > 0.8f) s = 0.8f; if (s > was + 0.12f) s = was + 0.12f; if (s < was - 0.12f) s = was - 0.12f; }
+    else {
+        a->from = 0; const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); const bool above = a->level > 0; float to_go = above ? a->base + a->level * Scale(a) : (g1 > g0 ? g1 : g0) + LOW; if (above && to_go < g1 + LOW) to_go = g1 + LOW; // a high one does not follow the hills
+        s = (to_go - p[2]) / (above ? 110000.0f : 40000.0f); if (s < -0.7f) s = -0.7f; if (s > 0.9f) s = 0.9f; const float bend = above ? 0.1f : 0.12f; if (s > was + bend) s = was + bend; if (s < was - bend) s = was - bend;
+    }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
     const float drop = a->fall && s < 0 ? (s > -STEEP ? -s : STEEP) : 0, limit = a->fall ? top * FALL * (1 + 0.9f * drop) / (n < 0.3f ? 0.3f : n) : top * Dash(a, move || along < 0.7f ? 1e9f : r, top), more = top * 0.02f + a->speed * 0.14f; float room = limit;
     if (a->low && (move || r > 40000)) for (const auto& t : A) if (t.id && t.low && (t.id & 0xffff) < (a->id & 0xffff) && t.seen >= a->seen && t.seen - a->seen < 3) { const float u = t.at[0] - p[0], v = t.at[1] - p[1]; if (u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } // two in one place: the later one drops back
