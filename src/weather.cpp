@@ -233,7 +233,7 @@ static void LosStep() {
 static DWORD Stick(const LampView& v, float mx, float my, DWORD held, float* spot) { // the player's own unit on the ground next to the mouse, 0 none. Only own ones: nothing here tells where the enemy is
     static OwnUnit u[1024]; const int n = OwnUnits(u, 1024); int best = -1; float close = 1; for (int i = 0; i < n; ++i) { const float *q = u[i].p, g = LosHeight(g_los, q[0], q[1]); if (g < -1e8f || q[2] - g > 12 * LOS_METRE) continue; // it flies
         const float d = v.away[0] * q[0] + v.away[1] * q[1] + v.away[2] * g + v.away[3]; if (d < 3000) continue; const float x = v.width / 2 * (1 + (v.right[0] * q[0] + v.right[1] * q[1] + v.right[2] * g + v.right[3]) / d) - mx, y = v.height / 2 * (1 - (v.up[0] * q[0] + v.up[1] * q[1] + v.up[2] * g + v.up[3]) / d) - my;
-        const float most = v.height * (u[i].id == held ? 0.075f : 0.05f), part = (x * x + y * y) / (most * most); if (part < close) { close = part; best = i; } }
+        const float up = y - v.height * 0.045f, off = y * y < up * up ? y : up, most = v.height * (u[i].id == held ? 0.055f : 0.035f), part = (x * x + off * off) / (most * most); /* on the unit or on its label above it */ if (part < close) { close = part; best = i; } }
     if (best < 0) return 0; spot[0] = u[best].p[0]; spot[1] = u[best].p[1]; return u[best].id;
 }
 static void Sight(DWORD to) { // interface thread, in every picture

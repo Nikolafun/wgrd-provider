@@ -160,6 +160,7 @@ static void Scatter(const Arc* a, const float* p, float* to) {
     float way = Root((to[0] - p[0]) * (to[0] - p[0]) + (to[1] - p[1]) * (to[1] - p[1])) / 1500000; if (way > 1) way = 1; const float most = near_ + (far_ - near_) * way; if (most < 2) return;
     DWORD h = a->id * 2654435761u ^ (DWORD)(int)to[0] * 40503u ^ (DWORD)(int)to[1] * 69069u; float x = 0, y = 0;
     for (int i = 0; i < 16; ++i) { h ^= h << 13; h ^= h >> 17; h ^= h << 5; x = (float)(int)(h & 0xffff) / 32768 - 1; y = (float)(int)(h >> 16) / 32768 - 1; if (x * x + y * y <= 1) break; x = y = 0; }
+    { const float q = Root(x * x + y * y), w = q > 0.01f ? (0.35f + 0.65f * q) / q : 1; x *= w; y *= w; } // never closer than a third of the circle
     to[0] += x * most; to[1] += y * most; static int said; if (++said <= 40) Log("spread: missile %08x lands %d,%d m beside its marker, circle %d m\r\n", a->id, (int)(x * most / METRE), (int)(y * most / METRE), (int)(most / METRE));
 }
 static void Follow(Arc* a, DWORD m, const float* p, bool fresh, float top) { // the way of a planned missile; the player's orders do not reach it
@@ -311,7 +312,11 @@ static void Bursts(int now) {
     const DWORD hits = *(DWORD*)HITS; const Arr p = Active(PLACE); if (!hits) return;
     for (auto& a : A) {
         if (!a.id || now - a.seen < 0 || now - a.seen > 3) continue; const DWORD at = Of(p, a.id); if (at && *(DWORD*)(at + 8) == a.id) continue;
-        const float high = a.at[2] - Ground(a.at); const bool shot = (a.dry || (!a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000)) && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, a.dry ? "out of fuel, bursts" : shot ? "shot down, bursts" : "its own explosion");
+        const float high = a.at[2] - Ground(a.at);
+        // a fast one covers 40000 and more in one step: the last place seen says nothing, the way that was left to its target does
+        float left = 1e9f; if (!a.now.move) { const float* to = a.now.p; left = Root((to[0] - a.at[0]) * (to[0] - a.at[0]) + (to[1] - a.at[1]) * (to[1] - a.at[1]) + (to[2] - a.at[2]) * (to[2] - a.at[2])); }
+        const bool there = a.d[2] < 0 && !a.dry && left < a.speed * STEP * (a.fall ? 3.5f : 2.5f); if (there && a.fall && a.ammo && !*(BYTE*)(a.ammo + 0xf9)) { float at_[3] = {a.now.p[0], a.now.p[1], 0}; at_[2] = Ground(at_) + 300; Boom(hits, a.ammo, a.team, a.owner, at_, 0, BURST | BIG | SHIP | RING, 6); } // high explosive: a blast to be seen from afar
+        const bool shot = (a.dry || (!there && !a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000)) && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, a.dry ? "out of fuel, bursts" : there ? "arrived" : shot ? "shot down, bursts" : "its own explosion");
         if (shot) Boom(hits, a.ammo, a.team, a.owner, a.at, 0, a.low ? BURST | SHIP | RING : BURST | BIG | SHIP, 6); // a cruise missile bursts like a rocket, a ballistic one like a ship
         a.id = 0;
     }
@@ -533,8 +538,8 @@ static void Fires(int now, DWORD world) {
 #include "fast.h"
 // --- zones
 static OwnUnit g_own[1024]; static int g_owns; static CRITICAL_SECTION g_own_lock; static bool g_own_on;
-static void Owns(DWORD w) { // in every step: where the player's units are. Interface only
-    if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me) continue; o[n].id = id + 1; memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
+static void Owns(DWORD w) { // in every step: where the player's units are, without wrecks and buildings. Interface only
+    if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me || Wreck(u, at) || !Mover(id)) continue; o[n].id = id + 1; memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
     EnterCriticalSection(&g_own_lock); memcpy(g_own, o, n * sizeof *o); g_owns = n; LeaveCriticalSection(&g_own_lock);
 }
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
