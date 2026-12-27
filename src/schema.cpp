@@ -41,7 +41,7 @@ static void __cdecl MoverReset() { memset(g_mover, 0, sizeof g_mover); Tell(); }
 bool CommandTypes() { return g_command; }
 
 // Launchers with planned missile routes: TRouteLauncherDescriptor ( Unit = <unit>  Points = 5 ), one object per launcher.
-static const int RACKS_MOST = 16; static BYTE* g_rack[RACKS_MOST];
+static const int RACKS_MOST = 64; static BYTE* g_rack[RACKS_MOST];
 static void TellRacks() { DWORD unit[RACKS_MOST], most[RACKS_MOST]; int n = 0; for (BYTE* o : g_rack) if (o && Rd((DWORD)o + 0x1c, unit + n, 4) && Rd((DWORD)o + 0x20, most + n, 4)) ++n; RouteSettings(unit, most, n); }
 static void __cdecl RackDefaults(BYTE* o) { const DWORD d[2] = {0, 5}; memcpy(o + 0x1c, d, sizeof d); }
 static void __cdecl RackDestroy(BYTE* o) { for (BYTE*& r : g_rack) if (r == o) { r = nullptr; TellRacks(); } }

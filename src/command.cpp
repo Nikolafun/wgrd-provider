@@ -203,10 +203,10 @@ static void Plans(DWORD id, float x, float y) { // the lines of one launcher: wh
     const Rack* r = RackOf(id, false); if (!r || !r->count) return; for (int k = r->taken; k < r->quota && g_shows < 40; ++k) { const int j = r->mine[k]; const Way& v = r->way[j]; Show s = {}; s.kind = j % 4; s.n = 1; s.p[0][0] = x; s.p[0][1] = y; for (int e = 0; e < v.n; ++e) memcpy(s.p[s.n++], v.p[e], 8); if (v.own) memcpy(s.p[s.n++], v.goal, 8); else if (r->aim[0] || r->aim[1]) memcpy(s.p[s.n++], r->aim, 8); else s.open = true; g_show[g_shows++] = s; }
 }
 // In every step: the player's launchers for the clicks, the routes for the drawing.
-static void Reaches(int now, DWORD me); static void Barrels(DWORD me); static void PaintReach(DWORD manager);
+static void Guided(int now); static void Reaches(int now, DWORD me); static void Barrels(DWORD me); static void PaintReach(DWORD manager);
 static void Routes() {
     static int last; static DWORD world; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); g_entry_how = 0; } last = now; world = w;
-    if (!g_routes || !g_rack_kinds) { g_mines = g_shows = g_hides = 0; return; } const Arr p = Active(PLACE), c = Active(COMPANY); EnterCriticalSection(&g_cs); g_mines = g_shows = 0; g_show_world = w;
+    Guided(now); if (!g_routes || !g_rack_kinds) { g_mines = g_shows = g_hides = 0; return; } const Arr p = Active(PLACE), c = Active(COMPANY); EnterCriticalSection(&g_cs); g_mines = g_shows = 0; g_show_world = w;
     const Arr hp = Active(0x38); auto dead = [&](DWORD id, DWORD unit, DWORD at) { const DWORD h = Of(hp, id); return Wreck(unit, at) || (h && *(float*)(h + 0x194) > 0 && *(float*)(h + 0x194) <= *(float*)(h + 0x19c)); }; // a plane that was shot down is no wreck yet while it falls
     for (auto& r : R) if (r.id && r.hold) { // on every computer the same: a launcher that is dead or gone, or a plane that has fired or flies away, has no route any more
         const DWORD at = Of(p, r.id), unit = Unit(r.id); if (at) r.seen = true; bool off = !unit || (at ? dead(r.id, unit, at) : r.seen);
@@ -640,6 +640,7 @@ static bool On() {
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
     InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
     Log("missile launcher angle %s\r\n", Call(PITCH_CALL, PITCH_FN, (void*)&Pitch, nullptr) ? "on" : "off: unexpected game version");
+    Log("spread of howitzers at the mouse %s\r\n", Call(SPREAD_CALL, SPREAD_FN, (void*)&Spread, nullptr) ? "on" : "off: unexpected game version");
     Log("missiles as targets %s\r\n", Kinds() ? "on" : "off: unexpected game version");
     Log("steerable missiles %s\r\n", Call(FLIGHT_CALL, FLIGHT_FN, (void*)&MissileStep, nullptr) ? "on" : "off: unexpected game version");
     bool r = Call(ZONES_CALL, ZONES_FN, (void*)&Zones, nullptr); Log("command units %s: radius %d m, %d units hold zones on the move, signs %s, smileys %s\r\n", r ? "on" : "off", v, g_names, g_ring ? "on" : "off", g_smile ? "on" : "off"); return r;
@@ -653,7 +654,7 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
 }
 }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
-    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 16; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -1 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
+    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 64; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -1 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
     int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
 }
 int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return command::Click(policy, at, queue, to); }

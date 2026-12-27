@@ -1,4 +1,4 @@
-# WGRD provider 1.56.0-test
+# WGRD provider 1.57.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -55,7 +55,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    887f68f7db62a8e224f94f2b2f0133fafaa9e0ddbb0e3e096883e7c4f62bbef8
+    841844f444294883aec79d597fb3429849af98a5114d9cec35fbabb48796ffd2
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -184,7 +184,9 @@ In a multiplayer battle each place travels as a copy of the "fire position" orde
 `Points + 100` (103: three places on the way) also lets the player take over the missile in flight: it can be selected and flies its plan until it gets an order. Then a click on the ground sends it there, low, where it circles; attack or fire position makes it hit; Shift adds places.
 ### Fast mode for old howitzers
 
-With Caps Lock on, an order for a place carries one more bit in the mark that group speed uses. On every computer the guns of the units in that order (indirect shells, power 200, at least 20 s of aim) then aim in a third of the time, 10 s at least, with 1.3 times the spread, until their next order without it (src/fast.h). While such a unit is selected and Caps Lock is on, a line at the mouse shows the aim time and the spread, also while a fire position is chosen. Nothing in the mod's data changes.
+With Caps Lock on, an order for a place carries one more bit in the mark that group speed uses. On every computer the guns of the units in that order (indirect shells, power 200, at least 20 s of aim) then aim in a third of the time, 10 s at least, with 1.3 times the spread, until their next order without it (src/fast.h). While such a unit is selected and Caps Lock is on, the ring at the mouse is the spread of the next order (call 0xbdf76c) and a line shows the aim time and the spread in metres, also while a fire position is chosen. Nothing in the mod's data changes.
+
+Guided shells: a howitzer can carry them as a second weapon with its own stock. A shell in an arc with a spread of 1.5 units or less in the mod's data counts as one. With Caps Lock on the next order takes the guided shells, without it the normal ones; the weapon that has to wait gets a copy of its data with a range of zero. The line at the mouse then shows how many guided shells are left.
 
 Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it blows up in the air and hurts nothing; one that is about to hit still does. All players need the same number.
 `Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target.

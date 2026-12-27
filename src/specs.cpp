@@ -140,20 +140,22 @@ static void __fastcall Picked(Listener* l, void*, DWORD, DWORD, DWORD id) {
 static void* g_table[2] = {(void*)&Gone, (void*)&Picked}; static Listener g_listen[3] = {{g_table, 0}, {g_table, 1}, {g_table, 2}};
 
 // The nation list without "All". Returns true when the chosen nation changed.
-static bool Nations(DWORD w) {
+static bool Nations(DWORD w, DWORD want) { // want: what was chosen before the game made its list again; it forgets coalitions
     DWORD list = At(w + 0xbc), n = At(list + 0x220), data = At(list + 0x21c), id[32]; int k = 0; bool all = false;
     for (DWORD i = 0; i < n && k < 32; ++i) { DWORD v = At(data + i * 0x38); if (v) id[k++] = v; else all = true; }
-    if (!k || !all) return false;
+    static int told; if (++told <= 12) { Log("specs: side %d, the game lists %d nations%s:", (int)g_side, k, all ? " and all" : ""); for (int i = 0; i < k; ++i) Log(" %d", (int)id[i]); Log(", chosen %d, before %d\r\n", (int)CHOSEN(list), (int)want); }
+    if (!n || !all) return false;
     DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), count = At(row + 0xc), code = At(row + 8);
-    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); for (int i = 0; i < k; ++i) if (id[i] > count + others) return false; // countries first, then coalitions
-    DWORD now = CHOSEN(list); int at = 0; for (int i = 0; i < k; ++i) if (id[i] == now) at = i;
+    const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); if (!count || count + others > 32) return false; k = 0; for (DWORD i = 1; i <= count + others; ++i) id[k++] = i; // countries first, then coalitions: all that this side has in the mod
+    DWORD now = want ? want : CHOSEN(list); int at = 0; for (int i = 0; i < k; ++i) if (id[i] == now) at = i;
     CLEAR(list); for (int i = 0; i < k; ++i) Add(list, id[i], Name(id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1)));
     static int said; if (++said <= 6) for (int i = 0; i < k; ++i) Log("specs: side %d offers %s\r\n", (int)g_side, id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1));
     PICK(list, nullptr, at); LOCK(list, nullptr, k == 1); At(w + 0xcc) = id[at]; return id[at] != now;
 }
+static DWORD g_want;
 static void Fill(DWORD w) {
-    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_pick[0] = g_pick[1] = 0; }
-    bool again = Nations(w); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = g_side != 0 || (code && !strcmp(code, "US")) || id > At(row + 0xc); }
+    DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; }
+    bool again = Nations(w, g_want); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = g_side != 0 || (code && !strcmp(code, "US")) || id > At(row + 0xc); }
     if (!g_marines) for (DWORD& k : g_pick) if (k == 3) k = 0; DWORD type = At(w + 0xd0), list[2] = {At(w + 0xe4), g_second};
     CLEAR(type); Add(type, 0, Name("DS_UNSPEC")); Add(type, 1, Name("DS_SPEC")); PICK(type, nullptr, g_mode ? 1 : 0); LOCK(type, nullptr, 0); HEAR(type, nullptr, g_listen);
     for (int k = 0; k < 2; ++k) {
@@ -170,7 +172,7 @@ static void Fill(DWORD w) {
     if (again) *(BYTE*)(w + 0xf8) = 1;
 }
 static void __fastcall Refill(DWORD w) {
-    bool dirty = *(BYTE*)(w + 0xf8) != 0; REFILL(w); if (!g_rows || w != g_window || !g_second) return;
+    bool dirty = *(BYTE*)(w + 0xf8) != 0; g_want = g_window && w == g_window && dirty ? CHOSEN(At(w + 0xbc)) : 0; REFILL(w); if (!g_rows || w != g_window || !g_second) return;
     if (dirty) Fill(w); if (g_settle) { --g_settle; LAY_OUT(At(w + 0x98), nullptr, 0); } // the window's height follows the texts
 }
 // While the window is built: the era row gets two lists side by side instead of one.

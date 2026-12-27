@@ -11,7 +11,7 @@
 static const int PLACES = 5, SHOTS = 8; static const DWORD FIRE = 2;
 struct Way { int n; float p[PLACES][2]; bool own; float goal[2]; }; // own: this missile has its own attack marker, sent apart from the order
 struct Rack { DWORD id; Way next[SHOTS], way[SHOTS]; int count, taken, mine[SHOTS], quota; bool hold, seen; float aim[2]; int last; float close; }; static Rack R[64]; // one per launcher, by unit number
-static DWORD g_rack_kind[16]; static int g_rack_points[16], g_rack_kinds; static bool g_rack_live[16]; // live: the player may take over the missile in flight
+static DWORD g_rack_kind[64]; static int g_rack_points[64], g_rack_kinds; static bool g_rack_live[64]; // live: the player may take over the missile in flight
 static bool RackUnit(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; if (!d) return false; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return true; return false; }
 static bool LiveOf(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return g_rack_live[i]; return false; }
 static int PointsOf(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return g_rack_points[i]; return 0; }
