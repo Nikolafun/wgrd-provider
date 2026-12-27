@@ -1,4 +1,4 @@
-# WGRD provider 0.67.0-test
+# WGRD provider 0.67.1-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    01008c5111674c3580a878b798688a700d6ac734014ca9802f777c556d8fa104
+    838b96071039871dfaea2a8603f9fe4db98963fa6359a0052f6a0a088e3bfb6a
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -227,6 +227,8 @@ Once a step the game looks which units give up (0xbf6370, called at 0xbdb2a9). I
 ### Tab
 
 With several units selected, Tab (or the key chosen in the options) gives the orders to one card of the group after the other, Shift + Tab goes back, after the last one the whole group has them again (src/view.h). A card is a company: all vehicles bought together. A selection of one company has no cards, there Tab goes through its vehicles. It uses the game's own selection inside the selection (s + 0x30): orders take it when it is not empty (0x1318dc0). The game empties it whenever it copies the selection (0x9b0ab0, hooked); the DLL puts it back until something else is selected. The selection exists only on the player's own computer and orders are sent by the game as always, so other players' games see nothing of it.
+
+When Tab is pressed while the game waits for a place to fire at (order 2 of the manager 0x51a500), that order is begun anew for the picked units (0x1358d50): the game keeps the list of units from its beginning, also for the lines it draws.
 
 The group panel stays while a card is picked, with the panel of the picked units below it. The group panel wants ids of companies, not of units: 0x11f2080 turns one into the other (entry +0x138 of the interface, id at +0x18). The game marks a card only when all its units are picked (0x11e39d5).
 
