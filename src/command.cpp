@@ -666,7 +666,7 @@ static bool On() {
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
-    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
+    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
     Log("missile launcher angle %s\r\n", Call(PITCH_CALL, PITCH_FN, (void*)&Pitch, nullptr) ? "on" : "off: unexpected game version");
     Log("spread of howitzers at the mouse %s\r\n", Call(SPREAD_CALL, SPREAD_FN, (void*)&Spread, nullptr) ? "on" : "off: unexpected game version");
     Log("missiles as targets %s\r\n", Kinds() ? "on" : "off: unexpected game version");

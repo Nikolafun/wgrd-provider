@@ -1,6 +1,7 @@
 #include "common.h"
 #include "rain.h"
 #include "lights.h"
+#include "los.h"
 // Time of day and weather. Picture only: the simulation is read, never changed, so it cannot disturb multiplayer.
 // When a map is loaded the game copies one of its own light presets (sun, two back lights, ambient light, haze, fog) and a colour preset into two live
 // objects that are read anew for every picture. This file blends between those presets while the battle runs and changes the sky mesh. The direction of the sun
@@ -189,6 +190,56 @@ static void Lamps(DWORD to) {
     int wanted; const int n = LampBuild(g_lamp, count, v, share, 1 - 0.35f * g_rain, point, number, wanted); Triangles(to, tool, v.width, v.height, point, n * LAMP_POINTS, number, n * LAMP_NUMBERS);
     static DWORD told; const DWORD now = GetTickCount(); if (now - told > 30000) { told = now; Log("lights: %d of %d drawn, %d on the screen, camera %d,%d,%d\r\n", n, count, wanted, (int)eye[0], (int)eye[1], (int)eye[2]); }
 }
+// ---- line of sight, while L is held ---- see los.h. The grid is read from the map once, in the simulation's thread as with the lights, a few milliseconds per step, first around the mouse, and then kept in
+// wgrd_data\\sight_<map>.bin. It only reads, and nothing of the battle depends on it. Smoke is not in it, and what the player's units really see is still up to the game.
+static LosMap g_los; static short* g_los_ground; static unsigned char *g_los_top, *g_los_done; static int g_los_tiles[2], g_los_left, g_los_next; static DWORD g_los_world; static volatile bool g_los_held, g_los_full; static float g_los_at[2]; static const int TILE = 32;
+struct LosFile { DWORD sign, key; int nx, ny; float cell; }; static const DWORD LOS_SIGN = 0x31534f4c;
+static bool LosKept(bool write) {
+    wchar_t name[48], path[MAX_PATH]; wsprintfW(name, L"wgrd_data\\sight_%08x.bin", g_lamp_key); if (!Beside(name, path)) return false; DWORD n = 0; const DWORD all = g_los.nx * g_los.ny; LosFile h = {LOS_SIGN, g_lamp_key, g_los.nx, g_los.ny, g_los.cell}, was; bool good = false;
+    const HANDLE f = CreateFileW(path, write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ, nullptr, write ? CREATE_ALWAYS : OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return false;
+    if (write) good = WriteFile(f, &h, sizeof h, &n, nullptr) && WriteFile(f, g_los_ground, all * 2, &n, nullptr) && WriteFile(f, g_los_top, all, &n, nullptr);
+    else good = ReadFile(f, &was, sizeof was, &n, nullptr) && n == sizeof was && !memcmp(&was, &h, sizeof h) && ReadFile(f, g_los_ground, all * 2, &n, nullptr) && n == all * 2 && ReadFile(f, g_los_top, all, &n, nullptr) && n == all;
+    CloseHandle(f); if (write && !good) DeleteFileW(path); return good;
+}
+static unsigned char LosTop(const float* at) { // what stands here? From the game's own table of grounds: height, whether it blocks the view, how well it hides
+    static struct { DWORD key; unsigned char top; } K[40]; static int n; static DWORD was; const DWORD all = *(DWORD*)0x2026174u; DWORD key = 0; if (!all || !((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(at, &key, 0, 0)) return 0; if (all != was) { was = all; n = 0; }
+    for (int i = 0; i < n; ++i) if (K[i].key == key) return K[i].top; const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xab06f0u)(all, nullptr, key); BYTE b[0x70]; unsigned char top = 0; int kind = 0;
+    if (o && Rd(o, b, sizeof b)) { const float high = *(float*)(b + 0x48), hides = *(float*)(b + 0xc); kind = *(int*)(b + 0x6c); if (high > 1 && high < 60 && kind != 132 && kind != 140 && kind != 148) top = b[0x56] ? (unsigned char)(128 + high * 2) : hides >= 4 ? (unsigned char)(high * 2) : 0; } // 132, 140, 148: smoke
+    static int said; if (++said <= 60) Log("  sight: ground %d, %d half metres%s\r\n", kind, top & 127, top & 128 ? ", a wall" : ""); if (n < 40) K[n++] = {key, top}; return top;
+}
+static void LosStep() {
+    const DWORD w = *(DWORD*)WORLD, land = w ? *(DWORD*)(w + 0x28) : 0; if (!g_lights || !land || g_lamp_world != w) return; static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every);
+    if (g_los_world != w) { // a new map. The picture is drawn between two steps, never at the same time as this; g_los_full and the unknown cells keep it away until the grid is there
+        g_los_world = 0; g_los_full = false; if (g_los_ground) { VirtualFree(g_los_ground, 0, MEM_RELEASE); g_los_ground = nullptr; } const float* m = (const float*)(land + 4); float cell = 1100; int nx, ny;
+        for (;; cell *= 1.15f) { nx = (int)((m[2] - m[0]) / cell); ny = (int)((m[3] - m[1]) / cell); if ((double)nx * ny < 2.6e6) break; } if (nx < 64 || ny < 64) return;
+        const DWORD all = nx * ny; g_los_tiles[0] = (nx + TILE - 1) / TILE; g_los_tiles[1] = (ny + TILE - 1) / TILE; g_los_left = g_los_tiles[0] * g_los_tiles[1]; g_los_next = 0; g_los_ground = (short*)VirtualAlloc(nullptr, all * 3 + g_los_left, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); if (!g_los_ground) return;
+        g_los_top = (unsigned char*)(g_los_ground + all); g_los_done = g_los_top + all; g_los = {g_los_ground, g_los_top, nx, ny, m[0], m[1], cell}; const bool kept = LosKept(false); if (kept) { g_los_left = 0; g_los_full = true; } else for (DWORD i = 0; i < all; ++i) g_los_ground[i] = LOS_NONE;
+        g_los_world = w; Log("sight: grid %d x %d, cell %d, %s\r\n", nx, ny, (int)cell, kept ? "known from an earlier battle" : "new");
+    }
+    if (!g_los_left) return; if (!g_los_held && (int)g_grid_at < g_all && g_lamps < LAMPS) return; // the lights first
+    QueryPerformanceCounter(&a); const int most = g_los_held ? 40 : 8; static int steps, spent; ++steps;
+    do {
+        int t = -1; if (g_los_held) { // the nearest unknown tile
+            const int cx = (int)((g_los_at[0] - g_los.x0) / g_los.cell) / TILE, cy = (int)((g_los_at[1] - g_los.y0) / g_los.cell) / TILE, wide = (int)(LOS_REACH / g_los.cell) / TILE + 2; int best = 1 << 30;
+            for (int y = cy - wide; y <= cy + wide; ++y) for (int x = cx - wide; x <= cx + wide; ++x) if (x >= 0 && y >= 0 && x < g_los_tiles[0] && y < g_los_tiles[1] && !g_los_done[y * g_los_tiles[0] + x]) { const int d = (x - cx) * (x - cx) + (y - cy) * (y - cy); if (d < best) { best = d; t = y * g_los_tiles[0] + x; } }
+        }
+        if (t < 0) { while (g_los_next < g_los_tiles[0] * g_los_tiles[1] && g_los_done[g_los_next]) ++g_los_next; if (g_los_next >= g_los_tiles[0] * g_los_tiles[1]) { g_los_left = 0; break; } t = g_los_next; }
+        const int x0 = t % g_los_tiles[0] * TILE, y0 = t / g_los_tiles[0] * TILE; for (int y = y0; y < y0 + TILE && y < g_los.ny; ++y) for (int x = x0; x < x0 + TILE && x < g_los.nx; ++x) {
+            alignas(16) float at[4] = {g_los.x0 + (x + 0.5f) * g_los.cell, g_los.y0 + (y + 0.5f) * g_los.cell, 0, 0}; const float g = GroundAt(at) / 16; const int i = y * g_los.nx + x; g_los_top[i] = LosTop(at); g_los_ground[i] = (short)(g < -32000 ? -32000 : g > 32000 ? 32000 : g); }
+        g_los_done[t] = 1; --g_los_left; QueryPerformanceCounter(&b);
+    } while (g_los_left > 0 && (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < most);
+    QueryPerformanceCounter(&b); spent += (int)((b.QuadPart - a.QuadPart) * 1000 / every.QuadPart); if (!g_los_left) { g_los_full = true; const bool kept = LosKept(true); Log("sight: grid ready after %d steps, %d ms%s\r\n", steps, spent, kept ? ", kept" : ""); steps = spent = 0; }
+}
+static void Sight(DWORD to) { // interface thread, in every picture
+    static float show, at[2]; static DWORD last, since; static bool drawn; static int said; const DWORD now = GetTickCount(), past = now - last; last = now; DWORD pid = 0; GetWindowThreadProcessId(GetForegroundWindow(), &pid);
+    const bool key = pid == GetCurrentProcessId() && GetAsyncKeyState('L') < 0 && GetAsyncKeyState(VK_CONTROL) >= 0 && GetAsyncKeyState(VK_MENU) >= 0 && g_los_world && g_los_world == *(DWORD*)WORLD; if (!key) since = now; const bool on = key && now - since > 140; // a letter typed into the chat is shorter
+    g_los_held = on; if (!g_los_world || g_los_world != *(DWORD*)WORLD) { show = 0; drawn = false; return; } if (!on && show <= 0) { drawn = false; return; }
+    RECT r; POINT p; if (!g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) { if (on && ++said <= 3) Log("sight: no camera fits\r\n"); return; }
+    float spot[2]; if (on && GetCursorPos(&p) && ScreenToClient(g_window, &p) && LosSpot(g_los, v, eye, (float)p.x, (float)p.y, spot)) { at[0] = spot[0]; at[1] = spot[1]; g_los_at[0] = at[0]; g_los_at[1] = at[1]; } else if (!drawn) return;
+    static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a); const float step = (past > 100 ? 100 : past) * 0.001f; if (!LosLook(g_los, at[0], at[1], drawn ? LosPart(step / (step + 0.045f)) : 1)) return; drawn = true;
+    show += on ? step * 9 : -step * 9; show = LosPart(show); if (show <= 0) return; static RainPoint point[LOS_POINTS]; static unsigned number[LOS_NUMBERS]; int numbers; const int points = LosBuild(g_los, v, at[0], at[1], show, point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers);
+    QueryPerformanceCounter(&b); static DWORD told; if (now - told > 5000 && ++said <= 60) { told = now; Log("sight: from %d,%d, %d triangles, %d us\r\n", (int)at[0], (int)at[1], numbers / 3, (int)((b.QuadPart - a.QuadPart) * 1000000 / every.QuadPart)); }
+}
 static void Rain(DWORD to) {
     static RainPoint point[RAIN_SHOWN * 5]; static unsigned number[RAIN_SHOWN * 12]; static DWORD tool; static float share = 1; static int said; static LARGE_INTEGER every;
     RainView v; RECT r; if (!g_seen || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return;
@@ -206,7 +257,7 @@ static void Rain(DWORD to) {
 using namespace weather;
 void WeatherStep(int now, DWORD dice) { // once per simulation step, five times a second; dice: made of the places of all units
     if (!g_on || !g_live) return;
-    LampStep(); if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
+    LampStep(); LosStep(); if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
     if (g_change && now % 1800 == 0 && now - g_from > 100) { // every six minutes
         dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && d >= 72; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
         static int said; if (++said <= 200) Log("weather: step %d, %s next (dice %d)\r\n", now, wet ? "rain" : g_cloud_to > 0 ? "clouds" : "clear sky", d);
@@ -234,7 +285,7 @@ void WeatherPump() { // while the game reads its keyboard and mouse, between two
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }
