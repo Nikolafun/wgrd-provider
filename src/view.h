@@ -64,7 +64,8 @@ static const DWORD CHOICE_SLOT = 0x1a0185cu + 8, CHOICE_FN = 0x11f9e90u; static 
 static const Ids* TabUnit(DWORD view) { // the whole selection while a single card of it is picked
     const DWORD s = SelectionOf(view); if (!s || !g_view || s != SelectionOf(g_view) || !Hold_(s)) return nullptr; return (const Ids*)(s + 0x10);
 }
-typedef void (__fastcall *Part)(DWORD, void*); typedef void (__fastcall *Part1)(DWORD, void*, DWORD); static const float RAISE = 190; // height of the unit's panel with the gap below it, in the units of the interface
+typedef void (__fastcall *Part)(DWORD, void*); typedef void (__fastcall *Part1)(DWORD, void*, DWORD); static float g_raise; // how far the group goes up, in the units of the interface (the screen is 1200 high)
+static float Raise(int cards) { int rows = (cards + 4) / 5; if (rows > 4) rows = 4; return rows * 49.2f - 63; } // the game's room for the group holds four rows of five cards and is filled from the top; the last row used then stands 10 above the panel of the unit
 static float* Sizes(DWORD part) { return (float*)(part + 0x6c); } // 4, 5: width and height, 6, 7: shift, 12..15: which point of the part lies on which point of its parent, 0..1
 static DWORD Room(DWORD bytes) { return ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD))0x528c00u)(1, bytes, 1, *(DWORD*)0x1d6b084u); }
 static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
@@ -77,11 +78,11 @@ static void __fastcall ChoiceDraw(DWORD self, void* edx, DWORD context) {
         const DWORD had = group ? 2 : unit ? 1 : 0, a_ = Room(0x114), b_ = a_ ? Room(0x1a8) : 0; if (!b_) { ((Part1)CHOICE_FN)(self, edx, context); return; }
         unit = group = 0; const DWORD g = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0x11d2d80u)(a_, nullptr, screen); ((Part1)0x11ec240u)(self, nullptr, g); group = mine = g; // it empties the parent first and puts a frame around the panel
         const DWORD u = ((DWORD (__fastcall*)(DWORD, void*, DWORD, DWORD))0x11d3680u)(b_, nullptr, screen, 1), last = *(DWORD*)(self + 0x54), first = *(DWORD*)(self + 0x58); const bool now = first && first != self + 0x54; late = !now; float *a = Sizes(self), *p = Sizes(u);
-        a[5] += RAISE; if (now) { const DWORD frame = first - 8; float* f = Sizes(frame); f[7] -= RAISE * f[15]; ((Part1)0x10c11a0u)(frame, nullptr, 0); } p[7] -= 20; // 20: the gap that the game leaves below it
+        g_raise = Raise(cards_n); a[5] += g_raise; if (now) { const DWORD frame = first - 8; float* f = Sizes(frame); f[7] -= g_raise * f[15]; ((Part1)0x10c11a0u)(frame, nullptr, 0); } p[7] -= 20; // 20: the gap that the game leaves below it
         ((void (__fastcall*)(DWORD, void*, DWORD, int))0x10c3270u)(self, nullptr, u, -1); unit = u; ((Part1)0x10c11a0u)(self, nullptr, 0); ((Part1)0x12059b0u)(screen, nullptr, 1);
         if (++said <= 10) Log("tab: group and unit panel, before %d, frame %s, last %d, parent %d x %d, unit %d x %d\r\n", had, now ? "there" : "comes later", last != first, (int)a[4], (int)a[5], (int)p[4], (int)p[5]);
     }
-    else if (late) { const DWORD first = *(DWORD*)(self + 0x58); if (first && first != self + 0x54) { late = false; float* f = Sizes(first - 8); f[7] -= RAISE * f[15]; ((Part1)0x10c11a0u)(first - 8, nullptr, 0); } }
+    else if (late) { const DWORD first = *(DWORD*)(self + 0x58); if (first && first != self + 0x54) { late = false; float* f = Sizes(first - 8); f[7] -= g_raise * f[15]; ((Part1)0x10c11a0u)(first - 8, nullptr, 0); } }
     const DWORD whole[2] = {(DWORD)cards, (DWORD)cards_n}; ((Part1)0x11ddc90u)(group, nullptr, (DWORD)whole); static DWORD now_[256]; const int len = StepLength(g_ring_at); memcpy(now_, g_ring_ + g_ring_from[g_ring_at], len * 4); g_tab_list[0] = (DWORD)now_; g_tab_list[1] = len; ((Part1)0x11de550u)(unit, nullptr, (DWORD)g_tab_list); // the group copies its list
     ((Part1)0x10c4b90u)(self, nullptr, context);
 }
