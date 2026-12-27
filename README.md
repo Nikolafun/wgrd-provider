@@ -1,4 +1,4 @@
-# WGRD provider 1.59.2-test
+# WGRD provider 1.60.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    c0628abd97831d0bae7dbcea9f79e808734b49fb7648cc0039f314ddca9b6460
+    4a1ba64749bf38341d18750eb223a75eb53f8fcb33a75c9dac0c684d15306de9
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -193,7 +193,7 @@ With Caps Lock on, an order for a place carries one more bit in the mark that gr
 Guided shells: a howitzer can carry them as a second weapon with its own stock. A shell in an arc with a spread of 1.5 units or less in the mod's data counts as one. With Caps Lock on the next order takes the guided shells, without it the normal ones; the weapon that has to wait gets a copy of its data with a range of zero. The line at the mouse then shows how many guided shells are left.
 
 Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it blows up in the air and hurts nothing; one that is about to hit still does. All players need the same number.
-`Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target. `Points = -2` does the same high up (1400 m), like the old supersonic P-35: quick, but easy to see and to shoot at.
+`Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target. `Points = -2` does the same high up (2300 m), like the old supersonic P-35: quick, but easy to see and to shoot at. It comes down in a long soft curve and flies the last part low and almost twice as fast; one with a `Maxspeed` above 80000 (3M44) longer, lower and faster. Every cruise missile dives on its target in a parabola. Missiles from launchers land somewhere in a circle around their marker: `DispersionAtMinRange` and `DispersionAtMaxRange` of their ammunition.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
 All other missiles of such launchers fly low: 26000 above the ground, they follow it and the route, and dive from close by. One from a plane goes down to that height, one from a truck climbs out of its tube first.
 

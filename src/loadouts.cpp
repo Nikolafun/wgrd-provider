@@ -195,6 +195,11 @@ static bool OpenDeck(Deck& d) {
     if (!Rd(data + 0x28, &first, 4) || !Rd(data + 0x2c, &n, 4) || n > 200 || (n && !first)) return false;
     d.card = (Card*)first; d.count = (int)n; return true;
 }
+// Not every loadout comes with every veterancy (MaxDeployableAmount: five numbers, 0 = not offered). The card keeps its veterancy if it can, else the nearest one, the lower one first.
+static DWORD Rank(DWORD unit, DWORD rank) {
+    DWORD list = 0, n = 0; int v[5]; if (!Rd(unit + 0xe8, &list, 4) || !Rd(unit + 0xec, &n, 4) || n != 5 || !list || !Rd(list, v, 20) || rank > 4 || v[rank] > 0) return rank;
+    for (int by = 1; by < 5; ++by) { if ((int)rank - by >= 0 && v[rank - by] > 0) return rank - by; if (rank + by < 5 && v[rank + by] > 0) return rank + by; } return rank;
+}
 // Puts the picked loadout into the deck when the card limit is used up. With a free card nothing in the deck changes:
 // the player can then add the new loadout as a second card.
 static void SwapCard(int menu, int from, int to) {
@@ -202,7 +207,7 @@ static void SwapCard(int menu, int from, int to) {
     int used = 0, hit = -1; bool exact = false; const Menu& e = M[menu];
     for (int i = 0; i < d.count; ++i) if (MenuOf(d.card[i].unit) == menu) { ++used; if (!exact) { hit = i; exact = from >= 0 && d.card[i].unit == e.unit[from]; } }
     if (hit < 0 || used < (int)*(DWORD*)(e.unit[to] + 0x90)) { Log("deck: %d card(s), not changed\r\n", used); return; }
-    d.card[hit].unit = e.unit[to]; ++*(DWORD*)(d.manager + 0x10); Log("deck: card %d changed\r\n", hit);
+    d.card[hit].unit = e.unit[to]; const DWORD rank = Rank(e.unit[to], d.card[hit].rank); const bool other = rank != d.card[hit].rank; d.card[hit].rank = rank; ++*(DWORD*)(d.manager + 0x10); Log("deck: card %d changed%s\r\n", hit, other ? ", with another veterancy" : "");
 }
 // The same for the transport of the selected unit.
 static void SwapRide(int menu, int from, int to) {
