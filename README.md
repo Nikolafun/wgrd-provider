@@ -1,4 +1,4 @@
-# WGRD provider 1.55.1-test
+# WGRD provider 1.56.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -44,7 +44,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -55,7 +55,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    7724b73994f6588dcb78d67399facc51f2bce210588ba586150046893d1c0ea0
+    887f68f7db62a8e224f94f2b2f0133fafaa9e0ddbb0e3e096883e7c4f62bbef8
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -189,7 +189,7 @@ With Caps Lock on, an order for a place carries one more bit in the mark that gr
 Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it blows up in the air and hurts nothing; one that is about to hit still does. All players need the same number.
 `Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
-Missiles from a plane (launched more than 20000 above the ground) fly low: they go down to 26000 above the ground, follow it and the route, and dive from close by.
+All other missiles of such launchers fly low: 26000 above the ground, they follow it and the route, and dive from close by. One from a plane goes down to that height, one from a truck climbs out of its tube first.
 
 ## Effects (src/command.cpp, Look)
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.

@@ -151,7 +151,7 @@ static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh
 static bool Board(Arc* a, const float* p) {
     if (!g_rack_kinds) return false; const Arr all = Active(PLACE); const DWORD mine = Unit(a->id), owner = mine ? Player(mine) : 0; DWORD best = 0; float close = 20000.0f * 20000.0f;
     for (DWORD i = 0; i < all.count; ++i) { const DWORD at = all.at[i], unit = at ? Unit(*(DWORD*)(at + 8)) : 0; if (!RackUnit(unit) || Player(unit) != owner) continue; const float x = *(float*)(at + 0x30) - p[0], y = *(float*)(at + 0x34) - p[1], q = x * x + y * y; if (q < close) { close = q; best = *(DWORD*)(at + 8); } }
-    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall && p[2] - Ground(p) > 20000; Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
+    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall; /* also from a truck: it climbs out of the tube and then flies low */ Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
 static void Follow(Arc* a, DWORD m, const float* p, bool fresh, float top) { // the way of a planned missile; the player's orders do not reach it
@@ -315,7 +315,7 @@ static const float FALL = 1.5f, HIGHEST = 230000, LOW = 26000, LOOK = 26000;
 static void Straight(Arc* a, const float* p, bool fresh, const float* nose, float top) {
     const float* to = a->now.p; const bool move = a->now.move; float x = to[0] - p[0], y = to[1] - p[1], *d = a->d; const float r = Root(x * x + y * y), high = p[2] - to[2] + (move ? 104000 : 0); if (r > 1) { x /= r; y /= r; } else { x = d[0]; y = d[1]; }
     if (fresh) {
-        const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); a->speed = a->low ? top * 0.5f : top * 0.05f; if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } d[2] = a->low ? -0.1f : LAUNCH;
+        const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); const bool truck = p[2] - Ground(p) < 20000; a->speed = a->low && !truck ? top * 0.5f : top * (a->low ? 0.15f : 0.05f); if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } d[2] = a->low && !truck ? -0.1f : LAUNCH;
         float peak = r * 0.3f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true;
         static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)LOW);
     }

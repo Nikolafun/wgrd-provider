@@ -12,8 +12,8 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 256, PANELS = 64, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
-static int PanelOf(int menu) { return menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower
+static const int MENUS = 256, PANELS = 96, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static int PanelOf(int menu) { return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
@@ -290,7 +290,8 @@ struct View {
 };
 static View g_view[2] = {{0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}, {0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}};
 static int PanelAt(DWORD p, int& w) { // number of the panel; w: 1 for the lower ones, which belong to the transport
-    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32 || f[0] != 356 + m / 16.0f) return -1;
+    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1;
+    if (f[0] == 356 + m / 16.0f + 1 / 32.0f) { w = 0; return f[1] == 455.5f ? m + 64 : -1; } if (f[0] != 356 + m / 16.0f) return -1;
     if (f[1] == 513.5f) { w = 1; return m + 32; }
     w = 0; return f[1] == 455.5f || f[1] == 368.5f ? m : -1;
 }
