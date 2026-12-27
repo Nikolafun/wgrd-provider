@@ -117,7 +117,7 @@ struct Goal { float p[3]; DWORD unit, mode; bool move; };
 static const float MARK = 256, MARK_X = 77, MARK_Y = 179;
 static float Down(float v) { int i = (int)v; return (float)(i > v ? i - 1 : i); }
 static bool Marked(const float* p) { const float x = p[0] - Down(p[0] / MARK) * MARK - MARK_X, y = p[1] - Down(p[1] / MARK) * MARK - MARK_Y; return x > -2 && x < 2 && y > -2 && y < 2; }
-struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; }; static Arc A[32];
+struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level; }; static Arc A[64];
 static float Root(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
 static DWORD Of(DWORD kind, DWORD id) { return Of(Active(kind), id); }
 // It is heavy: it leaves the launcher slowly, needs some seconds to its full speed, starts and ends a turn gradually and turns at most TURN
@@ -151,7 +151,7 @@ static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh
 static bool Board(Arc* a, const float* p) {
     if (!g_rack_kinds) return false; const Arr all = Active(PLACE); const DWORD mine = Unit(a->id), owner = mine ? Player(mine) : 0; DWORD best = 0; float close = 20000.0f * 20000.0f;
     for (DWORD i = 0; i < all.count; ++i) { const DWORD at = all.at[i], unit = at ? Unit(*(DWORD*)(at + 8)) : 0; if (!RackUnit(unit) || Player(unit) != owner) continue; const float x = *(float*)(at + 0x30) - p[0], y = *(float*)(at + 0x34) - p[1], q = x * x + y * y; if (q < close) { close = q; best = *(DWORD*)(at + 8); } }
-    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall; /* also from a truck: it climbs out of the tube and then flies low */ Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
+    if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall; a->level = PointsOf(home) == -2 ? 104000.0f : 0; /* also from a truck: it climbs out of the tube and then flies low */ Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
 static void Follow(Arc* a, DWORD m, const float* p, bool fresh, float top) { // the way of a planned missile; the player's orders do not reach it
@@ -317,7 +317,7 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
     if (fresh) {
         const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); const bool truck = p[2] - Ground(p) < 20000; a->speed = a->low && !truck ? top * 0.5f : top * (a->low ? 0.15f : 0.05f); if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } d[2] = a->low && !truck ? -0.1f : LAUNCH;
         float peak = r * 0.3f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true;
-        static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)LOW);
+        static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)(a->level > 0 ? a->level : LOW));
     }
     float flat = Root(d[0] * d[0] + d[1] * d[1]); if (flat < 0.02f) flat = 0.02f; const float hx = d[0] / flat, hy = d[1] / flat, was = d[2] / flat; float c = hx * x + hy * y, q = hx * y - hy * x; const float along = c;
     if (a->low && !a->planned && !move && along < 0.7f) { const float round = a->speed * STEP / 0.12f, side = q < 0 ? -round : round, u = r * q - side, v = r * c; if (u * u + v * v < round * round * 1.1f) a->away = true; if (r > 2.7f * round) a->away = false; if (a->away) { c = 1; q = 0; } } else a->away = false; /* too close to turn onto it: on, straight ahead, and round from farther away */
@@ -325,7 +325,7 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
     const float gx = hx * c - hy * q, gy = hy * c + hx * q; float s;
     if (a->fall) { s = r > 1 ? -high / r + a->curve * r / 2 : -20; if (along < 0.7f && s < 0.6f) s = 0.6f; if (s > LAUNCH) s = LAUNCH; }
     else if (!move && (r < 45000 || high > r) && along > 0.7f) s = r > 1 ? -high / r : -20;
-    else { const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); s = ((g1 > g0 ? g1 : g0) + LOW - p[2]) / 40000; if (s < -0.7f) s = -0.7f; if (s > 0.8f) s = 0.8f; if (s > was + 0.12f) s = was + 0.12f; if (s < was - 0.12f) s = was - 0.12f; }
+    else { const float ahead[3] = {p[0] + gx * LOOK, p[1] + gy * LOOK, 0}; const float g0 = Ground(p), g1 = Ground(ahead); s = ((g1 > g0 ? g1 : g0) + (a->level > 0 ? a->level : LOW) - p[2]) / 40000; if (s < -0.7f) s = -0.7f; if (s > 0.8f) s = 0.8f; if (s > was + 0.12f) s = was + 0.12f; if (s < was - 0.12f) s = was - 0.12f; }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
     const float drop = a->fall && s < 0 ? (s > -1 ? -s : 1) : 0, limit = a->fall ? top * FALL * (1 + 0.9f * drop) / (n < 0.3f ? 0.3f : n) : top, more = top * 0.02f + a->speed * 0.14f; float room = limit;
     if (a->low && (move || r > 40000)) for (const auto& t : A) if (t.id && t.low && (t.id & 0xffff) < (a->id & 0xffff) && t.seen >= a->seen && t.seen - a->seen < 3) { const float u = t.at[0] - p[0], v = t.at[1] - p[1]; if (u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } // two in one place: the later one drops back
@@ -654,7 +654,7 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
 }
 }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
-    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 64; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -1 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
+    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 64; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -2 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
     int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
 }
 int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return command::Click(policy, at, queue, to); }

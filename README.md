@@ -1,4 +1,4 @@
-# WGRD provider 1.57.0-test
+# WGRD provider 1.57.1-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -55,7 +55,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    841844f444294883aec79d597fb3429849af98a5114d9cec35fbabb48796ffd2
+    cc05b1b7957d072230945a8e09ade98b207b43f8fc4bacab7e0d2f15d70a11d4
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -189,7 +189,7 @@ With Caps Lock on, an order for a place carries one more bit in the mark that gr
 Guided shells: a howitzer can carry them as a second weapon with its own stock. A shell in an arc with a spread of 1.5 units or less in the mod's data counts as one. With Caps Lock on the next order takes the guided shells, without it the normal ones; the weapon that has to wait gets a copy of its data with a range of zero. The line at the mouse then shows how many guided shells are left.
 
 Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it blows up in the air and hurts nothing; one that is about to hit still does. All players need the same number.
-`Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target.
+`Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target. `Points = -2` does the same high up (1400 m), like the old supersonic P-35: quick, but easy to see and to shoot at.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
 All other missiles of such launchers fly low: 26000 above the ground, they follow it and the route, and dive from close by. One from a plane goes down to that height, one from a truck climbs out of its tube first.
 

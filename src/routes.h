@@ -2,7 +2,7 @@
 // Planning: button "fire position". One click = one missile. There are never more clicks than missiles left in the selected launchers (SHOTS at most); with the
 // last one the launchers start, a right click starts earlier. Another click on a target sends one more missile there. Shift + click before a target: up to
 // Points places on the way of that missile. A right click after such places takes the last one back. Several launchers take turns; one without a missile stays put.
-// Points = 0: a ballistic missile, it flies no route. Points = -1: a cruise missile without a programmed route, it flies straight to its target.
+// Points = 0: a ballistic missile, it flies no route. Points = -1: a cruise missile without a programmed route, it flies straight to its target. Points = -2: the same, but it cruises high.
 // Such a missile needs no guidance and takes no orders. Steerable missiles of other launchers are not touched.
 //
 // On the way to the other computers: every order has a second point that only lines of units use. Each place of a route travels as a copy of the
