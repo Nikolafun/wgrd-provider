@@ -28,7 +28,7 @@ typedef DWORD (__fastcall* ListFn)(void* memory, void*, DWORD, DWORD, DWORD styl
 typedef DWORD (__fastcall* FrameFn)(DWORD frame);                                  static const FrameFn FRAME = (FrameFn)0x5cb300;
 typedef void (__fastcall* PutFn)(DWORD row, void*, DWORD child);                   static const PutFn PUT = (PutFn)0x10cb4c0;
 typedef DWORD (__fastcall* CountryFn)(DWORD map, void*, const DWORD* side);        static const CountryFn COUNTRIES = (CountryFn)0xbe1e90;
-typedef const char* (__fastcall* CodeFn)(const WORD* country);                     static const CodeFn CODE = (CodeFn)0x520310;
+typedef const char* (__fastcall* CodeFn)(const WORD* country);                     static const CodeFn CODE = (CodeFn)0x520310, UNION = (CodeFn)0x520350; // the short name of a nation, of a coalition: two tables with their own numbers
 typedef bool (__fastcall* HasFn)(DWORD list, void*, const Token* token);           static const HasFn HAS = (HasFn)0xbe1db0;
 typedef DWORD (__fastcall* EntryFn)(DWORD rules, void*, Token type);               static const EntryFn ENTRY = (EntryFn)0xbec550;
 typedef void (__fastcall* SetFn)(Text* to, void*, const Text* from);               static const SetFn SET = (SetFn)0x7329f0;
@@ -54,7 +54,7 @@ struct Choice { WORD country, coalition; DWORD x; Token type, era; };
 // The nations with specs. They share the two lists of the USA (0) and the USSR (1); only the USA has the Marines (place 2 of list 0).
 static int SideOf(const char* s) { static const struct { const char* code; int side; } N[] = {{"US", 0}, {"RFA", 0}, {"CAN", 0}, {"URSS", 1}, {"RDA", 1}, {"NK", 1}, {"NORAD", 0}, {"REDDRAG", 1}}; if (s) for (auto& n : N) if (!strcmp(s, n.code)) return n.side; return -1; }
 // Coalitions with specs: NORAD (USA and Canada) and SOVKOR (USSR and North Korea), which uses the game's place of the Red Dragons. A deck of a coalition has no country.
-static int Joint(const Choice* c) { return c->coalition ? SideOf(CODE(&c->coalition)) : -1; }
+static int Joint(const Choice* c) { return c->coalition ? SideOf(UNION(&c->coalition)) : -1; }
 static int Side(const Choice* c) { const int j = Joint(c); return j >= 0 ? j : c->country ? SideOf(CODE(&c->country)) : -1; }
 static const int PLACES = 6;
 static const SpecRow* Find(int side, int place) { for (int i = 0; i < g_rows; ++i) if ((int)P[i].side == side && (int)P[i].place == place) return P + i; return nullptr; }
@@ -147,7 +147,8 @@ static bool Nations(DWORD w) {
     DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), count = At(row + 0xc), code = At(row + 8);
     const DWORD more = COUNTRIES(At(0x203bfec) + 0x4c, nullptr, &g_side), others = At(more + 0xc); for (int i = 0; i < k; ++i) if (id[i] > count + others) return false; // countries first, then coalitions
     DWORD now = CHOSEN(list); int at = 0; for (int i = 0; i < k; ++i) if (id[i] == now) at = i;
-    CLEAR(list); for (int i = 0; i < k; ++i) Add(list, id[i], Name(CODE(id[i] > count ? (const WORD*)At(more + 8) + id[i] - 1 - count : (const WORD*)code + id[i] - 1)));
+    CLEAR(list); for (int i = 0; i < k; ++i) Add(list, id[i], Name(id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1)));
+    static int said; if (++said <= 6) for (int i = 0; i < k; ++i) Log("specs: side %d offers %s\r\n", (int)g_side, id[i] > count ? UNION((const WORD*)At(more + 8) + id[i] - 1 - count) : CODE((const WORD*)code + id[i] - 1));
     PICK(list, nullptr, at); LOCK(list, nullptr, k == 1); At(w + 0xcc) = id[at]; return id[at] != now;
 }
 static void Fill(DWORD w) {
@@ -214,7 +215,7 @@ static Token Free(int side, int which) { // a deck type that the first three spe
 static int Later(const PairRow* q) { // number of this pair among the later ones, or -1
     const int a = (int)q->first, b = (int)q->second, x = a < b ? a : b, y = a < b ? b : a; return y < 3 ? -1 : y == 3 ? x : y == 4 ? 4 + x : 9 + x;
 }
-static const char MARK[] = "EURO"; static bool Marked(const Choice* c) { if (Joint(c) >= 0) return c->country != 0; const char* m = c->coalition ? CODE(&c->coalition) : nullptr; return m && !strcmp(m, MARK); }
+static const char MARK[] = "EURO"; static bool Marked(const Choice* c) { if (Joint(c) >= 0) return c->country != 0; const char* m = c->coalition ? UNION(&c->coalition) : nullptr; return m && !strcmp(m, MARK); }
 static const DWORD WRITE_FN = 0xc0b760u;
 static DWORD __fastcall Write(DWORD self, void*, DWORD out, DWORD deck) {
     typedef DWORD (__fastcall* WriteFn)(DWORD, void*, DWORD, DWORD); Choice* c = (Choice*)(deck + 8); const Token type = c->type, era = c->era; const WORD coalition = c->coalition, country = c->country; const SpecRow *a = g_rows ? First(c) : nullptr, *b = a ? Second(c) : nullptr;
