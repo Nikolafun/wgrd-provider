@@ -41,10 +41,10 @@ static void Burst(const Gun& g, int shots) { if (g.stock && g.stock->part) { con
 // ---- every computer: an order for a place is carried out ----
 static const DWORD PLACE_CALL = 0xb3157eu, PLACE_FN = 0xb31620u; struct List { DWORD* at; DWORD count; };
 typedef DWORD (__cdecl *PlaceFn)(const List*, const List*, const float*, const float*, DWORD, DWORD, DWORD, DWORD, DWORD);
-static void Paced(const List* units, bool on); static void See(DWORD policy); static void Queued(const List* units, const List* targets, const float* a, DWORD how);
+static void Paced(const List* units, bool on); static void Hastes(const List* units, bool on); static void See(DWORD policy); static void Queued(const List* units, const List* targets, const float* a, DWORD how);
 static DWORD __cdecl TakePlace(const List* units, const List* targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e, DWORD f, DWORD g) {
-    int slot, x, y; bool ours = Unpack(b, slot, x, y); float plain[2] = {a[0], a[1]}; const bool pace = ours && slot == 61; if (pace) { ours = false; b = plain; }
-    if (!ours) { Queued(units, targets, a, c); Paced(units, pace); CargoOrder(units ? units->at : nullptr, units && !(targets && targets->count) ? units->count : 0, a); }
+    int slot, x, y; bool ours = Unpack(b, slot, x, y); float plain[2] = {a[0], a[1]}; const bool marked = ours && slot == 61, pace = marked && !(x & 2), hasty = marked && (x & 1); /* bits: 1 fast howitzers, 2 no group speed */ if (marked) { ours = false; b = plain; }
+    if (!ours) { Queued(units, targets, a, c); Paced(units, pace); Hastes(units, hasty); CargoOrder(units ? units->at : nullptr, units && !(targets && targets->count) ? units->count : 0, a); }
     if (g_rack_kinds) {
         int hit = 0; Rack* given[64]; static DWORD keep[64]; static List some; bool none[64] = {}, any[64] = {}; int from[64];
         for (int pass = 0; pass < 2; ++pass) { const Arr p = pass ? Idle(PLACE) : Active(PLACE); for (DWORD i = 0; i < p.count; ++i) { // on the map, then those that still wait for their first flight
@@ -131,10 +131,25 @@ static void Attach(DWORD* at) {
 }
 // ---- drawing: planned and flown routes of the player ----
 struct Leg { float a[2], b[2]; int kind; }; struct Piece { DWORD d; Leg at; }; static const int PIECES = 1600; static Piece Q[PIECES]; static DWORD g_piece_manager;
+static float Length(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
+// The first way starts at the missile or the plane, which moves all the time. Its pieces are cut from the far end on, along the line on which it was first seen, so that they stay
+// where they are and only the nearest one gets shorter. Cut from the moving end, every piece would be new in every picture, and that flickers.
+static struct Began { float end[2], start[2]; int kind; DWORD at; } g_seen[64];
+static const float* StartOf(const float* from, const float* to, int kind) {
+    const DWORD now = GetTickCount(); Began* free = g_seen; for (auto& q : g_seen) {
+        if (q.at && q.kind == kind && q.end[0] == to[0] && q.end[1] == to[1] && now - q.at < 3000) { // still near the old line, and on the way to its end?
+            const float x = to[0] - q.start[0], y = to[1] - q.start[1], u = from[0] - q.start[0], v = from[1] - q.start[1], len = x * x + y * y, along = u * x + v * y, off = u * y - v * x;
+            if (len > 0 && along > -0.0001f * len && along <= len && off * off < len * 1.6e7f) { q.at = now; return q.start; } free = &q; break;
+        }
+        if (now - q.at > now - free->at) free = &q;
+    }
+    *free = {{to[0], to[1]}, {from[0], from[1]}, kind, now ? now : 1}; return free->start;
+}
 static void Legs(const Show& s, Leg* l, int& n) {
     for (int i = 0; i + 1 < s.n; ++i) {
-        const float dx = s.p[i + 1][0] - s.p[i][0], dy = s.p[i + 1][1] - s.p[i][1], len = dx * dx + dy * dy; const int parts = len < 4e8f ? 1 : len < 1e10f ? 2 : len < 9e10f ? 3 : 4;
-        for (int k = 0; k < parts && n < PIECES; ++k) l[n++] = {{s.p[i][0] + dx * k / parts, s.p[i][1] + dy * k / parts}, {s.p[i][0] + dx * (k + 1) / parts, s.p[i][1] + dy * (k + 1) / parts}, !s.open && i + 2 == s.n ? 4 : s.kind}; // the last way, onto the target, is red
+        const float *from = s.p[i], *b = s.p[i + 1]; const int kind = !s.open && i + 2 == s.n ? 4 : s.kind; const float* a = i ? from : StartOf(from, b, kind * 8 + s.kind); // the last way, onto the target, is red
+        const float dx = a[0] - b[0], dy = a[1] - b[1], len = Length(dx * dx + dy * dy), x = from[0] - b[0], y = from[1] - b[1], left = Length(x * x + y * y), CUT = left > 1.2e6f ? 150000.0f : 75000.0f; if (left < 1 || len < 1) continue;
+        for (int j = 0; CUT * j < left && n < PIECES; ++j) { const float f = CUT * j / len, g = CUT * (j + 1) / len; const bool last = CUT * (j + 1) >= left; l[n++] = {{last ? from[0] : b[0] + dx * g, last ? from[1] : b[1] + dy * g}, {b[0] + dx * f, b[1] + dy * f}, kind}; }
     }
     // the attack marker: a small ring and four arrows that point at it
     static const float C[9][2] = {{1, 0}, {0.707f, 0.707f}, {0, 1}, {-0.707f, 0.707f}, {-1, 0}, {-0.707f, -0.707f}, {0, -1}, {0.707f, -0.707f}, {1, 0}}; if (s.open || s.n < 1) return; const float *m = s.p[s.n - 1], r = 4500 + 2600.0f * s.more, in = 5500, out = 13500; // another ring for every further missile onto the same target
@@ -159,6 +174,9 @@ static void Paint(DWORD manager) { // interface thread
     memset(first, -1, sizeof first); memset(taken, 0, sizeof taken); for (int k = 0; k < n; ++k) piece[k] = -1;
     for (int i = 0; i < PIECES; ++i) { Piece& q = Q[i]; if (q.d && !Alive(manager, q.d)) q.d = 0; if (!q.d) continue; const DWORD h = mix(q.at.b, q.at.kind); next[i] = first[h]; first[h] = (short)i; } // by their far end: the near end moves with the unit
     for (int pass = 0; pass < 2; ++pass) for (int k = 0; k < n; ++k) if (piece[k] < 0) for (int i = first[mix(l[k].b, l[k].kind)]; i >= 0; i = next[i]) if (!taken[i] && Q[i].at.kind == l[k].kind && !memcmp(Q[i].at.b, l[k].b, 8) && (pass || !memcmp(Q[i].at.a, l[k].a, 8))) { taken[i] = true; piece[k] = (short)i; break; }
+    for (int k = 0, i = 0; k < n; ++k) if (piece[k] < 0) { // a line that follows the mouse or a turning missile: move an old piece of the same colour instead of making a new one
+        for (int c = 0; c < PIECES; ++c, i = (i + 1) % PIECES) if (Q[i].d && !taken[i] && Q[i].at.kind == l[k].kind) { taken[i] = true; piece[k] = (short)i; break; }
+    }
     for (int i = 0; i < PIECES; ++i) if (Q[i].d && !taken[i]) { EraseArrow(manager, Q[i].d); Q[i].d = 0; }
     for (int k = 0, open = 0; k < n; ++k) {
         const Leg& w = l[k]; bool fresh = piece[k] < 0; if (fresh) { while (open < PIECES && taken[open]) ++open; if (open >= PIECES) break; taken[open] = true; piece[k] = (short)open; } Piece& q = Q[piece[k]];

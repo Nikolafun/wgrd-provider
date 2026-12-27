@@ -175,16 +175,15 @@ static bool Taken(Arc* a, DWORD m) {
     a->next = a->way.n; a->raw[0] = a->last.p[0]; a->raw[1] = a->last.p[1]; (void)mode;
     static int said; if (++said <= 40) Log("guided: missile %08x taken over by its player, %s %d,%d%s\r\n", a->id, unit == ~0u && Up(a, gm) ? "sent to" : "attacks", (int)gm[0], (int)gm[1], Marked(gm) ? ", with Shift" : ""); return true;
 }
-// Fuel of such a missile: a way in units. The plan it was launched with is always possible, with something to spare. When the fuel is gone it obeys no more and comes down ahead of where it is.
+// Fuel of such a missile: a way in units. The plan it was launched with is always possible, with something to spare. When the fuel is gone it blows up in the air where it is: the game's own mark of a missile that has gone off (it is taken off the map in the next step), without its explosion, so nothing is hurt. The picture is made in Bursts.
 static float g_fuel = 12000 * METRE;
 static void Burn(Arc* a, DWORD m, const float* p, bool fresh) {
     if (fresh) { float way = 0, x = p[0], y = p[1]; for (int i = 0; i <= a->way.n; ++i) { const float* q = i < a->way.n ? a->way.p[i] : a->last.p; way += Root((q[0] - x) * (q[0] - x) + (q[1] - y) * (q[1] - y)); x = q[0]; y = q[1]; } a->fuel = way * 1.3f > g_fuel ? way * 1.3f : g_fuel; a->gone = 0; return; }
     a->gone += a->speed * STEP; const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1]; const bool last = !a->now.move && u * u + v * v < 60000.0f * 60000.0f && u * a->d[0] + v * a->d[1] > 0; // it is about to hit: let it
     if (!a->dry && !last && a->gone >= a->fuel) {
-        a->dry = true; a->planned = false; a->n = 0; a->away = false; const float f = Root(a->d[0] * a->d[0] + a->d[1] * a->d[1]) + 0.001f; Goal g = {{p[0] + a->d[0] / f * 42000, p[1] + a->d[1] / f * 42000, 0}, ~0u, a->last.mode, false}; g.p[2] = Ground(g.p); a->now = g;
-        static int said; if (++said <= 40) Log("fuel: missile %08x has none left after %d m, comes down\r\n", a->id, (int)(a->gone / METRE));
+        a->dry = true; a->planned = false; a->n = 0; a->away = false; *(BYTE*)(m + 0x4c) = 1;
+        static int said; if (++said <= 40) Log("fuel: missile %08x has none left after %d m, blows up\r\n", a->id, (int)(a->gone / METRE));
     }
-    if (a->dry) { memcpy((void*)(m + 0x28), a->now.p, 12); *(DWORD*)(m + 0x1c) = ~0u; *(DWORD*)(m + 0x58) = a->now.mode; a->raw[0] = a->now.p[0]; a->raw[1] = a->now.p[1]; }
 }
 // A destroyed launcher stays on the map as a wreck with the same number. The game does not shoot at it any more (byte 0x40 of the unit, tested for every
 // target), and a wreck gets another place module, one that is not in the map's register of units (InGeoDb in its descriptor).
@@ -303,7 +302,7 @@ static void Bursts(int now) {
     const DWORD hits = *(DWORD*)HITS; const Arr p = Active(PLACE); if (!hits) return;
     for (auto& a : A) {
         if (!a.id || now - a.seen < 0 || now - a.seen > 3) continue; const DWORD at = Of(p, a.id); if (at && *(DWORD*)(at + 8) == a.id) continue;
-        const float high = a.at[2] - Ground(a.at); const bool shot = !a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000 && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, shot ? "shot down, bursts" : "its own explosion");
+        const float high = a.at[2] - Ground(a.at); const bool shot = (a.dry || (!a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000)) && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, a.dry ? "out of fuel, bursts" : shot ? "shot down, bursts" : "its own explosion");
         if (shot) Boom(hits, a.ammo, a.team, a.owner, a.at, 0, a.low ? BURST | SHIP | RING : BURST | BIG | SHIP, 6); // a cruise missile bursts like a rocket, a ballistic one like a ship
         a.id = 0;
     }
@@ -464,23 +463,46 @@ static bool Visible(const Arr& l, const Arr& c, DWORD id) {
     if (!m || *(DWORD*)m != LABEL_MODULE_VT || !(m = *(DWORD*)(m + 0x10)) || !Rd(m, v, 4) || v[0] != LABEL_PICTURE_VT || !Rd(m + 0x1d8, v + 1, 4) || !v[1] || !Rd(v[1], v + 2, 4)) return false;
     const Drawn& w = W[(v[2] >> 4) % 512]; return w.label == v[2] && GetTickCount() - w.at < 1500;
 }
+// The small picture of the selected unit ("unit view") is a second model in a scene of its own. It copies the pose of the unit, but knows nothing of effects that were lit before the unit
+// was selected. So it gets the same two words. There are two kinds: one model (viewer + 0xf4, its body at studio + 0xbc), or a list of parts {key, scene, body} at viewer + 0x104 with the
+// number of the unit at viewer + 0x140. Interface thread; g_alight: the drawn units that burn now, only compared, never read.
+static DWORD g_alight[32], g_alight_id[32]; static int g_alights; static const DWORD VIEWER_SLOT = 0x1a015d4u + 8, VIEWER_FN = 0x11f9de0u;
+static void ViewFire(DWORD viewer) {
+    struct Part { DWORD body, key; }; static Part had[12]; static int hads; static DWORD at, since; static bool on; static DWORD tag[5], smoke[5]; const DWORD now = GetTickCount();
+    Part part[12] = {}; int n = 0; DWORD studio = 0, u = 0, b = 0, inner = 0, id = ~0u, list[2] = {}; Rd(viewer + 0xec, &studio, 4); Rd(viewer + 0xf4, &u, 4); Rd(viewer + 0x104, list, 8);
+    if (studio && u && Rd(studio + 0xbc, &b, 4) && b) { part[n++] = {b, u}; Rd(u + 0x1c, &inner, 4); }
+    else if (studio && list[1]) { Rd(viewer + 0x140, &id, 4); for (DWORD i = 0; i < (list[0] & 0x7ffffff) && n < 12; ++i) { DWORD e[3]; if (Rd(list[1] + 12 * i, e, 12) && e[0] && e[2]) part[n++] = {e[2], e[0]}; } }
+    if (n != hads || memcmp(part, had, sizeof part) || now - at > 300) { memcpy(had, part, sizeof part); hads = n; on = false; } at = now; // another model, or the picture was away for a while
+    bool burns = false; DWORD one = 0, one_id = ~0u; EnterCriticalSection(&g_cs);
+    for (int i = 0; i < g_alights; ++i) { one = g_alight[i]; one_id = g_alight_id[i]; burns = burns || (u ? one == u || (inner && one == inner) : one_id == id); } LeaveCriticalSection(&g_cs);
+    { static DWORD told[4]; static int times; DWORD t[4] = {u, id, one, (DWORD)n}; if (one && memcmp(t, told, sizeof t) && times < 30) { ++times; memcpy(told, t, sizeof t); Log("fire: unit view, model %08x %08x, unit %08x, %d part(s), studio %08x; one that burns: %08x, unit %08x%s\r\n", u, inner, id, n, studio, one, one_id, burns ? ", the same" : ""); } }
+    if (!n) { on = false; return; }
+    const bool again = burns && on && now - since > 115000; if (burns == on && !again) return;
+    if (!tag[4]) { auto word = (void (__fastcall*)(DWORD*, void*, const char*))0x4e8800u; word(smoke, nullptr, "Stress_1"); word(smoke + 1, nullptr, "fumee_noire"); smoke[4] = 2; word(tag, nullptr, "Fx_Cadavre_Fire"); tag[4] = 1; }
+    typedef void (__fastcall *Say)(DWORD*, void*, DWORD, DWORD*);
+    for (int i = 0; i < n; ++i) { DWORD body = part[i].body; if (on) ((Say)0xf76020u)(&body, nullptr, part[i].key, tag), ((Say)0xf76020u)(&body, nullptr, part[i].key, smoke); if (burns) ((Say)0xf757e0u)(&body, nullptr, part[i].key, tag), ((Say)0xf757e0u)(&body, nullptr, part[i].key, smoke); }
+    on = burns; since = now; static int said; if (++said <= 20) Log("fire: unit view %s\r\n", burns ? "burns" : "out");
+}
+static void __fastcall ViewerDraw(DWORD viewer, void* edx, DWORD context) { if (*(DWORD*)WORLD) ViewFire(viewer); ((void (__fastcall*)(DWORD, void*, DWORD))VIEWER_FN)(viewer, edx, context); }
 static void Fires(int now, DWORD world) {
-    static struct { DWORD id; int since; } B[4096]; static DWORD was; static int last; static bool any; const int points = FirePoints(); if (world != was || now < last) { memset(B, 0, sizeof B); any = false; } was = world; last = now; if (now % 5 || (!points && !any)) return; any = points != 0; // switched off: put the fires out once
+    static struct { DWORD id; int since; DWORD picture; } B[4096]; static DWORD lit_now[32], lit_id[32]; int lits = 0; static DWORD was; static int last; static bool any; const int points = FirePoints(); if (world != was || now < last) { memset(B, 0, sizeof B); any = false; } was = world; last = now; if (now % 5 || (!points && !any)) return; any = points != 0; // switched off: put the fires out once
     static DWORD tag[5], smoke[5]; if (!tag[4]) { auto word = (void (__fastcall*)(DWORD*, void*, const char*))0x4e8800u; word(smoke, nullptr, "Stress_1"); word(smoke + 1, nullptr, "fumee_noire"); smoke[4] = 2; word(tag, nullptr, "Fx_Cadavre_Fire"); tag[4] = 1; } // up to four words and their count
     const Arr d = Active(0x38), p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
     for (DWORD i = 0; i < d.count && i < 4096; ++i) {
         const DWORD m = d.at[i]; if (!m) { B[i].id = 0; continue; } const DWORD id = *(DWORD*)(m + 8), unit = Unit(id); if (!unit || !Of(p, id)) { B[i].id = 0; continue; }
         const float most = *(float*)(m + 0x194), left = most - *(float*)(m + 0x19c); bool burn = points && most > points && left > 0 && left < points + 0.5f, lit = B[i].id == id + 1; // + 1: unit 0 exists, 0 means empty
         if (burn) { const int type = ((int (__fastcall*)(DWORD, void*))0xa72d10u)(unit, nullptr); burn = type != 1 && (Side(Player(unit)) == mine || Visible(l, c, id)); } // 1: infantry
-        const bool again = lit && burn && now - B[i].since > 575; if (burn == lit && !again) continue; DWORD key = id; const DWORD picture = ((DWORD (__cdecl*)(DWORD*))0xa72690u)(&key); if (!picture) { B[i].id = 0; continue; }
-        if (lit) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, smoke); if (burn) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, smoke); B[i].id = burn ? id + 1 : 0; B[i].since = now;
+        const bool again = lit && burn && now - B[i].since > 575; if (burn && lit && lits < 32) lit_id[lits] = id, lit_now[lits++] = B[i].picture; if (burn == lit && !again) continue; DWORD key = id; const DWORD picture = ((DWORD (__cdecl*)(DWORD*))0xa72690u)(&key); if (!picture) { B[i].id = 0; continue; }
+        if (lit) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa78250u)(picture, nullptr, smoke); if (burn) ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, tag), ((void (__fastcall*)(DWORD, void*, DWORD*))0xa73950u)(picture, nullptr, smoke); B[i].id = burn ? id + 1 : 0; B[i].since = now; B[i].picture = *(DWORD*)(picture + 0x1c); if (burn && !lit && lits < 32) lit_id[lits] = id, lit_now[lits++] = B[i].picture;
         static int said; if (++said <= 200) Log("fire: unit %08x %s, strength %d of %d\r\n", id, !burn ? "out" : again ? "goes on" : "burns", (int)(left * 10), (int)(most * 10));
     }
+    EnterCriticalSection(&g_cs); memcpy(g_alight, lit_now, 4 * lits); memcpy(g_alight_id, lit_id, 4 * lits); g_alights = lits; LeaveCriticalSection(&g_cs);
 }
 
 #include "view.h"
 #include "fuel.h"
 #include "group.h"
+#include "fast.h"
 // --- zones
 static void __cdecl Zones() {
     Beat(0);
@@ -552,10 +574,10 @@ static void Smiley(const Pen& p) {
     for (int i = 0; i < 9; ++i) { float a = 0.42f + i * (3.14159265f - 0.84f) / 8; Box(p, 0.54f * Sin(a + 1.57079633f), 0.02f + 0.52f * Sin(a), 0.1f, 0.08f, DARK); }
 }
 // What a cargo plane carries: an inventory next to the name, one cell for each slot. A unit fills as many cells as it needs and has its sign in the middle of them.
-static struct Freight { DWORD label; int n, room; BYTE kind[12], size[12]; } F_[16]; static int g_freights;
+static struct Freight { DWORD label, name[2]; int n, room; BYTE kind[12], size[12]; } F_[16]; static int g_freights;
 static void Freights(DWORD world) { // in every step
     static Freight f[16]; int n = 0; const Arr p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
-    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 12); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); if ((f[n].label = LabelOf(l, c, id))) ++n; }
+    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 12); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); const DWORD k = Of(c, id); f[n].name[0] = Named2(id); f[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; if ((f[n].label = LabelOf(l, c, id))) ++n; }
     EnterCriticalSection(&g_lock); memcpy(F_, f, sizeof f); g_freights = n; LeaveCriticalSection(&g_lock);
 }
 static void Sign(const Pen& p, int kind) {
@@ -573,13 +595,18 @@ static float Inventory(Pen p, const Freight& f, float h) { // from the left edge
     for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 2 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); x += w; used += s; }
     for (; used < slots; ++used, x += cell) box(x + gap, x + cell - gap, half - gap, NONE); return left + cell * slots + gap * 1.5f;
 }
+static bool InUse(const Freight& f) { // interface thread: the inventory is only shown for a selected plane, and for five seconds after something went in or out
+    static struct Last { DWORD name, sum, at; } l[16]; static int next; DWORD sum = f.n; for (int i = 0; i < f.n && i < 12; ++i) sum = sum * 31 + f.kind[i] * 16 + f.size[i];
+    Last* m = nullptr; for (auto& x : l) if (x.name == f.name[0]) m = &x; const DWORD t = GetTickCount(); if (!m) { m = &l[next++ & 15]; *m = {f.name[0], sum, t - 60000}; } if (m->sum != sum) { m->sum = sum; m->at = t; } if (t - m->at < 5000) return true;
+    if (!g_view || g_view_world != *(DWORD*)WORLD) return false; const Ids* s = Selected(g_view); if (!s || !s->at) return false; for (DWORD k = 0; k < s->count && k < 256; ++k) if (s->at[k] && (s->at[k] == f.name[0] || s->at[k] == f.name[1])) return true; return false;
+}
 static void __fastcall Label(DWORD label, void* edx, DWORD to) {
     RainDraw(to);
     if (g_routes && Hidden(label)) return;
     Seen_(label);
     ((void (__fastcall*)(DWORD, void*, DWORD))LABEL_DRAW)(label, edx, to); if (*(BYTE*)(label + 0x148)) return; // hidden: part of a merged label
     bool mark = false; Freight load = {}; load.n = -1; EnterCriticalSection(&g_lock); if (g_on && g_icon && g_world && g_world == *(DWORD*)WORLD) for (int i = 0; i < g_count && !mark; ++i) mark = S[i].label == label;
-    for (int i = 0; i < g_freights; ++i) if (F_[i].label == label) load = F_[i]; LeaveCriticalSection(&g_lock); if (!mark && load.n < 0) return;
+    for (int i = 0; i < g_freights; ++i) if (F_[i].label == label) load = F_[i]; LeaveCriticalSection(&g_lock); if (load.n >= 0 && !InUse(load)) load.n = -1; if (!mark && load.n < 0) return;
     DWORD body = *(DWORD*)(label + 0xb8), other = *(DWORD*)(label + 0xe4); if (!Shown(body)) body = other; if (!Shown(body)) return;
     const float* b = (const float*)(body + 0x14); const float h = b[3] - b[1]; float x = b[2]; if (!(h > 2 && h < 400)) return;
     int guard = 0; for (DWORD end = body + 0x54, n = *(DWORD*)(body + 0x5c); n && n != end && guard < 32; n = *(DWORD*)(n + 8), ++guard) { // the game's own icons stand to the right of the name: go behind them
@@ -611,7 +638,7 @@ static bool On() {
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
-    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
+    InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
     Log("missile launcher angle %s\r\n", Call(PITCH_CALL, PITCH_FN, (void*)&Pitch, nullptr) ? "on" : "off: unexpected game version");
     Log("missiles as targets %s\r\n", Kinds() ? "on" : "off: unexpected game version");
     Log("steerable missiles %s\r\n", Call(FLIGHT_CALL, FLIGHT_FN, (void*)&MissileStep, nullptr) ? "on" : "off: unexpected game version");

@@ -23,11 +23,11 @@ bool LoadoutsStart(); // false: no data file, or it is not valid. Nothing was ch
 bool AirfieldStart();
 bool ShowroomStart();
 void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
-bool WeatherStart(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
+bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
 int FirePoints(); // time of day, clouds, rain; see weather.cpp
 bool CargoStart();
 int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most); int CargoSlots(DWORD id);  DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most); void CargoOrder(const DWORD* units, DWORD count, const float* place); bool GroupPanel(DWORD box, bool& draw); void GroupClick(POINT p); int DeployLines(float (*to)[4], int most); void CargoStep(int now); // what a plane carries, for the inventory at its name; -1: no such plane
-void Beat(int who); void Watched(CRITICAL_SECTION* lock, const char* name); // 0: a simulation step, 1: a picture. See main.cpp, Watch
+struct Spent { int what; long long from; Spent(int w); ~Spent(); }; void Frame(const char* where); void Beat(int who); void Watched(CRITICAL_SECTION* lock, const char* name); // 0: a simulation step, 1: a picture. See main.cpp, Watch
 struct AuraRow { DWORD radius, circle, arrows, icon; }; // one TCommandAuraSettings of the mod
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units); // no row: the mod does not use command units
 void RouteSettings(const DWORD* unit, const DWORD* points, int n); // launchers whose missiles fly planned routes

@@ -1,4 +1,4 @@
-# WGRD provider 1.45.0-test
+# WGRD provider 1.54.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -8,7 +8,7 @@ A small native DLL for Wargame: Red Dragon mods (game revision 131545). License:
 
 | Feature | Data file | What it does |
 | --- | --- | --- |
-| Loadouts | none, entries in the mod's NDF data | Customization menus in the armory. Picks between prebuilt units of the mod. The variants of one menu share one card limit, and the armory lists only the chosen one. |
+| Loadouts | none, entries in the mod's NDF data | Customization menus in the armory. Picks between prebuilt units of the mod. The variants of one menu share one card limit, and the armory lists only the chosen one, always in the place of the first one. A transport with variants has a menu of its own, drawn below the one of the unit it carries. |
 | Airfield | `wgrd_data/airfield.txt` | Planes that arrive in line with a runway start on the ground, roll and climb, instead of entering in flight. Evacuated planes fly back, land and stop there before the game takes them back. |
 | Showroom | `wgrd_data/showroom.txt` | The armory shows land and air units in an open field of the armory map instead of the hangar. |
 | Cargo planes | `wgrd_data/cargo.txt` | Transport units that fly, land, unload and take off like planes. |
@@ -44,7 +44,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 356 + panel number / 16, y = 368.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit) in the armory's foreground components, so menus with the same lists can
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -55,7 +55,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    d957206800cbf13e502710900855b9a76df67edeba91fe2ad9b96c4991dd17ec
+    08650ae1665187b3322070944bbc9063a5997972ef146f4e769e891bbc89ea55
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -73,7 +73,7 @@ The table holds the places of the first features. Later ones are named in their 
 | 0xbcc220 | "card contains this unit" test (jump) | Loadouts |
 | 0x12bfbd2 | card counter in the unit list (14 bytes) | Loadouts |
 | 0x12c3d7e | call to the unit list builder, keeps the selection after a rebuild | Loadouts |
-| 0x12bea8a, 0x12bebe6, 0x12bfba6, 0x12bfe45 | calls to the armory list filter | Loadouts |
+| 0x12bea8a, 0x12bebe6, 0x12bfba6, 0x12bfe45 | calls to the armory list filter; the last three also put the chosen variant into the list's own copy of the row | Loadouts |
 | 0x1a0d6a8 | draw of a unit card in the armory (pointer), adds a small gear to units that have a menu | Loadouts |
 | 0x19ba194 | plane placement (pointer) | Airfield |
 | 0x19ba19c | plane movement step (pointer) | Airfield |
@@ -182,7 +182,11 @@ Planning: button "fire position"; every click is one missile, never more than th
 In a multiplayer battle each place travels as a copy of the "fire position" order, packed into the second point that such an order carries. The call at 0xb3157e, where every computer carries out an order for a place, takes the copies out again. No other message is sent.
 
 `Points + 100` (103: three places on the way) also lets the player take over the missile in flight: it can be selected and flies its plan until it gets an order. Then a click on the ground sends it there, low, where it circles; attack or fire position makes it hit; Shift adds places.
-Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it obeys no more and comes down ahead of where it is. All players need the same number.
+### Fast mode for old howitzers
+
+With Caps Lock on, an order for a place carries one more bit in the mark that group speed uses. On every computer the guns of the units in that order (indirect shells, power 200, at least 20 s of aim) then aim in a third of the time, 10 s at least, with 1.3 times the spread, until their next order without it (src/fast.h). Nothing in the mod's data changes.
+
+Such a missile has fuel (src/fuel.h): `missile` in weather.txt, metres it can fly (12000), or 1.3 times the way of its plan if that is longer. While it is selected a ring shows how far it still gets: light blue, amber below half, red below a quarter. Without fuel it blows up in the air and hurts nothing; one that is about to hit still does. All players need the same number.
 `Points = -1` is a cruise missile that cannot be given a route: it flies low and straight to its target.
 `Points = 0` makes the launcher ballistic: no places on the way. The missile flies one parabola, worked out anew in every step from its place, so it also ends on a target that drives.
 Missiles from a plane (launched more than 20000 above the ground) fly low: they go down to 26000 above the ground, follow it and the route, and dive from close by.

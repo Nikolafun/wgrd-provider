@@ -84,16 +84,32 @@ static void Traces(int now) { // in every step
 }
 // ---- the button above the orders ---- four pictures: off, on, and both under the mouse
 static float g_button[4]; static DWORD g_button_at;
+// While the game waits for a click ("issue order") it puts its order buttons away. Ours has to go with them: is there a visible button of about this size in this row, left of ours?
+static bool Neighbour(DWORD o, const float* me, DWORD mine, int deep, int& budget) {
+    DWORD c = 0, of, next; if (deep > 9 || !Rd(o + 0x58, &c, 4)) return false;
+    for (int i = 0; c && c != o + 0x54 && i < 200 && budget > 0; ++i, c = next) {
+        if (!Rd(c, &of, 4) || of != o + 0x54 || !Rd(c + 4, &next, 4)) return false; const DWORD k = c - 8; BYTE flag; float r[4]; --budget; if (k == mine || !Rd(k + 0x26, &flag, 1) || !(flag & 1)) continue;
+        if ((flag & 8) && Rd(k + 0x14, r, 16)) { const float h = me[3] - me[1], w = me[2] - me[0], y = (r[1] + r[3] - me[1] - me[3]) / 2, ratio = (r[2] - r[0]) / (w > 1 ? w : 1), tall = (r[3] - r[1]) / (h > 1 ? h : 1); if (y < h * 0.4f && y > -h * 0.4f && ratio > 0.7f && ratio < 1.4f && tall > 0.6f && tall < 1.5f && r[2] < me[0] + 12 && r[0] > me[0] - 2.6f * w) return true; }
+        if (Neighbour(k, me, mine, deep + 1, budget)) return true;
+    }
+    return false;
+}
+static bool Orders(DWORD o) { // never seen at all: the game is not as expected, the button stays
+    static DWORD at; static bool now_, ever; const DWORD t = GetTickCount(); if (t - at < 50) return now_ || !ever; at = t; if (!(*(BYTE*)(o + 0x26) & 8)) return now_ || !ever;
+    DWORD up = o, link; now_ = false; for (int i = 0; i < 4 && !now_; ++i) { if (!Rd(up + 8, &link, 4) || !link) break; const DWORD below = up; up = link - 0x54; int budget = 1500; now_ = Neighbour(up, (const float*)(o + 0x14), i ? below : o, 0, budget); }
+    if (now_ && !ever) { ever = true; Log("group speed: the order buttons are found\r\n"); } return now_ || !ever;
+}
 static bool GroupPanel_(DWORD o, bool& draw) { // interface thread; false: not our button
     const float* f = (const float*)(o + 0x84); if (f[0] != -28.5625f || f[1] != -163.5f) { f = (const float*)(o + 0x1c); if (f[0] != -28.5625f || f[1] != -163.5f) return false; } draw = *(DWORD*)WORLD && *(DWORD*)CLOCK; if (!draw) return true;
     DWORD kid[5]; int n = 0; for (DWORD c = *(DWORD*)(o + 0x58); c && c != o + 0x54 && n < 5; c = *(DWORD*)(c + 4)) kid[n++] = c - 8; if (n != 4) { draw = false; return true; }
+    if (!Orders(o)) { g_button_at = 0; for (int i = 0; i < 4; ++i) *(volatile BYTE*)(kid[i] + 0x26) &= 0xfe; return true; } // drawn without a picture, so that it keeps its place
     bool over = false; if (*(BYTE*)(o + 0x26) & 8) { memcpy(g_button, (const void*)(o + 0x14), 16); g_button_at = GetTickCount(); HWND w = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(w, &pid); over = pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(w, &p) && p.x >= g_button[0] && p.x < g_button[2] && p.y >= g_button[1] && p.y < g_button[3]; }
     const int look = (g_group_on ? 1 : 0) + (over ? 2 : 0); for (int i = 0; i < 4; ++i) { volatile BYTE* v = (BYTE*)(kid[3 - i] + 0x26); if (i == look) *v |= 1; else *v &= 0xfe; } static bool said; if (!said) { said = true; Log("group speed: button at %d,%d to %d,%d\r\n", (int)g_button[0], (int)g_button[1], (int)g_button[2], (int)g_button[3]); } return true;
 }
 static void GroupClick_(POINT p) { if (!g_button_at || GetTickCount() - g_button_at > 300 || p.x < g_button[0] || p.x >= g_button[2] || p.y < g_button[1] || p.y >= g_button[3]) return; g_group_on = !g_group_on; Log("group speed: %s\r\n", g_group_on ? "on" : "off"); }
 static void GroupOrder(DWORD* at) { // a move order leaves the interface
-    if (at[0] != 0xbd7945u) return; float a[2], b[2]; if (!Rd(at[3], a, 8) || !Rd(at[4], b, 8) || !(a[0] > -4e6f && a[0] < 4e6f && a[1] > -4e6f && a[1] < 4e6f)) return; static int said; if (++said <= 12) Log("order: place %d,%d, second %d,%d, type %d\r\n", (int)a[0], (int)a[1], (int)b[0], (int)b[1], (int)at[6]);
-    if (!g_group_on || (b[0] > 1e7f && b[0] < 1e8f)) return; /* a landing direction */ const float x = b[0] - a[0], y = b[1] - a[1]; if (b[0] > -4e6f && b[0] < 4e6f && b[1] > -4e6f && b[1] < 4e6f && x * x + y * y > 3000.0f * 3000.0f) return; /* a line of units needs its second point */ static float mark[2]; Pack(mark, PACE, 0, 0); at[4] = (DWORD)mark;
+    const bool hasty = GetKeyState(VK_CAPITAL) & 1, move = at[0] == 0xbd7945u, group = g_group_on && move; if (!move && !hasty) return; float a[2], b[2]; if (!Rd(at[3], a, 8) || !Rd(at[4], b, 8) || !(a[0] > -4e6f && a[0] < 4e6f && a[1] > -4e6f && a[1] < 4e6f)) return; static int said; if (++said <= 12) Log("order: place %d,%d, second %d,%d, type %d\r\n", (int)a[0], (int)a[1], (int)b[0], (int)b[1], (int)at[6]);
+    if ((!group && !hasty) || (b[0] > 1e7f && b[0] < 1e8f)) return; /* a landing direction */ const float x = b[0] - a[0], y = b[1] - a[1]; if (b[0] > -4e6f && b[0] < 4e6f && b[1] > -4e6f && b[1] < 4e6f && x * x + y * y > 3000.0f * 3000.0f) return; /* a line of units needs its second point */ static float mark[2]; Pack(mark, PACE, (hasty ? 1 : 0) | (group ? 0 : 2), 0); at[4] = (DWORD)mark;
 }
 static void PaintWays(Leg* l, int& n) { // interface thread, inside the lock
     g_shift = GetAsyncKeyState(VK_SHIFT) < 0; static float w[64][4]; const int c = DeployLines(w, 64); for (int i = 0; i < g_traces + c; ++i) { Trace t; if (i < g_traces) t = g_trace[i]; else { t.n = 2; memcpy(t.p, w[i - g_traces], 16); memcpy(t.root, t.p, 8); t.kind[0] = FAST; } for (int k = 0; k + 1 < t.n; ++k) {

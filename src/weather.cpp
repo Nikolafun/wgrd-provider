@@ -13,7 +13,7 @@ static const char CLEAR_DAY[] = "morning"; static const char* const KEY[LOOKS] =
 static const char* const LIGHT[LOOKS] = {"RD_morning", "RD_morning_cloud", "RD_morning", "RD_Cloudy", "RD_Sunset", "RD_Sunset_cloudy", "RD_night", "RD_night_cloudy"};
 struct Lamp { float color[3], way[3]; }; // the final colours: the game keeps the presets as hue and saturation, which cannot be blended
 struct Look { Lamp lamp[3]; float ambient[3], haze[3], fog[3], mist[3], color[44]; }; static const int NUMBERS = sizeof(Look) / 4;
-static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 2400; static int g_fire = 3;
+static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 1800; static int g_fire = 3;
 static DWORD g_apply, g_light, g_color[2], g_mesh; static float g_hour, g_cloud, g_rain, g_cloud_to, g_rain_to, g_first_cloud; static int g_from = -1, g_shown = -1, g_last_draw = -1; static CRITICAL_SECTION g_lock;
 
 static DWORD Find(const char* path) { // an object of the game's data by its name, 0 if there is none
@@ -211,12 +211,13 @@ void WeatherStep(int now, DWORD dice) { // once per simulation step, five times 
         dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && d >= 72; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
         static int said; if (++said <= 200) Log("weather: step %d, %s next (dice %d)\r\n", now, wet ? "rain" : g_cloud_to > 0 ? "clouds" : "clear sky", d);
     }
+    if (!g_rains) g_rain_to = 0;
     const float s = 1 / 350.0f; g_cloud = g_cloud < g_cloud_to ? (g_cloud + s > g_cloud_to ? g_cloud_to : g_cloud + s) : (g_cloud - s < g_cloud_to ? g_cloud_to : g_cloud - s); const float goal = g_cloud > 0.7f ? g_rain_to : 0; g_rain = g_rain < goal ? (g_rain + s > goal ? goal : g_rain + s) : (g_rain - s < goal ? goal : g_rain - s);
 }
 static void Window() { DWORD pid = 0; const HWND front = GetForegroundWindow(); GetWindowThreadProcessId(front, &pid); if (pid == GetCurrentProcessId()) g_window = front; } // for the size of the picture
 static DWORD g_painter; // the thread that draws. Only it may take the old sky away: any other one would do so in the middle of a picture
 void WeatherDraw() { // before a picture of the battle
-    g_painter = GetCurrentThreadId(); g_fresh = true;
+    g_painter = GetCurrentThreadId(); g_fresh = true; WeatherOptions();
     if (!g_on || !g_live || g_from < 0 || !*(DWORD*)CLOCK) return; Window(); const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now == g_last_draw || (g_last_draw >= 0 && now / 5 == g_last_draw / 5)) return; /* once a second is enough: every change makes the game work out its light cube again */ EnterCriticalSection(&g_lock);
     if (g_live) {
         g_last_draw = now; const float gone = (now - g_from) / 5.0f; g_hour = Later(g_start, g_cycle ? gone / g_day * WHOLE : 0);
@@ -250,6 +251,20 @@ void RainDraw(DWORD to) { // the older way, with the name labels: only if the on
     if (!Ready() || !to || !g_fresh || GetTickCount() - g_overlay_at < 1000) return; static int said; if (++said == 1) Log("overlay: with the name labels\r\n"); g_fresh = false; Overlay(to);
 }
 DWORD FindObject(const char* path) { return Find(path); }
+// The two switches in the game's own options menu, "Rain" and "Day and night". The mod's NDF data holds the menu entries and their values ($/GameOptionsInterface/WeatherRain and
+// WeatherCycle, 0 or 1). The game would keep them only in the player's profile, which must stay readable without the mod, so they are kept in wgrd_data\\options.txt.
+// Called with every picture of the main menu and of a battle, looks four times a second. Without the entries weather.txt decides alone.
+void WeatherOptions() {
+    static const char* const NAME[2] = {"$/GameOptionsInterface/WeatherRain", "$/GameOptionsInterface/WeatherCycle"}; bool* const on[2] = {&g_rains, &g_cycle}; static DWORD last, seen[2]; static bool read;
+    if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); if (g_day < 60) return;
+    if (!read) { read = true; static char text[256]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) { if (!strcmp(w[0], "rain")) g_rains = v != 0; else if (!strcmp(w[0], "daynight")) g_cycle = v != 0; } }
+    bool changed = false; for (int i = 0; i < 2; ++i) {
+        const DWORD o = Find(NAME[i]); DWORD vt = 0; if (!o || !Rd(o, &vt, 4) || vt != 0x193f2e4u) { seen[i] = 0; continue; } int& v = *(int*)(o + 0xc);
+        if (seen[i] != o) { seen[i] = o; v = *on[i]; static int said; if (++said <= 6) Log("options: %s found, %d\r\n", NAME[i], v); } else if ((v != 0) != *on[i]) { *on[i] = v != 0; changed = true; Log("options: %s now %d\r\n", NAME[i], v); }
+    }
+    if (!changed) return; wchar_t p[MAX_PATH]; char b[64]; DWORD n; if (!Beside(L"wgrd_data\\options.txt", p)) return; const HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return;
+    WriteFile(f, b, wsprintfA(b, "rain %d\r\ndaynight %d\r\n", g_rains, g_cycle), &n, nullptr); CloseHandle(f);
+}
 int FirePoints() { return g_fire; }
 // weather.txt:  lod <percent: distance up to which houses and trees have their better models>   day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   lights <1: towns are lit at night>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>
 bool WeatherStart() {

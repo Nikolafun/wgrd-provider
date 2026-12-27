@@ -58,6 +58,15 @@ static void Callers(const DWORD* s, int words, int most) { // return addresses o
 // When the game stands still for ten seconds, the log gets what every thread is doing and who holds our locks. It only looks: each thread is stopped for the moment of the copy.
 static struct { CRITICAL_SECTION* lock; const char* name; } g_watched[8]; static int g_watching; static volatile DWORD g_beat[2], g_who[2];
 void Watched(CRITICAL_SECTION* lock, const char* name) { if (g_watching < 8) g_watched[g_watching++] = {lock, name}; }
+// Small stutters in the menus: a picture that comes more than 70 ms after the one before gets a line, with the time that our own parts took of it and how long ago the mouse was pressed.
+static long long g_spent[4]; static DWORD g_pressed; static double Ms(long long t) { static long long f; if (!f) QueryPerformanceFrequency((LARGE_INTEGER*)&f); return t * 1000.0 / f; }
+Spent::Spent(int w) : what(w) { QueryPerformanceCounter((LARGE_INTEGER*)&from); }
+Spent::~Spent() { long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); g_spent[what] += now - from; }
+void Frame(const char* where) { // on the thread that draws the menu
+    static long long last; static bool down; static int said; long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); const double gap = Ms(now - last); if (gap < 2) return; const bool d = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
+    if (last && gap > 70 && gap < 5000 && said < 150) { ++said; Log("stutter: %d ms in the %s, click %d ms ago; of this films %d, boxes %d, list %d, cards %d ms\r\n", (int)gap, where, g_pressed ? GetTickCount() - g_pressed : -1, (int)Ms(g_spent[0]), (int)Ms(g_spent[1]), (int)Ms(g_spent[2]), (int)Ms(g_spent[3])); }
+    if (d && !down) g_pressed = GetTickCount(); down = d; last = now; for (auto& s : g_spent) s = 0;
+}
 void Beat(int who) { g_beat[who] = GetTickCount(); g_who[who] = GetCurrentThreadId(); }
 static BOOL CALLBACK Mine(HWND w, LPARAM to) { DWORD pid = 0; GetWindowThreadProcessId(w, &pid); if (pid != GetCurrentProcessId() || !IsWindowVisible(w)) return TRUE; *(HWND*)to = w; return FALSE; }
 static void Report(DWORD still) {
@@ -76,6 +85,19 @@ static DWORD WINAPI Watch(LPVOID) {
     for (;; Sleep(1000)) { HWND w = nullptr; EnumWindows(Mine, (LPARAM)&w); const bool hung = w && IsHungAppWindow(w); const DWORD now = GetTickCount();
         if (!hung) { if (told) Log("FREEZE: over after %d s\r\n", (now - since) / 1000); since = now; told = false; } else if (!told && now - since > 10000 && said < 6) { told = true; ++said; Report(now - since); Sleep(3000); Report(GetTickCount() - since); } } // twice: a thread that runs in a circle is at another place then
 }
+// Short standstills: when the window does not answer for 0.6 s, the log gets where its thread is, every 0.4 s until it answers again.
+static void Where(DWORD thread) {
+    static DWORD stack[0x400]; const HANDLE t = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT, FALSE, thread); if (!t) return; CONTEXT c = {}; c.ContextFlags = CONTEXT_CONTROL; SIZE_T got = 0; bool have = false;
+    if (SuspendThread(t) != (DWORD)-1) { have = GetThreadContext(t, &c); for (SIZE_T n = sizeof stack; have && n >= 256 && !got; n /= 2) if (Rd(c.Esp, stack, n)) got = n; ResumeThread(t); } CloseHandle(t);
+    if (have) { Log("  at %x:", c.Eip); Callers(stack, (int)(got / 4), 16); Log("\r\n"); }
+}
+static DWORD WINAPI Short(LPVOID) {
+    const DWORD start = GetTickCount(); int said = 0; for (;; Sleep(150)) {
+        HWND w = nullptr; EnumWindows(Mine, (LPARAM)&w); if (!w) continue; DWORD_PTR r; const DWORD from = GetTickCount(), thread = GetWindowThreadProcessId(w, nullptr); if (SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_NORMAL, 600, &r)) continue;
+        if (!IsWindow(w) || ++said > 60) continue; Log("standstill at %d s, %s\r\n", (from - start) / 1000, g_beat[1] && from - g_beat[1] < 3000 ? "in a battle" : "in the menu or loading"); int k = 0;
+        do if (k++ < 8) Where(thread); while (!SendMessageTimeoutW(w, WM_NULL, 0, 0, SMTO_NORMAL, 400, &r) && IsWindow(w)); Log("standstill over after %d ms\r\n", GetTickCount() - from);
+    }
+}
 // When the game crashes, the log gets the place: code address, the address it could not use, registers and the callers on the stack.
 static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     static LONG said; const EXCEPTION_RECORD* r = e->ExceptionRecord; const CONTEXT* c = e->ContextRecord;
@@ -91,7 +113,7 @@ static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
 extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runtime) {
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider 1.45.0-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
+    Log("provider 1.54.0-test loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }

@@ -82,6 +82,7 @@ static void Music(bool quiet) {
 // Runs for every film of the game once per picture; acts only on ours.
 typedef void (__fastcall *StepFn)(DWORD part, void* edx); static const DWORD STEP_SLOT = 0x196c8a4u, STEP_FN = 0x7da9d0u;
 static void __fastcall StepHook(DWORD part, void* edx) {
+    const Spent t(0);
     const DWORD player = part - 0x18; int i = -1; for (int k = 0; k < LOOKS; ++k) if (F[k].player == player && F[k].table == *(DWORD*)(player + 0x9c)) i = k;
     if (i >= 0) {
         const bool shown = g_on && Ago(g_menu_at) < 1000, mine = shown && i == g_side; BYTE& self = *(BYTE*)(player + 0x119); float& loud = *(float*)(player + 0xe0); g_film_at = GetTickCount();
@@ -144,7 +145,7 @@ static void Buttons(const DWORD* k, bool* show) { // k: per side the pictures no
 }
 bool MenuDraw(DWORD o) { // true: one of our boxes, its layers are set
     const float* at = (const float*)(o + 0x84); const float m1 = at[0] * 128; if (at[1] != 5 / 128.0f || !(m1 >= 1 && m1 <= 4) || m1 != (float)(int)m1) return false;
-    static const int COUNT[4] = {1, 2, 4, 9}; const int box = (int)m1 - 1; DWORD kid[12], *k = kid; const int n = Kids(o, kid, 12); static bool told[4]; if (!told[box]) { told[box] = true; Log("menu: box %d found, %d layers\r\n", box, n); }
+    static const int COUNT[4] = {1, 2, 4, 9}; const int box = (int)m1 - 1; if (box == 3) Frame("main menu"); const Spent t(1); DWORD kid[12], *k = kid; const int n = Kids(o, kid, 12); static bool told[4]; if (!told[box]) { told[box] = true; Log("menu: box %d found, %d layers\r\n", box, n); }
     if (n != COUNT[box]) return false;
     for (int i = 0; i < n / 2; ++i) { DWORD t = k[i]; k[i] = k[n - 1 - i]; k[n - 1 - i] = t; } // as in the mod: first layer first
     bool show[12] = {}; const bool su = g_on && g_side == 0; g_menu_at = GetTickCount();
@@ -160,7 +161,7 @@ bool MenuDraw(DWORD o) { // true: one of our boxes, its layers are set
 }
 void MenuInfo(DWORD o, DWORD to) { // after the last box was drawn
     if (*(const float*)(o + 0x84) * 128 != 4 || !g_on || !g_home || Ago(g_home_at) > 1000) return; DWORD kid[12]; if (Kids(o, kid, 12) != 9) return; const DWORD button = kid[5]; // newest first: 8..0, the first button's pictures are 3..5
-    for (int i = 3; i <= 5; ++i) if ((*(BYTE*)(kid[i] + 0x26) & 9) == 9) { CheckDraw(to, (const float*)(kid[i] + 0x14)); return; } (void)button;
+    for (int i = 3; i <= 5; ++i) if ((*(BYTE*)(kid[i] + 0x26) & 9) == 9) { CheckDraw(to, (const float*)(kid[i] + 0x14)); WeatherOptions(); return; } (void)button;
 }
 bool MenuStart() {
     wchar_t p[MAX_PATH]; for (auto& f : F) if (!Beside(f.file, p) || GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) { Log("menu: a film is missing\r\n"); return false; }
