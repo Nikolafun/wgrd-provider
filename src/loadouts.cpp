@@ -12,8 +12,8 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 256, PANELS = 128, MOST = 64, PIECES = 100; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
-static int g_joint; static bool g_shared[MENUS];
+static const int MENUS = 256, PANELS = 128, MOST = 64, PIECES = 400; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static int g_joint; static bool g_shared[MENUS]; static int Rank(int menu) { int n = 0; for (int m = menu & ~63; m < menu; ++m) n += g_shared[m]; return n; } // which of the coalition's menus with one picture this is: its names are the pieces 6 * rank behind the picture's own ones
 static int PanelOf(int menu) { if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
@@ -372,6 +372,11 @@ static bool Visible(const View& v, const Menu& e, int i, int k, int open) {
     }
     return false;
 }
+// The names in a picture that several menus of a coalition share, six for each: chosen name of the first and the second option, then each option light and dark.
+static bool Named(const View& v, const Menu& e, int j, int k, int open) {
+    const int now = Option(e, k, 1); if (j < 2) return j == now && v.hit != 0 && Choice(e, k, 1);
+    const int o = (j - 2) / 2; return open == 1 && (o == now || v.hit == 3 + o) == ((j - 2) % 2 == 1);
+}
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
     RainDraw(context);
     if (MenuDraw((DWORD)self)) { const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuInfo((DWORD)self, context); return r; }
@@ -385,7 +390,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         Known(m, o); // a panel that is not asked for is taken out: the game would arrange its many pictures again after each click
         if (!any) { v.open = 0; v.shown = -1; } if (!any || PanelOf(s.menu) != m) { *(BYTE*)(o + 0x26) &= 0xfe; return 0; }
         if (w && g_view[0].open) { Spot t; if (Chosen(t, 0)) { v.open = 0; return 0; } } // the open list of the unit covers this place
-        const Menu& e = M[s.menu]; if (n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
+        const Menu& e = M[s.menu]; const bool named = m >= 112; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
         bool reset = v.shown != s.menu; if (reset) { v.shown = s.menu; v.open = 0; v.last = 0; }
         if (*(BYTE*)(o + 0x26) & 8) { // layout done
             const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[2] - bg[0]) / 538.0f;
@@ -394,7 +399,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         v.drawn = GetTickCount();
         int open = v.open; if (!open && v.last && GetTickCount() - v.closed < 160) open = v.last; // a picked list stays for the flash
         Track(v, e, s.option, open, reset);
-        for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (Visible(v, e, i, s.option, open)) *f |= 1; else *f &= 0xfe; } // newest piece is first in the list
+        for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (i < e.pieces ? Visible(v, e, i, s.option, open) : named && i >= names && i < names + 6 && Named(v, e, i - names, s.option, open)) *f |= 1; else *f &= 0xfe; } // newest piece is first in the list
     }
     return ((DrawFn)DRAW_FN)(self, edx, context);
 }
