@@ -3,7 +3,7 @@
 // Looks at the installed files while the game starts and writes the result into the main menu: whether they are the ones of this version, and a code that is
 // the same for all players who have the same files. files\check.ps1 of the installer works out the same code. Nothing is changed and nothing is sent.
 namespace check {
-static const char VERSION[] = "1.54.0"; static volatile LONG g_state; static int g_wrong; static char g_code[16]; // state 0: not there, 1: at work, 2: done
+static const char VERSION[] = "1.55.0"; static volatile LONG g_state; static int g_wrong; static char g_code[16]; // state 0: not there, 1: at work, 2: done
 struct Sha { DWORD h[8]; BYTE part[64]; unsigned long long bytes; };
 static const DWORD K[64] = {0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
     0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
@@ -68,14 +68,17 @@ static void Fill(DWORD to, float x0, float y0, float x1, float y1, DWORD color) 
 static void Write(DWORD to, float x, float y, float dot, const char* t, DWORD color) {
     for (; *t; ++t, x += 6 * dot) if (const char* a = *t == ' ' ? nullptr : strchr(ABC, *t)) for (int r = 0; r < 7; ++r) for (int c = 0, b = FONT[a - ABC][r]; c < 5; ++c) if (b >> (4 - c) & 1) { int e = c; while (e < 5 && (b >> (4 - e) & 1)) ++e; Fill(to, x + c * dot, y + r * dot, x + e * dot, y + (r + 1) * dot, color); c = e; }
 }
+static bool Painter() { // the tool that fills rectangles, found once
+    static bool bad; if (g_painter || bad) return g_painter != 0; DWORD name[16], all = *(DWORD*)0x2003af4u; if (!all) return false; ((void* (__fastcall*)(void*, void*, const char*))0x54ec60u)(name, nullptr, "$/UserInterface/UIUniformAntiAliasedDrawer");
+    g_painter = ((DWORD (__fastcall*)(DWORD, void*, void*))0x55e4c0u)(all, nullptr, name); ((void (__fastcall*)(void*))0x54fff0u)(name); if (g_painter && *(DWORD*)g_painter == 0x19eae7cu) return true;
+    Log("check: no drawing tool (%x)\r\n", g_painter ? *(DWORD*)g_painter : 0); g_painter = 0; bad = true; return false;
+}
 }
 using namespace check;
+void Words(DWORD to, float x, float y, float dot, const char* text, DWORD color) { if (!Painter()) return; Write(to, x + dot * 0.5f, y + dot * 0.5f, dot, text, 0xb0000000); Write(to, x, y, dot, text, color); } // our own letters in the window
 void CheckDraw(DWORD to, const float* button) { // button: the place of the left menu button in the window
     if (!g_state) return; const float unit = (button[3] - button[1]) / 54, dot = unit * 2 < 1 ? 1 : unit * 2; if (!(unit > 0.2f && unit < 6)) return;
-    if (!g_painter) {
-        DWORD name[16], all = *(DWORD*)0x2003af4u; if (!all) return; ((void* (__fastcall*)(void*, void*, const char*))0x54ec60u)(name, nullptr, "$/UserInterface/UIUniformAntiAliasedDrawer");
-        g_painter = ((DWORD (__fastcall*)(DWORD, void*, void*))0x55e4c0u)(all, nullptr, name); ((void (__fastcall*)(void*))0x54fff0u)(name); if (!g_painter || *(DWORD*)g_painter != 0x19eae7cu) { Log("check: no drawing tool (%x)\r\n", g_painter ? *(DWORD*)g_painter : 0); g_state = 0; return; }
-    }
+    if (!Painter()) return;
     const DWORD GREEN = 0xff9ccf8a, RED = 0xffff5a46, WHITE = 0xffe6ecdf; char a[48], b[48], c[48]; wsprintfA(a, "ACTUAL WARGAME %s", VERSION); c[0] = 0;
     if (g_state == 1) lstrcpyA(b, "CHECKING FILES..."); else { if (g_wrong) wsprintfA(b, "%d WRONG FILES - RUN INSTALL.BAT", g_wrong); else lstrcpyA(b, "ALL FILES OK"); wsprintfA(c, "CODE %s", g_code); }
     const float x = button[0], line = 10 * dot, y = button[1] - 14 * unit - (c[0] ? 27 : 17) * dot, off = dot * 0.5f; // above the button, nothing behind it but the letters' own shadow

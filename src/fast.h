@@ -22,3 +22,22 @@ static void Hastes(const List* units, bool on) { // every order for a place come
     for (DWORD i = 0; i < a.count; ++i) { const DWORD id = a.at[i] ? *(DWORD*)(a.at[i] + 8) : 0; if (a.at[i] && In(units, id)) n += Haste(id, on); }
     static int said; if (n && ++said <= 40) Log("howitzers: %d guns, %s aim\r\n", n, on ? "fast" : "normal");
 }
+
+// What the player sees of it: with Caps Lock on and one of his howitzers selected, a line at the mouse says what the next order does. Also while "fire position" waits for its place.
+struct Barrel { DWORD name[2]; int aim; }; static Barrel g_barrel[48]; static int g_barrels; static DWORD g_barrel_world;
+static void Barrels(DWORD me) { // in every step, inside the lock
+    g_barrels = 0; g_barrel_world = *(DWORD*)WORLD; const Arr w = Active(0x208), c = Active(COMPANY);
+    for (DWORD i = 0; i < w.count && g_barrels < 48; ++i) {
+        const DWORD m = w.at[i]; if (!m || *(DWORD*)m != 0x19bf3a8u) continue; const DWORD id = *(DWORD*)(m + 8), unit = id ? Unit(id) : 0; if (!unit || Player(unit) != me) continue; const DWORD* t = *(const DWORD**)(m + 0x20); int aim = 0;
+        for (DWORD k = 0, n = *(DWORD*)(m + 0x24); t && k < n && k < 16; ++k) for (DWORD j = 0, at = *(DWORD*)(t[k] + 0x20), e = *(DWORD*)(t[k] + 0x24); at && j < e && j < 16; ++j, at += 0x70) { DWORD d = *(DWORD*)(at + 0x14); for (const auto& q : Q_) if (q.real && q.copy == d) d = q.real; if (Tube(d)) aim = (int)(*(float*)(*(DWORD*)(d + 0xc) + 0x58) + 0.5f); }
+        if (!aim) continue; const DWORD k = Of(c, id); g_barrel[g_barrels++] = {{Named2(id), k ? Named2(*(DWORD*)(k + 0x10)) : 0}, aim};
+    }
+}
+static void BarrelHint(DWORD label, DWORD to) { // interface thread, with the first name label of every picture
+    static DWORD first, at; const DWORD t = GetTickCount(); if (label != first) { if (t - at < 120) return; first = label; } at = t;
+    if (!(GetKeyState(VK_CAPITAL) & 1) || !g_view || g_view_world != *(DWORD*)WORLD) return; const Ids* l = Selected(g_view); if (!l || !l->at) return; int aim = 0;
+    EnterCriticalSection(&g_cs); if (g_barrel_world == *(DWORD*)WORLD) for (int i = 0; i < g_barrels; ++i) for (DWORD k = 0; k < l->count && k < 64; ++k) if (l->at[k] && (l->at[k] == g_barrel[i].name[0] || l->at[k] == g_barrel[i].name[1]) && g_barrel[i].aim > aim) aim = g_barrel[i].aim; LeaveCriticalSection(&g_cs); if (!aim) return;
+    HWND w = GetForegroundWindow(); DWORD pid = 0; POINT p; RECT r; GetWindowThreadProcessId(w, &pid); if (pid != GetCurrentProcessId() || !GetCursorPos(&p) || !ScreenToClient(w, &p) || !GetClientRect(w, &r) || r.bottom < 300) return;
+    char text[64]; const int quick = aim / 3 > (int)FAST_LEAST ? aim / 3 : (int)FAST_LEAST; wsprintfA(text, "FAST AIM: %d S - SPREAD 1.3X", quick); const float dot = r.bottom / 720.0f < 1 ? 1 : r.bottom / 720.0f, wide = lstrlenA(text) * 6 * dot; float x = p.x - wide / 2, y = p.y + r.bottom * 0.085f;
+    if (x < 4) x = 4; if (x + wide > r.right - 4) x = r.right - 4 - wide; if (y > r.bottom - 12 * dot) y = p.y - r.bottom * 0.05f; Words(to, x, y, dot, text, 0xffffa845); static bool said; if (!said) { said = true; Log("howitzers: hint at %d,%d\r\n", (int)x, (int)y); }
+}

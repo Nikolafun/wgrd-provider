@@ -203,7 +203,7 @@ static void Plans(DWORD id, float x, float y) { // the lines of one launcher: wh
     const Rack* r = RackOf(id, false); if (!r || !r->count) return; for (int k = r->taken; k < r->quota && g_shows < 40; ++k) { const int j = r->mine[k]; const Way& v = r->way[j]; Show s = {}; s.kind = j % 4; s.n = 1; s.p[0][0] = x; s.p[0][1] = y; for (int e = 0; e < v.n; ++e) memcpy(s.p[s.n++], v.p[e], 8); if (v.own) memcpy(s.p[s.n++], v.goal, 8); else if (r->aim[0] || r->aim[1]) memcpy(s.p[s.n++], r->aim, 8); else s.open = true; g_show[g_shows++] = s; }
 }
 // In every step: the player's launchers for the clicks, the routes for the drawing.
-static void Reaches(int now, DWORD me); static void PaintReach(DWORD manager);
+static void Reaches(int now, DWORD me); static void Barrels(DWORD me); static void PaintReach(DWORD manager);
 static void Routes() {
     static int last; static DWORD world; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) { memset(R, 0, sizeof R); memset(A, 0, sizeof A); g_entry_how = 0; } last = now; world = w;
     if (!g_routes || !g_rack_kinds) { g_mines = g_shows = g_hides = 0; return; } const Arr p = Active(PLACE), c = Active(COMPANY); EnterCriticalSection(&g_cs); g_mines = g_shows = 0; g_show_world = w;
@@ -232,7 +232,7 @@ static void Routes() {
     for (auto& a : A) if (a.id && (a.planned || a.live) && now - a.seen >= 0 && now - a.seen < 5 && g_shows < 40) {
         const DWORD at = Of(p, a.id), unit = at ? Unit(a.id) : 0; if (!unit || Player(unit) != me) continue; Show s = {}; s.kind = a.which % 4; s.n = 1; memcpy(s.p[0], (const void*)(at + 0x30), 8); if (a.planned) { for (int e = a.next; e < a.way.n; ++e) memcpy(s.p[s.n++], a.way.p[e], 8); memcpy(s.p[s.n++], a.last.p, 8); } else { memcpy(s.p[s.n++], a.now.p, 8); for (int e = 0; e < a.n && s.n < (int)(sizeof s.p / sizeof s.p[0]); ++e) memcpy(s.p[s.n++], a.line[e].p, 8); if (a.n ? a.line[a.n - 1].move : a.now.move) s.open = true; } g_show[g_shows++] = s;
     }
-    Reaches(now, me); LeaveCriticalSection(&g_cs);
+    Reaches(now, me); Barrels(me); LeaveCriticalSection(&g_cs);
 }
 // Orders of the extension leave through this game function (cdecl; third value: the place). The extension never passes Shift on.
 static const DWORD ORDER_FN = 0xb361b0u; static void GroupOrder(DWORD* at);
@@ -601,7 +601,7 @@ static bool InUse(const Freight& f) { // interface thread: the inventory is only
     if (!g_view || g_view_world != *(DWORD*)WORLD) return false; const Ids* s = Selected(g_view); if (!s || !s->at) return false; for (DWORD k = 0; k < s->count && k < 256; ++k) if (s->at[k] && (s->at[k] == f.name[0] || s->at[k] == f.name[1])) return true; return false;
 }
 static void __fastcall Label(DWORD label, void* edx, DWORD to) {
-    RainDraw(to);
+    RainDraw(to); BarrelHint(label, to);
     if (g_routes && Hidden(label)) return;
     Seen_(label);
     ((void (__fastcall*)(DWORD, void*, DWORD))LABEL_DRAW)(label, edx, to); if (*(BYTE*)(label + 0x148)) return; // hidden: part of a merged label

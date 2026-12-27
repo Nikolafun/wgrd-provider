@@ -22,7 +22,7 @@ bool MenuDraw(DWORD box); // for every container that is drawn; true: a box of t
 bool LoadoutsStart(); // false: no data file, or it is not valid. Nothing was changed then.
 bool AirfieldStart();
 bool ShowroomStart();
-void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
+void Words(DWORD to, float x, float y, float dot, const char* text, DWORD color); void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
 bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
 int FirePoints(); // time of day, clouds, rain; see weather.cpp
 bool CargoStart();
