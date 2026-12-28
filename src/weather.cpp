@@ -379,10 +379,11 @@ DWORD FindObject(const char* path) { return Find(path); }
 // The keys of the mod's tools stand the same way in the game's list of keys. While the player has not chosen one himself, a tool takes the first key of its own that the game does not use.
 static const int OWN_KEYS[KEYS][3] = {{VK_TAB, VK_OEM_3, VK_OEM_5}, {VK_MENU, 0, 0}, {VK_CAPITAL, 0, 0}, {0, 0, 0}}; static int g_key[KEYS] = {-1, VK_MENU, VK_CAPITAL, 0}; static int g_wish[KEYS]; // 0: not chosen
 int KeyOf(int tool) { const int k = g_key[tool]; return k > 0 && k < 256 ? k : tool == KEY_NEXT && k == -1 ? VK_TAB : 0; }
+static void PotatoLook();
 void WeatherOptions() {
     static const char* const NAME[2 + KEYS] = {"$/GameOptionsInterface/WeatherRain", "$/GameOptionsInterface/WeatherCycle", "$/GameOptionsInterface/KeyNext", "$/GameOptionsInterface/KeySight", "$/GameOptionsInterface/KeyCareful", "$/GameOptionsInterface/KeyPace"}; static const char* const WORD_[2 + KEYS] = {"rain", "daynight", "keynext", "keysight", "keycareful", "keypace"};
     static DWORD last, seen[2 + KEYS]; static bool read; int have[2 + KEYS] = {g_rains, g_cycle, g_key[0], g_key[1], g_key[2], g_key[3]};
-    if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); if (g_day < 60) return; bool changed = false;
+    if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); PotatoLook(); if (g_day < 60) return; bool changed = false;
     if (!read) { read = true; static char text[512]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) { if (!strcmp(w[0], "sightinside")) g_inside = v != 0; for (int i = 0; i < 2 + KEYS; ++i) if (!strcmp(w[0], WORD_[i])) { if (i < 2) have[i] = v != 0; else if (v > 0 && v < 256) g_wish[i - 2] = v; } } }
     for (int i = 0; i < 2 + KEYS; ++i) {
         const DWORD o = Find(NAME[i]); DWORD vt = 0; const bool there = o && Rd(o, &vt, 4) && vt == 0x193f2e4u; if (!there) seen[i] = 0; const int t = i - 2;
@@ -404,18 +405,28 @@ static bool Picture(const char* word, int v, int least) { // the words of weathe
     if (!strcmp(word, "day")) { g_cycle = v > 0; g_day = 60.0f * (v < 5 ? 5 : v); } else if (!strcmp(word, "change")) g_change = v != 0; else if (!strcmp(word, "rain")) g_rains = v != 0; else if (!strcmp(word, "sky")) g_sky = v != 0; else if (!strcmp(word, "lights")) g_lights = v != 0;
     else if (!strcmp(word, "ground")) g_ground = v < 5 ? 5 : v > 100 ? 100 : v; else if (!strcmp(word, "lod")) g_lod = v < least ? least : v > 300 ? 300 : v; else if (!strcmp(word, "fire")) g_fire = v > 90 ? 90 : v; else return false; return true;
 }
-// potato.txt: the same words for one computer alone, for as little picture as possible ("lod" down to 1). Only words that change nothing but the picture, so players with and without it can play together, and the file is not part of the multiplayer code.
-static void Potato() {
-    static char text[1024]; if (!ReadData(L"wgrd_data\\potato.txt", text, sizeof text)) return; char *at = text, *w[2]; int n, v; g_dry = true;
-    while ((n = NextLine(at, w, 2)) >= 0) if (n != 2 || !Number(w[1], v) || v < 0 || !Picture(w[0], v, 1)) Log("potato: line not understood\r\n"); Log("potato: on, ground %d, lod %d\r\n", g_ground, g_lod);
+// Potato mode: as little picture as possible, for one computer alone. It is on while the graphics preset number 9 is chosen (the mod puts it into the game's own list of presets), or while there is a file
+// potato.txt with the same words as weather.txt ("lod" down to 1). Nothing but the picture changes, so players with and without it can play together, and it is not part of the multiplayer code.
+struct PictureSet { bool change, sky, lights; int fire, ground, lod; }; static PictureSet g_set[2]; static bool g_potato_file; static const int POTATO = 9;
+static PictureSet Taken() { return {g_change, g_sky, g_lights, g_fire, g_ground, g_lod}; }
+static void Potato(bool on) {
+    if (on == g_dry) return; g_dry = on; const PictureSet& p = g_set[on]; g_change = p.change; g_sky = p.sky; g_lights = p.lights; g_fire = p.fire; g_ground = p.ground; g_lod = p.lod; Scenery(false); // the distances of the scenery are set anew
+    static int said; if (++said <= 20) Log("potato: %s, ground %d, lod %d\r\n", on ? "on" : "off", g_ground, g_lod);
 }
+static void PotatoStart() { // after weather.txt
+    const PictureSet own = Taken(); g_change = g_sky = g_lights = false; g_fire = 0; g_ground = 5; g_lod = 1; const bool rains = g_rains, cycle = g_cycle; const float day = g_day;
+    static char text[1024]; g_potato_file = ReadData(L"wgrd_data\\potato.txt", text, sizeof text) != 0; char *at = text, *w[2]; int n, v;
+    if (g_potato_file) while ((n = NextLine(at, w, 2)) >= 0) if (n != 2 || !Number(w[1], v) || v < 0 || !Picture(w[0], v, 1)) Log("potato: line not understood\r\n");
+    g_set[1] = Taken(); g_set[0] = own; g_rains = rains; g_cycle = cycle; g_day = day; g_dry = true; Potato(false); Potato(g_potato_file);
+}
+static void PotatoLook() { const DWORD o = Find("$/GraphicOption/GraphicPreset/Value"); DWORD vt = 0; Potato(g_potato_file || (o && Rd(o, &vt, 4) && vt == 0x193f2e4u && *(int*)(o + 0xc) == POTATO)); }
 bool WeatherStart() {
     static char text[2048]; if (!ReadData(L"wgrd_data\\weather.txt", text, sizeof text)) { g_fire = 0; Log("weather: no data file\r\n"); return false; }
     char *at = text, *w[2]; int n, v; while ((n = NextLine(at, w, 2)) >= 0) {
         if (n != 2 || !Number(w[1], v) || v < 0) { Log("weather: bad data line\r\n"); g_fire = 0; return false; }
         if (!strcmp(w[0], "missile")) MissileFuel(v < 1000 ? 1000 : v > 90000 ? 90000 : v); else if (!Picture(w[0], v, 100)) { Log("weather: unknown word %s\r\n", w[0]); g_fire = 0; return false; }
     }
-    Potato(); InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
+    PotatoStart(); InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
     g_on = Swap(APPLY_SLOT, APPLY_FN, (void*)&Apply, "weather") && Swap(GONE_SLOT, GONE_FN, (void*)&Gone, "weather, end of a map"); if (g_on) g_drops = Swap(CAMERA_VT + 48, CAMERA_FN[0], (void*)&Camera<0>, "rain") && Swap(CAMERA_VT + 52, CAMERA_FN[1], (void*)&Camera<1>, "rain, camera"); if (g_drops) Swap(LAYER_SLOT, LAYER_FN, (void*)&Layer, "rain and lights in every picture"); return g_on;
 }
 void SightGone(float x, float y, float half, bool wall) { weather::Gone_(x, y, half, wall); }
