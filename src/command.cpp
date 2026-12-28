@@ -345,11 +345,13 @@ static float Dip(const Arc* a) { if (a->level > 0) return 520000.0f * Scale(a); 
 static float Dash(const Arc* a, float r, float top) { // how much faster than in cruise
     const float all = a->from > 0 ? a->from : 1; if (!(a->from > 0)) return 1; float t = 1 - r / all; if (t < 0) t = 0; if (t > 1) t = 1; return 1 + t * (a->level > 0 ? Better(top) ? 1.8f : 1.4f : 0.3f);
 }
+// A rocket without guidance (Luna and its kind) is known by its wide spread. It leaves at 35 degrees and flies a flatter arc, a guided missile at 50.
+static const float LAUNCH_ROCKET = 0.7f, ANGLE_ROCKET = 0.611f; static bool Unguided(DWORD ammo) { float far_ = 0; return ammo && Rd(ammo + 0xa0, &far_, 4) && far_ > 2000 && far_ < 200000; }
 static void Straight(Arc* a, const float* p, bool fresh, const float* nose, float top) {
     const float* to = a->now.p; const bool move = a->now.move; float x = to[0] - p[0], y = to[1] - p[1], *d = a->d; const float r = Root(x * x + y * y), high = p[2] - to[2] + (move ? 104000 : 0); if (r > 1) { x /= r; y /= r; } else { x = d[0]; y = d[1]; }
     if (fresh) {
-        const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); const bool truck = p[2] - Ground(p) < 20000; a->speed = a->low && !truck ? top * 0.5f : top * (a->low ? 0.15f : 0.05f); if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } d[2] = a->low && !truck ? -0.1f : LAUNCH;
-        float peak = r * 0.4f; if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true; a->reach = r; { const float g0 = Ground(p), g1 = Ground(to); a->base = g0 > g1 ? g0 : g1; }
+        const float n = Root(nose[0] * nose[0] + nose[1] * nose[1]); const bool truck = p[2] - Ground(p) < 20000; a->speed = a->low && !truck ? top * 0.5f : top * (a->low ? 0.15f : 0.05f); if (a->low && n > 0.5f && n < 1.1f) { d[0] = nose[0] / n; d[1] = nose[1] / n; } else { d[0] = x; d[1] = y; } const bool rocket = a->fall && Unguided(a->ammo); d[2] = a->low && !truck ? -0.1f : rocket ? LAUNCH_ROCKET : LAUNCH;
+        float peak = r * (rocket ? LAUNCH_ROCKET / 4 : 0.4f); /* a parabola begins with four times its height over its length */ if (peak > HIGHEST) peak = HIGHEST; a->curve = r > 1000 ? 8 * peak / (r * r) : 0; a->up = true; a->reach = r; { const float g0 = Ground(p), g1 = Ground(to); a->base = g0 > g1 ? g0 : g1; }
         static int said; if (++said <= 60) Log("arc: missile %08x %s, %d away, %d high\r\n", a->id, a->fall ? "ballistic" : "cruise", (int)r, a->fall ? (int)peak : (int)(a->level > 0 ? a->level : LOW)); a->from = 0;
     }
     float flat = Root(d[0] * d[0] + d[1] * d[1]); if (flat < 0.02f) flat = 0.02f; const float hx = d[0] / flat, hy = d[1] / flat, was = d[2] / flat; float c = hx * x + hy * y, q = hx * y - hy * x; const float along = c;
@@ -481,7 +483,7 @@ static bool Kinds() {
 static const DWORD PITCH_CALL = 0xdab99eu, PITCH_FN = 0xdab1c0u, AMMO_FN = 0x629650u;
 static bool __fastcall Pitch(DWORD turret, void*, float time, float angle, DWORD x) {
     const DWORD gun = *(DWORD*)(turret + 0x80) ? *(DWORD*)(turret + 0x80) : *(DWORD*)(turret + 0x20), ammo = gun ? ((DWORD (__fastcall*)(DWORD))AMMO_FN)(gun) : 0;
-    if (ammo && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1)) angle = 0.876f; // atan(LAUNCH)
+    if (ammo && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1)) angle = Unguided(ammo) ? ANGLE_ROCKET : 0.876f; // atan(LAUNCH)
     return ((bool (__fastcall*)(DWORD, void*, float, float, DWORD))PITCH_FN)(turret, nullptr, time, angle, x);
 }
 // Which explosion? A missile never got the cluster one, even with ammunition that is marked as submunition (IsSubAmmunition).

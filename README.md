@@ -1,4 +1,4 @@
-# WGRD provider 0.72.3-test
+# WGRD provider 0.72.4-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -70,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    6bc27d75a1f306d08554b06698dd54d3ad4e758ab79b9554f6a9d4647a9b1353
+    6369e30a046e4be61607e0b821281fc24012fd9040e3a563f9869d31a893ea8c
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -260,7 +260,7 @@ The game's ground shader fades from detailed fields to a baked picture between 0
 
 ## Steerable missile flight (src/command.cpp)
 
-A missile unit that has company orders flies one ballistic arc: steep climb, coast, dive on the goal. It leaves the launcher slowly, turns at most about 17 degrees per second and gets up to six times faster in the dive. An order that points at the ground or at a unit ends in a dive; a move order (goal more than 40000 above the ground) makes it climb to 160000, fly there level and circle until the next order. Launchers whose ammunition is an indirect missile (`ProjectileType` 5 with `TirIndirect`) raise their tubes to the launch angle (0xDAB99E). Missiles whose ammunition is marked `IsSubAmmunition` use the cluster explosion.
+A missile unit that has company orders flies one ballistic arc: steep climb, coast, dive on the goal. It leaves the launcher slowly, turns at most about 17 degrees per second and gets up to six times faster in the dive. An order that points at the ground or at a unit ends in a dive; a move order (goal more than 40000 above the ground) makes it climb to 160000, fly there level and circle until the next order. Launchers whose ammunition is an indirect missile (`ProjectileType` 5 with `TirIndirect`) raise their tubes to the launch angle (0xDAB99E). Rockets without guidance (`DispersionAtMaxRange` above 2000) are raised to 35 degrees and fly a flatter arc, all others to 50. Missiles whose ammunition is marked `IsSubAmmunition` use the cluster explosion.
 
 ## Deck specs in pairs (src/specs.cpp)
 
