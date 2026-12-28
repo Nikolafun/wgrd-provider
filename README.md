@@ -1,4 +1,4 @@
-# WGRD provider 0.69.11-test
+# WGRD provider 0.70.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -53,16 +53,12 @@ share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each 
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
 
-## Destructible woods and town blocks (test)
+## Destructible woods and town blocks
 
-`src/destruct.h`. Heavy high explosive (shells, bombs and missiles with at least 3.5 points of damage; no tank guns, no autocannons, no cluster) wears down the wood and the town block it lands in, napalm burns a wood at once.
+`src/destruct.h`. Heavy high explosive (shells, bombs and missiles with at least 3.5 points of damage; no tank guns, no autocannons, no cluster) wears down the wood and the town block it lands in, two loads of napalm burn a wood down.
 Woods that are gone count as open ground for sight, cover and speed. A block that is gone can not be entered, gives no cover, and squads inside lose half of their strength. The way finding of vehicles is not changed.
 All of it is worked out in the simulation step, in whole numbers, from the explosions of the simulation. The log writes a check sum every 300 steps (`destruct: step`): it must be the same on every computer.
-The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear. They are very low in this version, for testing.
-
-## Things without a place
-
-The game keeps what is drawn in a tree of boxes and doubles the root until a new thing fits. A box that is not a number never fits, and the game ends without memory. The extension looks at each box first, repairs a broken one and writes `BROKEN BOX` with its origin into the log (`src/main.cpp`, `InTree`).
+The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear. A wood stands about ten 155 mm shells or rockets of 240 mm on the same spot, a town block about a hundred.
 
 ## Rockets that disappear
 
@@ -74,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    eee3f3c2fd29d43f97c32152df514f314eee729f8aefef29c6df9625f84b17ed
+    02e6450f0a58dde25474858aba9dd2ba83a05df6f12eff7850d7c3cf9f1487c3
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
