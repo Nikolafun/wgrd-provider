@@ -1,0 +1,9 @@
+# Potato mode: as little picture as possible, for one computer alone. Nothing but the picture changes, so others may play without it.
+# Copy this file into wgrd_data next to the game to turn it on, delete it there to turn it off. The words are those of weather.txt; "lod" goes down to 1 here.
+change 0
+rain 0
+sky 0
+lights 0
+fire 0
+ground 5
+lod 1

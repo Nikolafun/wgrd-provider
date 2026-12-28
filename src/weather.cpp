@@ -15,7 +15,7 @@ static const char CLEAR_DAY[] = "morning"; static const char* const KEY[LOOKS] =
 static const char* const LIGHT[LOOKS] = {"RD_morning", "RD_morning_cloud", "RD_morning", "RD_Cloudy", "RD_Sunset", "RD_Sunset_cloudy", "RD_night", "RD_night_cloudy"};
 struct Lamp { float color[3], way[3]; }; // the final colours: the game keeps the presets as hue and saturation, which cannot be blended
 struct Look { Lamp lamp[3]; float ambient[3], haze[3], fog[3], mist[3], color[44]; }; static const int NUMBERS = sizeof(Look) / 4;
-static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 1800; static int g_fire = 3;
+static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true, g_dry; static float g_day = 1800; static int g_fire = 3;
 static DWORD g_apply, g_light, g_color[2], g_mesh; static float g_hour, g_cloud, g_rain, g_cloud_to, g_rain_to, g_first_cloud; static bool g_restart; static int g_from = -1, g_shown = -1, g_last_draw = -1; static CRITICAL_SECTION g_lock;
 
 static DWORD Find(const char* path) { // an object of the game's data by its name, 0 if there is none
@@ -329,10 +329,10 @@ void WeatherStep(int now, DWORD dice) { // once per simulation step, five times 
     if (!g_on || !g_live) return;
     LampStep(); LosStep(); if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
     if (g_change && now % 1800 == 0 && now - g_from > 100) { // every six minutes
-        dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && d >= 72; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
+        dice ^= dice >> 15; dice *= 0x2c1b3c6d; dice ^= dice >> 12; const DWORD d = (dice >> 8) % 100; const bool wet = g_rains && !g_dry && d >= 72; g_cloud_to = d < 42 ? 0 : 1; g_rain_to = wet ? (d >= 90 ? 1 : 0.6f) : 0;
         static int said; if (++said <= 200) Log("weather: step %d, %s next (dice %d)\r\n", now, wet ? "rain" : g_cloud_to > 0 ? "clouds" : "clear sky", d);
     }
-    if (!g_rains) g_rain_to = 0;
+    if (!g_rains || g_dry) g_rain_to = 0;
     const float s = 1 / 350.0f; g_cloud = g_cloud < g_cloud_to ? (g_cloud + s > g_cloud_to ? g_cloud_to : g_cloud + s) : (g_cloud - s < g_cloud_to ? g_cloud_to : g_cloud - s); const float goal = g_cloud > 0.7f ? g_rain_to : 0; g_rain = g_rain < goal ? (g_rain + s > goal ? goal : g_rain + s) : (g_rain - s < goal ? goal : g_rain - s);
 }
 static void Window() { DWORD pid = 0; const HWND front = GetForegroundWindow(); GetWindowThreadProcessId(front, &pid); if (pid == GetCurrentProcessId()) g_window = front; } // for the size of the picture
@@ -400,13 +400,22 @@ void WeatherOptions() {
 int FirePoints() { return g_fire; }
 bool LightsOn() { return Lit(); }
 // weather.txt:  lod <percent: distance up to which houses and trees have their better models>   day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   lights <1: towns are lit at night>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>
+static bool Picture(const char* word, int v, int least) { // the words of weather.txt that only change the picture; least: smallest "lod"
+    if (!strcmp(word, "day")) { g_cycle = v > 0; g_day = 60.0f * (v < 5 ? 5 : v); } else if (!strcmp(word, "change")) g_change = v != 0; else if (!strcmp(word, "rain")) g_rains = v != 0; else if (!strcmp(word, "sky")) g_sky = v != 0; else if (!strcmp(word, "lights")) g_lights = v != 0;
+    else if (!strcmp(word, "ground")) g_ground = v < 5 ? 5 : v > 100 ? 100 : v; else if (!strcmp(word, "lod")) g_lod = v < least ? least : v > 300 ? 300 : v; else if (!strcmp(word, "fire")) g_fire = v > 90 ? 90 : v; else return false; return true;
+}
+// potato.txt: the same words for one computer alone, for as little picture as possible ("lod" down to 1). Only words that change nothing but the picture, so players with and without it can play together, and the file is not part of the multiplayer code.
+static void Potato() {
+    static char text[1024]; if (!ReadData(L"wgrd_data\\potato.txt", text, sizeof text)) return; char *at = text, *w[2]; int n, v; g_dry = true;
+    while ((n = NextLine(at, w, 2)) >= 0) if (n != 2 || !Number(w[1], v) || v < 0 || !Picture(w[0], v, 1)) Log("potato: line not understood\r\n"); Log("potato: on, ground %d, lod %d\r\n", g_ground, g_lod);
+}
 bool WeatherStart() {
     static char text[2048]; if (!ReadData(L"wgrd_data\\weather.txt", text, sizeof text)) { g_fire = 0; Log("weather: no data file\r\n"); return false; }
     char *at = text, *w[2]; int n, v; while ((n = NextLine(at, w, 2)) >= 0) {
         if (n != 2 || !Number(w[1], v) || v < 0) { Log("weather: bad data line\r\n"); g_fire = 0; return false; }
-        if (!strcmp(w[0], "day")) { g_cycle = v > 0; g_day = 60.0f * (v < 5 ? 5 : v); } else if (!strcmp(w[0], "change")) g_change = v != 0; else if (!strcmp(w[0], "rain")) g_rains = v != 0; else if (!strcmp(w[0], "sky")) g_sky = v != 0; else if (!strcmp(w[0], "lights")) g_lights = v != 0; else if (!strcmp(w[0], "ground")) g_ground = v < 5 ? 5 : v > 100 ? 100 : v; else if (!strcmp(w[0], "lod")) g_lod = v < 100 ? 100 : v > 300 ? 300 : v; else if (!strcmp(w[0], "missile")) MissileFuel(v < 1000 ? 1000 : v > 90000 ? 90000 : v); else if (!strcmp(w[0], "fire")) g_fire = v > 90 ? 90 : v; else { Log("weather: unknown word %s\r\n", w[0]); g_fire = 0; return false; }
+        if (!strcmp(w[0], "missile")) MissileFuel(v < 1000 ? 1000 : v > 90000 ? 90000 : v); else if (!Picture(w[0], v, 100)) { Log("weather: unknown word %s\r\n", w[0]); g_fire = 0; return false; }
     }
-    InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
+    Potato(); InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
     g_on = Swap(APPLY_SLOT, APPLY_FN, (void*)&Apply, "weather") && Swap(GONE_SLOT, GONE_FN, (void*)&Gone, "weather, end of a map"); if (g_on) g_drops = Swap(CAMERA_VT + 48, CAMERA_FN[0], (void*)&Camera<0>, "rain") && Swap(CAMERA_VT + 52, CAMERA_FN[1], (void*)&Camera<1>, "rain, camera"); if (g_drops) Swap(LAYER_SLOT, LAYER_FN, (void*)&Layer, "rain and lights in every picture"); return g_on;
 }
 void SightGone(float x, float y, float half, bool wall) { weather::Gone_(x, y, half, wall); }

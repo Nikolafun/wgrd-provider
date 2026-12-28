@@ -14,6 +14,8 @@ Time passes during a battle, clouds and rain come and go, and towns are lit at n
 
 Settings are in `wgrd_data/weather.txt`. Without that file all of it is off.
 
+**Potato mode:** put `data/potato.txt` into `wgrd_data` for as little picture as possible. It belongs to one computer alone: it changes nothing but the picture and is not part of the multiplayer code.
+
 ## Code
 
 | File | Job |
