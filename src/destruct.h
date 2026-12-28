@@ -56,17 +56,30 @@ static bool __fastcall MayEnter(DWORD link, void* edx, int id, DWORD once) {
 // Only the thread that owns this map may do it: from any other one the game's read lock stays closed for ever and the next one that writes waits without end (0.69.1 stood still).
 // So the simulation only notes the fields, and Ruins() is called from several places and works where the thread is the right one.
 static DWORD StateMap() { static DWORD proxy; if (!proxy) proxy = FindObject("$/M3D/Scene/LevelBuildStateGeoDatabaseProxy"); DWORD v = 0, p = 0, q = 0, db = 0; return proxy && Rd(proxy, &v, 4) && v == 0x197c824u && Rd(proxy + 0xc, &p, 4) && p && Rd(p + 8, &q, 4) && (q &= ~3u) && Rd(q - 4 + 0x2c, &db, 4) ? db : 0; }
-static void Ruin(DWORD db, float x, float y, float r) {
+static void Ruin(DWORD db, float x, float y, float r, DWORD state) { // 2: destroyed, 8: hidden (all in a fallen block that has no ruin to show, see Model)
     const float* in = (const float*)(db + 4); if (!*(DWORD*)(db + 0x20) || !(x - r > in[0] && y - r > in[1] && x + r < in[2] && y + r < in[3])) return;
     const float shape[7] = {x, y, r, x - r, y - r, x + r, y + r}; alignas(16) float box[8] = {x - r, y - r, 0, 1, x + r, y + r, 0, 1};
     ((void (__fastcall*)(DWORD, void*))0x579d80u)(db + 0x64, nullptr); ((void (__fastcall*)(DWORD, void*, float*))0x8e9610u)(*(DWORD*)(db + 0x88), nullptr, box);
-    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, DWORD, DWORD))0x9a0e60u)(db, nullptr, 0x02020202u, 0x02020202u, shape, *(DWORD*)(db + 0x20), db + 4); ((void (__fastcall*)(DWORD, void*))0x57ae20u)(db + 0x64, nullptr);
+    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, DWORD, DWORD))0x9a0e60u)(db, nullptr, state * 0x01010101u, state * 0x01010101u, shape, *(DWORD*)(db + 0x20), db + 4); ((void (__fastcall*)(DWORD, void*))0x57ae20u)(db + 0x64, nullptr);
 }
+// Houses: a model with a ruin shows it where the map says "destroyed", and is not drawn at all where the map says "hidden". Half of the models have no ruin. So a fallen block gets both marks, and the
+// models that have a ruin forget about "hidden" when they are loaded.
+static const DWORD MODEL_SLOT = 0x19dae24u, MODEL_FN = 0xf41c70u;
+static void __fastcall Model(DWORD m, void* edx, DWORD how) {
+    ((void (__fastcall*)(DWORD, void*, DWORD))MODEL_FN)(m, edx, how); static int all, with; ++all; if (*(DWORD*)(m + 0x7c) && *(DWORD*)(m + 0x24) == 8 && (*(DWORD*)(m + 0x80) & 2)) { *(DWORD*)(m + 0x24) = 0; ++with; } if (all == 100 || all == 1000) Log("destruct: %d models, %d with a ruin\r\n", all, with);
+}
+// The outlines of the town blocks in the view: those of fallen ones are emptied. Asked for a block under the mouse, the interface gets none where it has fallen.
+static void Outlines() {
+    static DWORD at; const DWORD now = GetTickCount(); if (!g_blocks_n || now - at < 250) return; at = now; DWORD a = 0, view = 0, map[2] = {}; if (!Rd(0x2026bc0u, &a, 4) || !a || !Rd(a + 0x2c, &view, 4) || !view || !Rd(view + 0x580, map, 8)) return; const DWORD n = map[0] & 0x7ffffff; if (n > 4096 || !map[1]) return;
+    for (DWORD i = 0; i < n; ++i) { const DWORD e = map[1] + 0x38 * i; DWORD v[10]; if (!Rd(e, v, sizeof v)) return; if (!v[9] || v[9] > 5000) continue; const Block* b = BlockOf((int)v[0], false); if (b && b->gone) { *(DWORD*)(e + 0x24) = 0; static int said; if (++said <= 40) Log("destruct: outline of town block %d is gone\r\n", (int)v[0]); } }
+}
+static const DWORD ASK_CALLS[6] = {0x10278c2u, 0x104117fu, 0x1059c07u, 0x105a24bu, 0x105e4cbu, 0x105e58bu};
+static int __fastcall Asked(DWORD districts, void* edx, const float* at) { const int id = ((int (__fastcall*)(DWORD, void*, const float*))0xda4370u)(districts, edx, at); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
 static void Ruins(int from) { // from: which of our places, for the log
-    if (g_paint_from >= g_paint_to || !g_destruct) return; const DWORD db = StateMap(); if (!db) return; const DWORD owner = *(DWORD*)(db + 0x68), me = GetCurrentThreadId(); static DWORD told[4]; static int tries;
+    if (from == 2 && g_destruct) Outlines(); if (g_paint_from >= g_paint_to || !g_destruct) return; const DWORD db = StateMap(); if (!db) return; const DWORD owner = *(DWORD*)(db + 0x68), me = GetCurrentThreadId(); static DWORD told[4]; static int tries;
     if (owner != me) { if (told[from & 3] != me && ++tries <= 12) { told[from & 3] = me; Log("destruct: place %d runs in thread %d, the map of states belongs to %d\r\n", from, me, owner); } return; }
     static bool said; if (!said) { said = true; Log("destruct: ruins are drawn from place %d\r\n", from); }
-    for (int k = 0; k < 16 && g_paint_from < g_paint_to; ++k) { const int i = g_paint[g_paint_from]; ++g_paint_from; Ruin(db, g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.71f); }
+    for (int k = 0; k < 16 && g_paint_from < g_paint_to; ++k) { const int i = g_paint[g_paint_from]; ++g_paint_from; Ruin(db, g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.71f, g_gone_[i] & FALLEN ? 10 : 2); }
 }
 static void Again() { if (!g_any_gone) return; for (int i = 0; i < SIDE_ * SIDE_; ++i) for (BYTE b = BALD; b <= FALLEN; ++b) if (g_gone_[i] & b) SightGone(g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.5f, b == FALLEN); }
 static void Gone(int i, BYTE how) {
@@ -128,5 +141,5 @@ static void DestructStart() {
     BYTE b[5]; auto calls = [&](DWORD at, DWORD to) { return Rd(at, b, 5) && b[0] == 0xe8 && at + 5 + *(DWORD*)(b + 1) == to; }; bool ok = calls(LINKS_CALL, LINKS_FN); for (DWORD c : ENTER_CALLS) ok = ok && calls(c, MAY_ENTER); DWORD v[5] = {}; ok = ok && Rd(ZONES_VT, v, sizeof v) && v[2] == LINE_FN && v[3] == LINE2_FN && v[4] == POINT_FN;
     ok = ok && Rd(0x19b5ba0u, v, 4) && v[0] == HURT_FN; if (!ok) { Log("destruct off: unexpected game version\r\n"); return; }
     if (!Swap(ZONES_VT + 8, LINE_FN, (void*)&LineOver, "destruct, lines") || !Swap(ZONES_VT + 12, LINE2_FN, (void*)&LineOver2, "destruct, lines 2") || !Swap(ZONES_VT + 16, POINT_FN, (void*)&PointAt, "destruct, points")) return;
-    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
+    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); int asks = 0; for (DWORD c : ASK_CALLS) asks += SwapCall(c, 0xda4370u, (void*)&Asked); Log("destruct: the mouse asks at %d places\r\n", asks); Swap(MODEL_SLOT, MODEL_FN, (void*)&Model, "destruct, houses without a ruin"); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
 }
