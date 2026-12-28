@@ -739,6 +739,7 @@ void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }
 void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
-GoneMap WhatIsGone() { using namespace command; return {g_gone_, SIDE_, g_gone_n, g_cell0[0], g_cell0[1], g_cell_, {g_gone_box[0], g_gone_box[1], g_gone_box[2], g_gone_box[3]}, g_any_gone, g_afar}; }
+GoneMap WhatIsGone() { using namespace command; return {g_gone_, g_when, *(DWORD*)CLOCK ? Step() / 10 : 0, SIDE_, g_gone_n, g_cell0[0], g_cell0[1], g_cell_, {g_gone_box[0], g_gone_box[1], g_gone_box[2], g_gone_box[3]}, g_any_gone, g_afar}; }
+int TownState(float x, float y) { using namespace command; if (!*(DWORD*)DISTRICTS) return 0; const int id = District(x, y); if (id < 0) return 0; const Block* b = g_blocks_n ? BlockOf(id, false) : nullptr; return b && b->gone ? 2 : 1; } // 1 stands, 2 fallen
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }
