@@ -739,4 +739,5 @@ void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }
 void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
+bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }

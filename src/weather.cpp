@@ -193,7 +193,7 @@ static void Lamps(DWORD to) {
 // ---- line of sight, while Alt is held ---- see los.h. The grid is read from the map once, in the simulation's thread as with the lights, a few milliseconds per step, first around the mouse, and then kept in
 // wgrd_data\\sight_<map>.bin. It only reads, and nothing of the battle depends on it. Smoke is not in it, and what the player's units really see is still up to the game.
 static LosMap g_los; static short* g_los_ground; static unsigned char *g_los_top, *g_los_done; static int g_los_tiles[2], g_los_left, g_los_next; static DWORD g_los_world; static volatile bool g_los_held, g_los_full; static float g_los_at[2]; static const int TILE = 32;
-struct LosFile { DWORD sign, key; int nx, ny; float cell; }; static const DWORD LOS_SIGN = 0x32534f4c;
+struct LosFile { DWORD sign, key; int nx, ny; float cell; }; static const DWORD LOS_SIGN = 0x33534f4c;
 static bool LosKept(bool write) {
     wchar_t name[48], path[MAX_PATH]; wsprintfW(name, L"wgrd_data\\sight_%08x.bin", g_lamp_key); if (!Beside(name, path)) return false; DWORD n = 0; const DWORD all = g_los.nx * g_los.ny; LosFile h = {LOS_SIGN, g_lamp_key, g_los.nx, g_los.ny, g_los.cell}, was; bool good = false;
     const HANDLE f = CreateFileW(path, write ? GENERIC_WRITE : GENERIC_READ, FILE_SHARE_READ, nullptr, write ? CREATE_ALWAYS : OPEN_EXISTING, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return false;
@@ -206,6 +206,11 @@ static unsigned char LosTop(const float* at) { // what stands here? From the gam
     for (int i = 0; i < n; ++i) if (K[i].key == key) return K[i].top; const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xab06f0u)(all, nullptr, key); BYTE b[0x70]; unsigned char top = 0; int kind = 0; float raw = 0, cover = 0;
     if (o && Rd(o, b, sizeof b)) { const float high = *(float*)(b + 0x48) / LOS_METRE, hides = *(float*)(b + 0xc); kind = *(int*)(b + 0x6c); raw = *(float*)(b + 0x48); cover = hides; if (high > 1 && high < 60 && kind != 132 && kind != 140 && kind != 148) top = b[0x56] ? (unsigned char)(128 + high * 2) : hides >= 4 ? (unsigned char)(high * 2) : 0; } // 132, 140, 148: smoke
     static int said; if (++said <= 60) Log("  sight: ground %d, height %d, hides %d of 100, %d half metres%s\r\n", kind, (int)raw, (int)(cover * 100), top & 127, top & 128 ? ", a wall" : ""); if (n < 40) K[n++] = {key, top}; return top;
+}
+static unsigned char LosTown(const float* at, float off) { // in a town block a field is a wall if houses cover a good part of it: most are narrower than a field, its middle alone would miss them
+    const unsigned char mid = LosTop(at); if (!TownAt(at)) return mid; int walls = mid & 128 ? 1 : 0; unsigned char high = mid & 128 ? mid : 0;
+    for (int k = 0; k < 4; ++k) { alignas(16) const float p[4] = {at[0] + (k & 1 ? off : -off), at[1] + (k & 2 ? off : -off), 0, 0}; const unsigned char t = LosTop(p); if (t & 128) { ++walls; if (t > high) high = t; } }
+    return walls >= 2 ? high : mid & 128 ? 0 : mid;
 }
 static void LosStep() {
     const DWORD w = *(DWORD*)WORLD, land = w ? *(DWORD*)(w + 0x28) : 0; if (!g_lights || !land || g_lamp_world != w) return; static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every);
@@ -225,7 +230,7 @@ static void LosStep() {
         }
         if (t < 0) { while (g_los_next < g_los_tiles[0] * g_los_tiles[1] && g_los_done[g_los_next]) ++g_los_next; if (g_los_next >= g_los_tiles[0] * g_los_tiles[1]) { g_los_left = 0; break; } t = g_los_next; }
         const int x0 = t % g_los_tiles[0] * TILE, y0 = t / g_los_tiles[0] * TILE; for (int y = y0; y < y0 + TILE && y < g_los.ny; ++y) for (int x = x0; x < x0 + TILE && x < g_los.nx; ++x) {
-            alignas(16) float at[4] = {g_los.x0 + (x + 0.5f) * g_los.cell, g_los.y0 + (y + 0.5f) * g_los.cell, 0, 0}; const float g = GroundAt(at) / 16; const int i = y * g_los.nx + x; g_los_top[i] = LosTop(at); g_los_ground[i] = (short)(g < -32000 ? -32000 : g > 32000 ? 32000 : g); }
+            alignas(16) float at[4] = {g_los.x0 + (x + 0.5f) * g_los.cell, g_los.y0 + (y + 0.5f) * g_los.cell, 0, 0}; const float g = GroundAt(at) / 16; const int i = y * g_los.nx + x; g_los_top[i] = LosTown(at, g_los.cell * 0.3f); g_los_ground[i] = (short)(g < -32000 ? -32000 : g > 32000 ? 32000 : g); }
         g_los_done[t] = 1; --g_los_left; QueryPerformanceCounter(&b);
     } while (g_los_left > 0 && (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < most);
     QueryPerformanceCounter(&b); spent += (int)((b.QuadPart - a.QuadPart) * 1000 / every.QuadPart); if (!g_los_left) { g_los_full = true; const bool kept = LosKept(true); Log("sight: grid ready after %d steps, %d ms%s\r\n", steps, spent, kept ? ", kept" : ""); steps = spent = 0; DestructAgain(); }
