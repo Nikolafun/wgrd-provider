@@ -80,14 +80,17 @@ static bool PathHas(DWORD node, const char* what, char* first) {
     }
     return false;
 }
-static struct Known { DWORD m; bool plant; } g_known[16384]; static Known& KnownOf(DWORD m) { DWORD i = (m >> 3) * 2654435761u >> 18; for (int k = 0; k < 32 && g_known[i].m && g_known[i].m != m; ++k) i = (i + 1) & 16383; return g_known[i]; }
+static struct Known { DWORD m; bool plant, stump; } g_known[16384]; static Known& KnownOf(DWORD m) { DWORD i = (m >> 3) * 2654435761u >> 18; for (int k = 0; k < 32 && g_known[i].m && g_known[i].m != m; ++k) i = (i + 1) & 16383; return g_known[i]; }
 static void __fastcall Loaded(DWORD m, void* edx, DWORD how) { // later the game forgets the path
-    DWORD node = 0; char name[80] = {}; const bool plant = Rd(m + 0x8c, &node, 4) && node && PathHas(node, "egetation", name); if (node) { Known& k = KnownOf(m); k.m = 0; k.plant = plant; k.m = m; static int said, plants, all; ++all; plants += plant; if (++said <= 12 || all % 1000 == 0) Log("destruct: %d models, %d plants, %s\r\n", all, plants, name); }
+    DWORD node = 0; char name[80] = {}; const bool plant = Rd(m + 0x8c, &node, 4) && node && PathHas(node, "egetation", name); if (node) { Known& k = KnownOf(m); k.m = 0; k.plant = plant; k.stump = strstr(name, "dest") || strstr(name, "herbe"); k.m = m; static int said, plants, all; ++all; plants += plant; if (++said <= 12 || all % 1000 == 0) Log("destruct: %d models, %d plants, %s\r\n", all, plants, name); }
     ((void (__fastcall*)(DWORD, void*, DWORD))FILE_LOAD)(m, edx, how);
 }
-static bool Plant(DWORD m) { DWORD v = 0; if (*(DWORD*)m == FAR_VT && (!Rd(m + 0x38, &v, 4) || !v || !Rd(v, &m, 4) || !m)) return false; const Known& k = KnownOf(m); return k.m == m && k.plant; }
+static const Known* KnownModel(DWORD m) { DWORD v = 0; if (*(DWORD*)m == FAR_VT && (!Rd(m + 0x38, &v, 4) || !v || !Rd(v, &m, 4) || !m)) return nullptr; const Known& k = KnownOf(m); return k.m == m ? &k : nullptr; }
+static bool Plant(DWORD m) { const Known* k = KnownModel(m); return k && k->plant; }
 static volatile int g_puts; static bool g_afar; // how much is put into the list: very far away the game shows a finished picture of the whole map instead of models
 static bool Lowered(DWORD m, const float*& at) { // false: not to be drawn
+    // A wood that is gone: the game takes away only trees that have a stump, all the bushes and small trees would stay, and the far models of the big ones too. Only stumps and grass stay
+    if (g_any_gone && GoneAt(at[3], at[7]) & BALD) if (const Known* k = KnownModel(m); k && k->plant && !k->stump) return false;
     if (!g_sinks) return true; g_puts = g_puts + 1; const float x = at[3], y = at[7]; if (!InFallen(x, y) || Plant(m)) return true; const float now = PictureTime();
     for (int i = g_sinks - 1; i >= 0; --i) {
         const Sink& s = g_sink[i]; const float age = now - s.at; if (age >= SINKS_MS) break; if (x < s.box[0] || y < s.box[1] || x > s.box[2] || y > s.box[3]) continue; if (age <= SINKS_LATE) return true;
