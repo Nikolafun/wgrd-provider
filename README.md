@@ -1,4 +1,4 @@
-# WGRD provider 0.69.1-test
+# WGRD provider 0.69.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -60,13 +60,17 @@ Woods that are gone count as open ground for sight, cover and speed. A block tha
 All of it is worked out in the simulation step, in whole numbers, from the explosions of the simulation. The log writes a check sum every 300 steps (`destruct: step`): it must be the same on every computer.
 The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear. They are very low in this version, for testing.
 
+## Rockets that disappear
+
+`src/tips.h`. A model of the mod may hang its rockets on bones named `dkws_tip_01`, `dkws_tip_02` ... (up to 12, children of `canon_01`, in the order of firing). When the launcher has fired that part of its salvo the bones are folded up, after loading they are back. Works for indirect missiles and rocket artillery. Pictures only.
+
 ## Build
 
 Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinned compiler `ziglang==0.17.1` from PyPI.
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    d51b5f31b9e9089e6c666250592d98b823a6ffaace3fc422d757d5d634cc3902
+    06f4194ca782ecc0b8dcea1c7e2f2d92d8516f329dfd4cf23977717c46c50381
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

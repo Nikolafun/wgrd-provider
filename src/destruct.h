@@ -8,10 +8,10 @@ static const DWORD ZONES_VT = 0x19dec00u, LINE_FN = 0xf6e810u, LINE2_FN = 0xf6ed
 static const DWORD ENTER_CALLS[5] = {0xc87127u, 0xc97e65u, 0xc98d29u, 0xd2738bu, 0xd2a67bu};
 // In quarters of a point of the ammunition's physical damage (155 mm: about 6 points, a 1000 kg bomb some 15). LOW VALUES FOR THE TEST; meant for later: woods 10 * 4, blocks 150 * 4.
 static const int WOOD_BEARS = 3 * 4, BLOCK_BEARS = 6 * 4; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
-static const int SIDE_ = 512, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2;
+static const int SIDE_ = 1024, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2;
 static BYTE g_gone_[SIDE_ * SIDE_], g_worn[SIDE_ * SIDE_]; static bool g_destruct, g_any_gone; static float g_cell0[2], g_cell_, g_gone_box[4]; static DWORD g_wood_keys, g_house_keys, g_truth;
 static struct Strike { float x, y, r; int hurt; bool burns; } g_strike[STRIKES]; static int g_strikes, g_blocks_n; static struct Block { int id, worn; bool gone; } g_block[1024];
-static DWORD g_paint[SIDE_ * SIDE_ / 4]; static int g_paint_from, g_paint_to;
+static DWORD g_paint[SIDE_ * SIDE_ / 4]; static volatile int g_paint_from, g_paint_to;
 static void Truth(bool on) { g_truth = on ? GetCurrentThreadId() : 0; } // the sight tool keeps its map of the untouched ground in a file
 
 static BYTE GoneAt(float x, float y) { const float u = (x - g_cell0[0]) / g_cell_, v = (y - g_cell0[1]) / g_cell_; return u >= 0 && v >= 0 && u < SIDE_ && v < SIDE_ ? g_gone_[(int)v * SIDE_ + (int)u] : 0; }
@@ -53,18 +53,26 @@ static bool __fastcall MayEnter(DWORD link, void* edx, int id, DWORD once) {
     if (g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return false; return ((bool (__fastcall*)(DWORD, void*, int, DWORD))MAY_ENTER)(link, edx, id, once);
 }
 // The picture: the game's map of states. 2: destroyed. Trees with it are not drawn, houses show their ruin.
-static void Ruin(float x, float y, float r) {
-    static DWORD proxy; if (!proxy) proxy = FindObject("$/M3D/Scene/LevelBuildStateGeoDatabaseProxy"); DWORD v = 0, p = 0, q = 0, db = 0; if (!proxy || !Rd(proxy, &v, 4) || v != 0x197c824u || !Rd(proxy + 0xc, &p, 4) || !p || !Rd(p + 8, &q, 4) || !(q &= ~3u) || !Rd(q - 4 + 0x2c, &db, 4) || !db) return;
-    BYTE state = 0; const float at[2] = {x, y}; if (!((bool (__fastcall*)(DWORD, void*, const float*, BYTE*))0x8f1900u)(db, nullptr, at, &state)) return;
+// Only the thread that owns this map may do it: from any other one the game's read lock stays closed for ever and the next one that writes waits without end (0.69.1 stood still).
+// So the simulation only notes the fields, and Ruins() is called from several places and works where the thread is the right one.
+static DWORD StateMap() { static DWORD proxy; if (!proxy) proxy = FindObject("$/M3D/Scene/LevelBuildStateGeoDatabaseProxy"); DWORD v = 0, p = 0, q = 0, db = 0; return proxy && Rd(proxy, &v, 4) && v == 0x197c824u && Rd(proxy + 0xc, &p, 4) && p && Rd(p + 8, &q, 4) && (q &= ~3u) && Rd(q - 4 + 0x2c, &db, 4) ? db : 0; }
+static void Ruin(DWORD db, float x, float y, float r) {
+    const float* in = (const float*)(db + 4); if (!*(DWORD*)(db + 0x20) || !(x - r > in[0] && y - r > in[1] && x + r < in[2] && y + r < in[3])) return;
     const float shape[7] = {x, y, r, x - r, y - r, x + r, y + r}; alignas(16) float box[8] = {x - r, y - r, 0, 1, x + r, y + r, 0, 1};
     ((void (__fastcall*)(DWORD, void*))0x579d80u)(db + 0x64, nullptr); ((void (__fastcall*)(DWORD, void*, float*))0x8e9610u)(*(DWORD*)(db + 0x88), nullptr, box);
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, DWORD, DWORD))0x9a0e60u)(db, nullptr, 0x02020202u, 0x02020202u, shape, *(DWORD*)(db + 0x20), db + 4); ((void (__fastcall*)(DWORD, void*))0x57ae20u)(db + 0x64, nullptr);
+}
+static void Ruins(int from) { // from: which of our places, for the log
+    if (g_paint_from >= g_paint_to || !g_destruct) return; const DWORD db = StateMap(); if (!db) return; const DWORD owner = *(DWORD*)(db + 0x68), me = GetCurrentThreadId(); static DWORD told[4]; static int tries;
+    if (owner != me) { if (told[from & 3] != me && ++tries <= 12) { told[from & 3] = me; Log("destruct: place %d runs in thread %d, the map of states belongs to %d\r\n", from, me, owner); } return; }
+    static bool said; if (!said) { said = true; Log("destruct: ruins are drawn from place %d\r\n", from); }
+    for (int k = 0; k < 16 && g_paint_from < g_paint_to; ++k) { const int i = g_paint[g_paint_from]; ++g_paint_from; Ruin(db, g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.71f); }
 }
 static void Again() { if (!g_any_gone) return; for (int i = 0; i < SIDE_ * SIDE_; ++i) for (BYTE b = BALD; b <= FALLEN; ++b) if (g_gone_[i] & b) SightGone(g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.5f, b == FALLEN); }
 static void Gone(int i, BYTE how) {
     if (g_gone_[i] & how) return; g_gone_[i] |= how; const float x = g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, y = g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, h = g_cell_ * 0.5f;
     if (!g_any_gone) { g_gone_box[0] = g_gone_box[2] = x; g_gone_box[1] = g_gone_box[3] = y; } if (x - h < g_gone_box[0]) g_gone_box[0] = x - h; if (y - h < g_gone_box[1]) g_gone_box[1] = y - h; if (x + h > g_gone_box[2]) g_gone_box[2] = x + h; if (y + h > g_gone_box[3]) g_gone_box[3] = y + h;
-    g_any_gone = true; SightGone(x, y, h, how == FALLEN); if (g_paint_to < (int)(sizeof g_paint / sizeof *g_paint)) g_paint[g_paint_to++] = i;
+    g_any_gone = true; SightGone(x, y, h, how == FALLEN); if (g_paint_to < (int)(sizeof g_paint / sizeof *g_paint)) { g_paint[g_paint_to] = i; ++g_paint_to; }
 }
 static DWORD GroundKey(float x, float y) { const DWORD z = *(DWORD*)0x2026e74u; DWORD key = 0; alignas(16) const float at[4] = {x, y, 0, 0}; if (z) ((DWORD (__fastcall*)(DWORD, void*, DWORD*, const float*, DWORD))POINT_FN)(z, nullptr, &key, at, ~0u); return key; }
 static void Collapse(int id, float x, float y) {
@@ -112,7 +120,7 @@ static void Destruct() {
         }
         static int told; if (bald && ++told <= 200) Log("destruct: %d fields of wood gone at %d %d%s\r\n", bald, (int)h.x, (int)h.y, h.burns ? ", burnt" : "");
     }
-    g_strikes = 0; for (int k = 0; k < 16 && g_paint_from < g_paint_to; ++k) { const int i = g_paint[g_paint_from++]; Ruin(g_cell0[0] + (i % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (i / SIDE_ + 0.5f) * g_cell_, g_cell_ * 0.71f); }
+    g_strikes = 0; Ruins(0);
     const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (g_any_gone && now % 300 == 0) { DWORD sum = 2166136261u; for (int i = 0; i < SIDE_ * SIDE_; ++i) sum = (sum ^ (g_gone_[i] | g_worn[i] << 8)) * 16777619u; for (int i = 0; i < g_blocks_n; ++i) sum = (sum ^ (DWORD)(g_block[i].id * 4096 + g_block[i].worn)) * 16777619u; Log("destruct: step %d, sum %08x\r\n", now, sum); } // the same number on every computer
 }
 static void __cdecl Links() { Destruct(); ((void (__cdecl*)())LINKS_FN)(); }

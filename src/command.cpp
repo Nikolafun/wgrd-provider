@@ -554,6 +554,7 @@ static void Fires(int now, DWORD world) {
 #include "fuel.h"
 #include "group.h"
 #include "fast.h"
+#include "tips.h"
 // --- zones
 static OwnUnit g_own[1024]; static int g_owns; static CRITICAL_SECTION g_own_lock; static bool g_own_on;
 static void Owns(DWORD w) { // in every step: where the player's units are, without wrecks and buildings. Interface only
@@ -567,7 +568,7 @@ static int PickedUnits_(OwnUnit* to, int most) { // interface thread: the select
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
     Beat(0);
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); Record(now); }
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
     TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
@@ -602,7 +603,7 @@ static void Turn(Item& t, DWORD manager) { // puts the arrows of one unit where 
 }
 static void __fastcall Draw(DWORD manager, void* edx, float time) {
     Beat(1);
-    if (*(DWORD*)WORLD) WeatherDraw();
+    if (*(DWORD*)WORLD) { WeatherDraw(); Ruins(1); }
     DWORD now = GetTickCount(), past = now - g_last;
     if (g_on && *(DWORD*)CLOCK && *(DWORD*)WORLD && past >= 25) {
         EnterCriticalSection(&g_lock); g_last = now; if (past > 200) past = 200; const float s = past * 0.001f; g_turn += s; if (g_turn > 314.159265f) g_turn -= 314.159265f; // a whole number of turns for both speeds
@@ -700,6 +701,7 @@ static bool On() {
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     if (booms) DestructStart();
+    TipsStart();
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
     InitializeCriticalSection(&g_own_lock); Watched(&g_own_lock, "own units"); g_own_on = true; InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
@@ -735,3 +737,4 @@ void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }
 void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
+void DestructRuins(int from) { command::Ruins(from); }
