@@ -14,7 +14,7 @@ Heavy HE brings down town blocks and woods, napalm burns woods. What is gone is 
 
 ## How to use it
 
-Nothing to press. A wood bears 100 HE or three runs with napalm, a town block 150 HE. Heavy missiles count three times.
+Nothing to press. A wood bears 75 HE or three runs with napalm, a town block 100 HE. Howitzers, bombs, rockets, mortars, tank guns and heavy infantry weapons count, autocannons and machine guns do not. Heavy missiles count three times.
 
 ## Code
 
@@ -27,7 +27,7 @@ Nothing to press. A wood bears 100 HE or three runs with napalm, a town block 15
 
 ## How it works
 
-`src/destruct.h`. Heavy high explosive (shells, bombs and missiles with at least 3.5 points of damage; no tank guns, no autocannons, no cluster) wears down the wood and the town block it lands in, three runs with napalm burn a wood down.
+`src/destruct.h`. High explosive (bombs and missiles with at least 3.5 points of damage, shells and rockets of guns, tanks, mortars and squads with at least 2; no autocannons, no cluster) wears down the wood and the town block it lands in, three runs with napalm burn a wood down.
 Woods that are gone count as open ground for sight, cover and speed. A block that is gone can not be entered, gives no cover, and squads inside lose half of their strength. Its houses go down into the ground and are gone (`Lowered`, picture only; plants stay, except where a shell or bomb hit). In the very far view the game shows a finished picture of the whole map in tiles; and the ground picture for near has dark shapes under all houses and woods. In both, what is gone is painted over in the tiles while they are loaded (`src/afar.cpp`, `src/paint.h`), so names and zones stay above it and nothing is drawn extra. And vehicles and squads find their way through it: `src/ways.h` puts circles into the free ground of their route networks, at the end of the step in which the block fell.
 All of it is worked out in the simulation step, in whole numbers, from the explosions of the simulation. The log writes a check sum every 300 steps (`destruct: step`): it must be the same on every computer.
 The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear, counted in the HE of the unit card: 100 for a wood (or three runs with napalm, the bombs of one run count once), 150 for a town block. A heavy missile counts three times its HE. A fallen block leaves light smoke (`FX_ZZ_Collapse` of the mod) and rubble: the game's own ruins of its houses, pressed flat. Both are only pictures.

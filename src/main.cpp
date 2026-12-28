@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.72.18-test"
+#define PROVIDER "0.72.19-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
