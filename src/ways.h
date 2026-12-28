@@ -42,23 +42,27 @@ static std::vector<U1> Build(const U1* old, int used, int room, const std::vecto
     const U4 head = At(old, 0x10), a = head + 24 * all, b = a + 2 * (U4)l.size(), c = b + 2 * (U4)r.size(), e = c + 2 * (U4)tree.size(); std::vector<U1> out(e); memcpy(out.data(), old, head); const U4 h[6] = {(U4)all | (U4)(now + 1) << 16, head, a, b, c, e}; memcpy(&out[0xc], h, sizeof h);
     memcpy(&out[head], node.data(), 24 * all); memcpy(&out[a], l.data(), 2 * l.size()); memcpy(&out[b], r.data(), 2 * r.size()); memcpy(&out[c], tree.data(), 2 * tree.size()); return out;
 }
-// Circles for free ground. The fields (side "cell", from x0, y0) named in "fields" have fallen; house(x, y): is there a house on the plan of the map. Free is where a house stood and what the old circles cover.
+// Circles for free ground. The fields (side "cell", from x0, y0) named in "fields" have fallen; open(x, y): can one drive there now that the houses are gone. First large circles all over the block, so that
+// the ways are straight, then smaller ones for what neither they nor the old circles cover.
 struct Grid { float x0, y0, cell; int side; };
-template <class House> static int Fill(const U1* old, int used, const Grid& g, const std::vector<int>& fields, House house, int most, std::vector<Node>& add, std::vector<std::vector<U2>>& links) {
-    static const int PER = 7, FAR_ = 8; static const float LEAST = 315, JOINT = 180; add.clear(); links.clear(); if (fields.empty()) return 0; const float h = g.cell / PER;
+template <class Open> static int Fill(const U1* old, int used, const Grid& g, const std::vector<int>& fields, Open open, int most, std::vector<Node>& add, std::vector<std::vector<U2>>& links) {
+    static const int PER = 7, FAR_ = 24; static const float LEAST = 315, LARGE = 1100, JOINT = 180; add.clear(); links.clear(); if (fields.empty()) return 0; const float h = g.cell / PER;
     int i0 = 1 << 30, i1 = -1, j0 = 1 << 30, j1 = -1; for (int f : fields) { i0 = std::min(i0, f % g.side); i1 = std::max(i1, f % g.side); j0 = std::min(j0, f / g.side); j1 = std::max(j1, f / g.side); } --i0, --j0, ++i1, ++j1;
-    const int W = (i1 - i0 + 1) * PER, H = (j1 - j0 + 1) * PER; if ((long long)W * H > 4000000) return 0; const float ox = g.x0 + i0 * g.cell + h * 0.5f, oy = g.y0 + j0 * g.cell + h * 0.5f; std::vector<U1> s(W * H); // 1 free, 2 to be covered
+    const int W = (i1 - i0 + 1) * PER, H = (j1 - j0 + 1) * PER; if ((long long)W * H > 2000000) return 0; const float ox = g.x0 + i0 * g.cell + h * 0.5f, oy = g.y0 + j0 * g.cell + h * 0.5f; std::vector<U1> s(W * H); // bits: 1 free, 2 in the block, 4 under an old circle, 8 under a new one
     const Node* c = (const Node*)(old + At(old, 0x10)); std::vector<int> near_; for (int k = 0; k < used; ++k) {
         const Node& q = c[k]; if (q.marks & 1 || q.r > 1e5f || q.r <= 0) continue; const float x = (q.x - ox) / h, y = (q.y - oy) / h, r = q.r / h; if (x + r < -FAR_ || y + r < -FAR_ || x - r > W + FAR_ || y - r > H + FAR_) continue; near_.push_back(k);
-        for (int j = std::max(0, (int)ceilf(y - r)); j < H && j <= y + r; ++j) { const float d = r * r - (j - y) * (j - y); if (d < 0) continue; const float w = sqrtf(d); for (int i = std::max(0, (int)ceilf(x - w)); i < W && i <= x + w; ++i) s[j * W + i] = 1; }
+        for (int j = std::max(0, (int)ceilf(y - r)); j < H && j <= y + r; ++j) { const float d = r * r - (j - y) * (j - y); if (d < 0) continue; const float w = sqrtf(d); for (int i = std::max(0, (int)ceilf(x - w)); i < W && i <= x + w; ++i) s[j * W + i] |= 5; }
     }
-    for (int f : fields) { const int a = (f % g.side - i0) * PER, b = (f / g.side - j0) * PER; for (int j = b; j < b + PER; ++j) for (int i = a; i < a + PER; ++i) if (!s[j * W + i] && house(ox + i * h, oy + j * h)) s[j * W + i] = 2; }
-    struct Step { short x, y; float d; }; std::vector<Step> ring; for (int y = -FAR_; y <= FAR_; ++y) for (int x = -FAR_; x <= FAR_; ++x) if (x * x + y * y <= FAR_ * FAR_ && (x || y)) ring.push_back({(short)x, (short)y, sqrtf((float)(x * x + y * y))});
-    std::sort(ring.begin(), ring.end(), [](const Step& a, const Step& b) { return a.d != b.d ? a.d < b.d : a.y != b.y ? a.y < b.y : a.x < b.x; }); struct Spot { float r; int at; }; std::vector<Spot> spot;
-    for (int j = 0; j < H; ++j) for (int i = 0; i < W; ++i) if (s[j * W + i] == 2) { float d = (float)FAR_; for (const Step& e : ring) { const int x = i + e.x, y = j + e.y; if (x < 0 || y < 0 || x >= W || y >= H || !s[y * W + x]) { d = e.d; break; } } const float r = (d - 0.5f) * h; if (r >= LEAST) spot.push_back({r, j * W + i}); }
-    std::sort(spot.begin(), spot.end(), [](const Spot& a, const Spot& b) { return a.r != b.r ? a.r > b.r : a.at < b.at; });
-    for (const Spot& p : spot) { if (s[p.at] != 2 || (int)add.size() >= most) continue; const int pi = p.at % W, pj = p.at / W; const float r = p.r / h; add.push_back({ox + pi * h, oy + pj * h, p.r, 0, 0, 16});
-        for (int j = std::max(0, pj - (int)r); j < H && j <= pj + r; ++j) for (int i = std::max(0, pi - (int)r); i < W && i <= pi + r; ++i) if ((i - pi) * (i - pi) + (j - pj) * (j - pj) <= r * r && s[j * W + i] == 2) s[j * W + i] = 3; }
+    for (int f : fields) { const int a = (f % g.side - i0) * PER, b = (f / g.side - j0) * PER; for (int j = b; j < b + PER; ++j) for (int i = a; i < a + PER; ++i) if (open(ox + i * h, oy + j * h)) s[j * W + i] |= 3; }
+    // how far it is to the next spot that is not free: first along the columns, then along the rows, in whole numbers
+    std::vector<int> up(W * H), far_(W * H, 0); for (int i = 0; i < W; ++i) { int d = 0; for (int j = 0; j < H; ++j) { d = s[j * W + i] & 1 ? std::min(d + 1, FAR_) : 0; up[j * W + i] = d; } d = 0; for (int j = H - 1; j >= 0; --j) { d = s[j * W + i] & 1 ? std::min(d + 1, FAR_) : 0; up[j * W + i] = std::min(up[j * W + i], d); } }
+    struct Spot { int d, at; }; std::vector<Spot> spot;
+    for (int j = 0; j < H; ++j) for (int i = 0; i < W; ++i) if (s[j * W + i] & 2) { int d = FAR_ * FAR_; for (int e = -FAR_; e <= FAR_; ++e) if (e * e < d) { const int x = i + e, u = x < 0 || x >= W ? 0 : up[j * W + x]; d = std::min(d, e * e + u * u); } if ((sqrtf((float)d) - 0.5f) * h >= LEAST) spot.push_back({d, j * W + i}); }
+    std::sort(spot.begin(), spot.end(), [](const Spot& a, const Spot& b) { return a.d != b.d ? a.d > b.d : a.at < b.at; });
+    for (const Spot& p : spot) {
+        const float r = sqrtf((float)p.d) - 0.5f; if (s[p.at] & 8 || (s[p.at] & 4 && r * h < LARGE)) continue; if ((int)add.size() >= most) break; const int pi = p.at % W, pj = p.at / W; add.push_back({ox + pi * h, oy + pj * h, r * h, 0, 0, 16}); const float q = r * h < LARGE ? r : r * 0.8f;
+        for (int j = std::max(0, pj - (int)q); j < H && j <= pj + q; ++j) for (int i = std::max(0, pi - (int)q); i < W && i <= pi + q; ++i) if ((i - pi) * (i - pi) + (j - pj) * (j - pj) <= q * q) s[j * W + i] |= 8;
+    }
     // links: where two circles overlap wide enough to pass; then only what hangs together with the old network stays
     const int n = (int)add.size(); std::vector<std::vector<U2>> l(n); auto joint = [&](const Node& a, const Node& b) { const float x = a.x - b.x, y = a.y - b.y, d = sqrtf(x * x + y * y); if (d >= a.r + b.r) return false; float w = std::min(a.r, b.r); if (d > fabsf(a.r - b.r)) { const float u = (d * d + a.r * a.r - b.r * b.r) / (2 * d), v = a.r * a.r - u * u; w = v > 0 ? sqrtf(v) : 0; } return w >= JOINT; };
     std::vector<U1> held(n); std::vector<int> go; for (int a = 0; a < n; ++a) for (int k : near_) if (joint(add[a], c[k])) { l[a].push_back((U2)k); if (!held[a]) { held[a] = 1; go.push_back(a); add[a].marks = c[k].marks & ~3u; } }
