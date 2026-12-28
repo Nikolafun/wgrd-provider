@@ -709,12 +709,12 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
     if (r->radius < 50 || r->radius > 5000 || r->circle > 1 || r->arrows > 1 || r->icon > 200) { Log("command: settings out of range (Radius 50 to 5000, Circle and Arrows 0 or 1, IconSize 0 to 200), off\r\n"); g_on = false; return; }
     g_units = 0; for (int i = 0; i < units && i < 256; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) g_unit[g_units++] = unit[i]; else Log("command: moving unit %d is not a unit\r\n", i); }
     g_names = 0; g_radius = r->radius * METRE; g_circle = r->circle; g_icon = r->icon; g_on = true;
-    Log("command: NDF settings: radius %d m, circle %d, arrows %d, icon %d%%, %d units hold zones on the move\r\n", r->radius, r->circle, r->arrows, r->icon, g_units);
+    static DWORD before; if (!Falling(before, g_units)) Log("command: NDF settings: radius %d m, circle %d, arrows %d, icon %d%%, %d units hold zones on the move\r\n", r->radius, r->circle, r->arrows, r->icon, g_units);
 }
 }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
     using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 64; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -2 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
-    int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
+    int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; static DWORD before; if (!Falling(before, g_rack_kinds)) Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
 }
 int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return command::Click(policy, at, queue, to); }
 int RouteMouse(DWORD policy, DWORD ev, float* to) { return command::Mouse(policy, ev, to); }

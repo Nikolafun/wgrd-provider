@@ -24,6 +24,7 @@ bool AirfieldStart();
 bool ShowroomStart();
 void Words(DWORD to, float x, float y, float dot, const char* text, DWORD color); void Bar(DWORD to, float x0, float y0, float x1, float y1, DWORD color); void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
 bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); bool CargoFlies(DWORD id); DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
+bool Falling(DWORD& before, DWORD n); // one less than last time: a row of objects goes one by one, and the log need not hear each of them
 int DeckCoalition(DWORD deck); // see specs.cpp
 bool FlagPanel(DWORD box, bool& draw);
 int FirePoints(); // time of day, clouds, rain; see weather.cpp

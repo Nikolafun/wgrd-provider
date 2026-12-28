@@ -81,6 +81,7 @@ static void Refresh() {
         for (int i = 1; i <= 3; ++i) { e.list[i].row = row; if (e.list[i].count > 1) row += 3 * e.list[i].count; } { int rows = 0; for (int i = 1; i <= 3; ++i) if (e.list[i].count > 1) rows = i; for (int i = 1; i <= 3; ++i) e.list[i].top = 56 + 26 * rows; } // an open list hangs under the last row
         for (int i = 1; i <= 3; ++i) { e.list[i].title = row; if (e.list[i].count > 1) row += 1 + 3 * e.list[i].count; }
         e.pieces = row; bool ok = !bad[m] && found >= 2 && e.unit[0] && row <= PIECES; e.ok = false; M[m] = e; MemoryBarrier(); M[m].ok = ok; if (ok) { for (int k = 0; k < e.count; ++k) Keep(e.unit[k], m, k); if (e.old) Keep(e.unit[MOST], m, MOST); }
+        static int said[MENUS]; const int now = 1 + ok + 2 * e.count + 256 * row; if (said[m] == now) continue; said[m] = now; // once, not again for every kind of deck
         Log("menu %d: %d.%d.%d, %d of %d units%s, %d pieces, %s\r\n", m, e.list[1].count, e.list[2].count, e.list[3].count, found, e.count, e.old ? " + old" : "", row, ok ? "on" : "OFF: tags do not fit together");
     }
     Log("loadouts: %d units in the game, %d in menus, from %s\r\n", total, tagged, rows ? "NDF entries" : "unit tags");

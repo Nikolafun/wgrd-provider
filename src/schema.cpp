@@ -12,12 +12,14 @@ struct Schema {
 struct NdfApi { DWORD size, abi, game, limit; int(__cdecl* add)(const Schema*); };
 struct RuntimeApi { DWORD size, abi, build, flags; const NdfApi* ndf; };
 
-static const int MOST = 512; static BYTE* g_object[MOST]; static int g_count; static DWORD g_version;
+static const int MOST = 4096; static BYTE* g_object[MOST]; static int g_count; static DWORD g_version;
 static void __cdecl Defaults(BYTE* o) { memset(o + 0x1c, 0, 0x14); }
+bool Falling(DWORD& before, DWORD n) { const bool f = n && n + 1 == before; before = n; return f; }
 static void __cdecl Destroy(BYTE* o) { for (int i = 0; i < g_count; ++i) if (g_object[i] == o) { g_object[i] = g_object[--g_count]; ++g_version; return; } }
 static void __cdecl Loaded(BYTE** list, DWORD n) {
     g_count = 0; ++g_version; for (DWORD i = 0; list && i < n && g_count < MOST; ++i) if (list[i]) g_object[g_count++] = list[i];
-    Log("api: %d loadout entries loaded\r\n", n); LoadoutRow r; if (LoadoutEntry(0, r)) Log("api: first entry: unit %x, menu %d, option %d.%d.%d\r\n", r.unit, r.menu, r.at[0], r.at[1], r.at[2]);
+    if (n > (DWORD)MOST) Log("api: more than %d loadout entries, the rest is ignored\r\n", MOST); // the extension calls this again for every object that goes: only the first of such a row is told
+    static DWORD before; if (Falling(before, n)) return; Log("api: %d loadout entries loaded\r\n", n); LoadoutRow r; if (LoadoutEntry(0, r)) Log("api: first entry: unit %x, menu %d, option %d.%d.%d\r\n", r.unit, r.menu, r.at[0], r.at[1], r.at[2]);
 }
 static void __cdecl Reset() { g_count = 0; ++g_version; }
 int LoadoutEntries(DWORD& version) { version = g_version; return g_count; }
@@ -56,7 +58,7 @@ static void __cdecl PairDefaults(BYTE* o) { memset(o + 0x1c, 0, sizeof(SpecRow))
 static void __cdecl PairDestroy(BYTE*) { SpecSettings(nullptr, 0, nullptr, -1); }
 static void __cdecl PairLoaded(BYTE** list, DWORD n) {
     static SpecRow row[SPECS_MOST]; int k = 0; for (DWORD i = 0; list && i < n && k < SPECS_MOST; ++i) if (list[i] && Rd((DWORD)list[i] + 0x1c, row + k, sizeof(SpecRow))) ++k;
-    Log("api: %d deck specs loaded\r\n", k); SpecSettings(row, k, nullptr, -1);
+    static DWORD before; if (!Falling(before, k)) Log("api: %d deck specs loaded\r\n", k); SpecSettings(row, k, nullptr, -1);
 }
 static void __cdecl PairReset() { SpecSettings(nullptr, 0, nullptr, -1); }
 // The pairs: TDeckPairDescriptor ( Side = 0 or 1  First = 0  Second = 1  Type = <deck type made in the toolkit> ). First and Second are places of specs.
@@ -64,7 +66,7 @@ static void __cdecl TwoDefaults(BYTE* o) { memset(o + 0x1c, 0, sizeof(PairRow));
 static void __cdecl TwoDestroy(BYTE*) { SpecSettings(nullptr, -1, nullptr, 0); }
 static void __cdecl TwoLoaded(BYTE** list, DWORD n) {
     static PairRow row[PAIRS_MOST]; int k = 0; for (DWORD i = 0; list && i < n && k < PAIRS_MOST; ++i) if (list[i] && Rd((DWORD)list[i] + 0x1c, row + k, sizeof(PairRow))) ++k;
-    Log("api: %d deck pairs loaded\r\n", k); SpecSettings(nullptr, -1, row, k);
+    static DWORD before; if (!Falling(before, k)) Log("api: %d deck pairs loaded\r\n", k); SpecSettings(nullptr, -1, row, k);
 }
 static void __cdecl TwoReset() { SpecSettings(nullptr, -1, nullptr, 0); }
 bool SpecTypes() { return g_pairs; }
