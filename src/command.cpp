@@ -1,4 +1,5 @@
 #include "common.h"
+#include "ways.h"
 #include "arrows.h"
 // Command units like in newer games of the series.
 // 1. Every chosen command unit (list in the mod's NDF data) raises the veterancy of friendly units around it by one level, while they are near.
