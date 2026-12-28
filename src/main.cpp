@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.69.5-test"
+#define PROVIDER "0.69.6-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -96,7 +96,7 @@ void Mark(int what) { InterlockedIncrement(&g_mark[what & 7]); }
 static DWORD WINAPI Memory(LPVOID) {
     LONG was[8] = {}; int good = -1, times = 0; for (Sleep(20000);; Sleep(30000)) {
         const DWORD clock = *(DWORD*)0x201d318u; int step = -1; if (!clock || !Rd(clock + 0xd0, &step, 4)) continue; static HANDLE heap[256]; const DWORD n = GetProcessHeaps(256, heap), from = GetTickCount(); HANDLE bad = nullptr; for (DWORD i = 0; i < n && i < 256 && !bad; ++i) if (!HeapValidate(heap[i], 0, nullptr)) bad = heap[i];
-        const DWORD took = GetTickCount() - from; if (++times <= 3 || bad) Log("memory: %d heaps looked through in %d ms, step %d\r\n", n, took, step);
+        const DWORD took = GetTickCount() - from; MEMORYSTATUSEX m; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m); const int left = (int)(m.ullAvailVirtual >> 20), of = (int)(m.ullTotalVirtual >> 20); static int least = 1 << 30; ++times; if (times <= 3 || bad || left < least - 50) { least = left < least ? left : least; Log("memory: %d MB of %d free, %d heaps looked through in %d ms, step %d\r\n", left, of, n, took, step); }
         if (bad) { Log("MEMORY: heap %x is damaged. Last good check at step %d. Since then:", (DWORD)bad, good); for (int i = 0; i < 8; ++i) if (g_mark[i] != was[i]) Log(" %s %d,", MARK[i], g_mark[i] - was[i]); Log("\r\n"); return 0; }
         good = step; for (int i = 0; i < 8; ++i) was[i] = g_mark[i]; if (took > 400) Sleep(60000);
     }
@@ -122,6 +122,7 @@ static DWORD WINAPI Short(LPVOID) {
 // When the game crashes, the log gets the place: code address, the address it could not use, registers and the callers on the stack.
 static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     static LONG said; const EXCEPTION_RECORD* r = e->ExceptionRecord; const CONTEXT* c = e->ContextRecord;
+    if (r->ExceptionCode == 0xE06D7363) { static LONG thrown; if (InterlockedIncrement(&thrown) <= 6) { static DWORD stack[0x400]; SIZE_T got = 0; for (SIZE_T n = sizeof stack; n >= 256 && !got; n /= 2) if (Rd(c->Esp, stack, n)) got = n; Log("the game throws an error (C++), thread %d:", GetCurrentThreadId()); Callers(stack, (int)(got / 4), 24); Log("\r\n"); } return EXCEPTION_CONTINUE_SEARCH; }
     if (r->ExceptionCode != 0xC0000005 && r->ExceptionCode != 0xC0000094 && r->ExceptionCode != 0xC00000FD && r->ExceptionCode != 0xC0000374 && r->ExceptionCode != 0xC0000409 && r->ExceptionCode != 0xC000001D && r->ExceptionCode != 0x80000003) return EXCEPTION_CONTINUE_SEARCH;
     if (InterlockedIncrement(&said) > 12) return EXCEPTION_CONTINUE_SEARCH;
     char name[MAX_PATH] = "?"; HMODULE m = nullptr; g_crash = GetCurrentThreadId(); // a crash is also kept in wgrd_crash.log, which no later start overwrites

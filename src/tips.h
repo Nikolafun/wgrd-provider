@@ -14,7 +14,8 @@ static void __fastcall TurretInit(DWORD op, void* edx, DWORD at) {
 }
 static void __fastcall TurretRun(DWORD op, void* edx, DWORD pose, DWORD values, DWORD how) {
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD))TURRET_RUN)(op, edx, pose, values, how); const int all = g_tips < 256 ? g_tips : 256; for (int i = 0; i < all; ++i) if (const Tip& t = g_tip[i]; t.op == op) {
-        const float gone = ((float (__fastcall*)(DWORD, void*, DWORD, DWORD))0x14950e0u)(values, nullptr, g_tip_word[0], how) * t.n;
+        if (!((DWORD (__fastcall*)(DWORD, void*, const DWORD*))0x14841a0u)(values + 0x8c, nullptr, g_tip_word)) return; // nobody has told this picture yet: all rockets are there. The game's own question for the value crashes then (0.69.5)
+        const float gone = ((float (__fastcall*)(DWORD, void*, DWORD, DWORD))0x14950e0u)(values, nullptr, g_tip_word[0], how) * t.n; static bool said; if (!said && gone > 0.5f) { said = true; Log("rockets: the first one is gone from a picture\r\n"); }
         if (gone > 0.5f) Mark(4); for (int k = 0; k < t.n && gone > k + 0.95f; ++k) { alignas(16) float m[12]; ((void (__fastcall*)(DWORD, void*, float*, DWORD))0x6a4790u)(pose, nullptr, m, t.bone[k]); for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m[4 * r + c] *= 0.0001f; ((void (__fastcall*)(DWORD, void*, const float*, DWORD))0x6a5580u)(pose, nullptr, m, t.bone[k]); }
         return;
     }
