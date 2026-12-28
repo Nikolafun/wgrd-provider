@@ -10,6 +10,7 @@ Heavy HE brings down town blocks and woods, napalm burns woods. What is gone is 
 - A fallen block gives no cover and can not be entered. A fallen wood hides nobody.
 - Vehicles drive through the free ground.
 - The far view of the map shows the gaps as well.
+- A supply base (FOB) that is destroyed blows up and hurts what stands next to it.
 
 ## How to use it
 
@@ -32,3 +33,5 @@ All of it is worked out in the simulation step, in whole numbers, from the explo
 The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear, counted in the HE of the unit card: 100 for a wood (or three runs with napalm, the bombs of one run count once), 150 for a town block. A heavy missile counts three times its HE. A fallen block leaves light smoke (`FX_ZZ_Collapse` of the mod) and rubble: the game's own ruins of its houses, pressed flat. Both are only pictures.
 
 A block that falls throws up earth and dust between its houses (`Dust`, pictures and sounds only). Lights go out where the houses are gone.
+
+Supply bases: `Killed` in `src/command.cpp`. The game plays the explosion of the data (`DeathExplosionAmmo`) for vehicles and aircraft alone, buildings only fade away. Now a building whose data names an explosion gets it too: damage and radius are those of that ammunition in the mod, the picture is that of a ship that blows up. It happens in the step of the simulation in which the building dies, so it is the same on every computer.

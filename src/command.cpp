@@ -297,6 +297,17 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const float g = Ground(at); at[2] = (at[2] > g ? at[2] : g) + (cluster ? 7400 : 300); static int said; if (++said <= 12) Log("rocket artillery: %s\r\n", cluster ? "cluster" : "high explosive");
     Boom(hits, ammo, team, owner, at, 0, BURST | SHIP | RING, 2); if (cluster) Boom(hits, ammo, team, owner, at, 0, POP, 2);
 }
+// A building that dies (KillAsBatiment, in this game a supply base) only fades away, the game asks for the explosion of its data (DeathExplosionAmmo) with vehicles and aircraft alone.
+// Here it explodes too, if its data names an explosion. In the step in which it dies, the same on every computer: once its damage, once the picture and the sound of a ship that blows up.
+static const DWORD KILLED_CALL = 0xc90720u, KILLED_FN = 0xb07ba0u;
+static void __fastcall Killed(DWORD body, void* edx, DWORD a, DWORD b, DWORD c) {
+    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD))KILLED_FN)(body, edx, a, b, c);
+    const DWORD kind = *(DWORD*)(body + 4), hits = *(DWORD*)HITS; if (!kind || !hits || !*(BYTE*)(kind + 0x1d)) return;
+    const DWORD unit = ((DWORD (__fastcall*)(DWORD, void*))0xb006d0u)(body + 8, nullptr); if (!unit) return;
+    const DWORD what = *(DWORD*)(unit + 0x28), place = Of(PLACE, *(DWORD*)(body + 8)); if (!what || !place || (*(DWORD*)what != 0x19a8cc8u && *(DWORD*)what != 0x19a8858u)) return;
+    const DWORD ammo = *(DWORD*)(what + 0x48); if (!ammo) return; const DWORD team = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xbb1330u)(*(DWORD*)WORLD, nullptr, *(DWORD*)(unit + 0x3c)); float at[3]; memcpy(at, (const void*)(place + 0x30), 12);
+    Boom(hits, ammo, team, what, at, 0.2f, 0, 1); Boom(hits, ammo, team, what, at, 0.2f, SHIP | BIG, 6); static int said; if (++said <= 10) Log("building: destroyed, explodes\r\n");
+}
 static int __cdecl Where(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const int w = ((int (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))WHERE_FN)(hit, b, c, d, e); return *(DWORD*)(hit + 0x50) & (BURST | POP) ? 5 : w; } // 5: in the air
 // How big: the game's own size is that of a small missile (some 5 m), nothing to see from a missile that is shot down 2 km above the ground.
 static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & DUST) return 7; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
@@ -716,6 +727,7 @@ static bool On() {
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     if (booms) DestructStart();
+    Log("explosion of supply bases %s\r\n", booms && Call(KILLED_CALL, KILLED_FN, (void*)&Killed, nullptr) ? "on" : "off: unexpected game version");
     TipsStart();
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
