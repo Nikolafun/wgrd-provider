@@ -46,6 +46,8 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 | `3.2.2` | number of options in the three lists, 1 to 8 each (a list with 1 option has no pieces in the picture), at most 64 units together |
 | `2.0.1` | the options of this unit, counted from 0. `old` marks a unit that only counts as a variant in older decks |
 
+In the list of infantry, vehicles of one menu are one card too: the first version that the squad can ride and the deck allows, with the chosen one in its place.
+
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown, unless that is not its first option: then the row stays as it is, and a pick there changes the lists above.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 

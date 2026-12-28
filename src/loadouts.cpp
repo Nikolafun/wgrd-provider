@@ -5,7 +5,7 @@
 // = menu 1, three lists with 3, 2 and 2 options, this unit is option 2 / 0 / 1. "old" instead of the options marks a unit
 // that only counts as a variant in older decks. Combinations may be missing: a list with only one possible option for the
 // choices above it is not shown while that is its first option. No unit, name or price is known to this DLL.
-// Changes in the running game: three function pointers, two compare spots, three calls to the list filter and one call to
+// Changes in the running game: three function pointers, two compare spots, four calls of the list and one call to
 // the list builder. With no tagged units in the game all of them behave like the original code.
 #include "common.h"
 static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0x12bde40u;
@@ -166,12 +166,33 @@ bool SwapCall(DWORD at, DWORD want, void* hook) { // retargets one checked call 
     if (!VirtualProtect((void*)at, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
     *(DWORD*)(at + 1) = (DWORD)hook - (at + 5); VirtualProtect((void*)at, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 5); return true;
 }
+// The usual list of infantry goes through the transports in a loop of its own that never asks the filter: each transport of the
+// squad's list and all its upgrades. There the last of the game's own questions about a pair (0x12cdc60) is the place to leave
+// variants out. Of one menu only the first version that this squad can ride and this deck allows is kept, and the chosen one is
+// put in its place. ebx is the list, with the deck at +0x110; edi is the place of the transport.
+static const DWORD PAIR_CALL = 0x12bef37u, PAIR_FN = 0x12cdc60u;
+static bool PairFits(DWORD grid, DWORD squad, DWORD t) { // the questions the loop asked before, in its order
+    typedef bool (__cdecl *OneFn)(DWORD); typedef DWORD (__cdecl *ThreeFn)(DWORD, DWORD, DWORD); typedef bool (__cdecl *FourFn)(DWORD, DWORD, DWORD, DWORD); typedef bool (__cdecl *FiveFn)(DWORD, DWORD, DWORD, BYTE*, DWORD);
+    const DWORD deck = *(DWORD*)(grid + 0x110); BYTE other[4] = {}; if (!Carries(squad, t)) return false;
+    if (deck ? !((FourFn)0xbce340u)(deck, squad, t, 0) : ((OneFn)0xcbf9e0u)(t) || !((ThreeFn)0xbccda0u)(squad, t, 0)) return false;
+    return ((FiveFn)0x12cdd60u)(grid + 0x104, squad, t, other, deck);
+}
+extern "C" bool __cdecl RideInList(DWORD grid, DWORD* place, DWORD search, DWORD squad, DWORD t, DWORD zero) {
+    Refresh(); Spot s; for (int i = 0; i < g_gones; ++i) if (g_gone[i] == t) return false;
+    if (Find(t, s)) {
+        const Menu& m = M[s.menu]; int first = -1; for (int i = 0; i < m.count && first < 0; ++i) if (m.unit[i] && (m.unit[i] == t || PairFits(grid, squad, m.unit[i]))) first = i;
+        if (s.option != first) return false;
+        const int now = m.listed; if (now >= 0 && now < m.count && m.unit[now] && PairFits(grid, squad, m.unit[now])) *place = t = m.unit[now];
+    }
+    return ((bool (__cdecl*)(DWORD, DWORD, DWORD, DWORD))PAIR_FN)(search, squad, t, zero);
+}
+__attribute__((naked)) static void RidePair() { __asm__("movl %esp, %eax\n pushl 16(%eax)\n pushl 12(%eax)\n pushl 8(%eax)\n pushl 4(%eax)\n pushl %edi\n pushl %ebx\n call _RideInList\n addl $24, %esp\n ret"); }
 static bool HideVariants() {
     BYTE cur[5];
     for (DWORD at : FILTER_CALLS) if (!Rd(at, cur, 5) || cur[0] != 0xe8 || at + 5 + *(DWORD*)(cur + 1) != FILTER_FN) { Log("variant hiding off: unexpected game version\r\n"); return false; }
     // the first call only picks the rows; every unit of a row is asked again later
     if (!SwapCall(FILTER_CALLS[1], FILTER_FN, (void*)&PlaceEsi) || !SwapCall(FILTER_CALLS[2], FILTER_FN, (void*)&PlaceEdi) || !SwapCall(FILTER_CALLS[3], FILTER_FN, (void*)&PlaceRide)) return false;
-    Log("variant hiding on\r\n"); return true;
+    Log("variant hiding on%s\r\n", SwapCall(PAIR_CALL, PAIR_FN, (void*)&RidePair) ? "" : ", not for transports: unexpected game version"); return true;
 }
 
 // ---- the deck screen ----
