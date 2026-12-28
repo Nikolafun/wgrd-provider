@@ -16,8 +16,10 @@ static void LosReady() { // the directions by turning a small step again and aga
     for (int j = 0; j <= LOS_RINGS; ++j) { const float f = (float)j / LOS_RINGS; g_los_ring[j] = LOS_REACH * f * (0.45f + 0.55f * f); } // finer near the unit
 }
 static float LosPart(float x) { return x < 0 ? 0 : x > 1 ? 1 : x; }
-static bool LosLook(const LosMap& m, float x, float y, float follow) { // follow: how much of the new view is taken, 1 all of it. Keeps the borders calm while the mouse moves
-    LosReady(); const float ground = LosHeight(m, x, y); if (ground < -1e8f) return false; const float eye = ground + LOS_EYE; static float fresh[LOS_RAYS][LOS_RINGS][3]; 
+// A squad in a town block looks out of its windows: the houses of its own block are no walls for it, and it stands a floor higher. in: the fields of the block, from field x, y of the map on.
+struct LosHome { int id, x, y; float middle[2]; bool any; unsigned char in[128][128]; }; static const float LOS_WINDOW = 3 * LOS_METRE;
+static bool LosLook(const LosMap& m, float x, float y, float follow, const LosHome* home) { // follow: how much of the new view is taken, 1 all of it. Keeps the borders calm while the mouse moves
+    LosReady(); const float ground = LosHeight(m, x, y); if (ground < -1e8f) return false; const float eye = ground + LOS_EYE + (home ? LOS_WINDOW : 0); static float fresh[LOS_RAYS][LOS_RINGS][3]; 
     for (int i = 0; i < LOS_RAYS; ++i) {
         float wall = -1e9f, wood = -1e9f, deep = 0, sum[3] = {}; int ring = 0, n = 0; const float dx = g_los_way[i][0], dy = g_los_way[i][1];
         for (float d = m.cell, step = m.cell; d <= LOS_REACH; d += step) { // twice as long steps from 1200 m on
@@ -25,7 +27,7 @@ static bool LosLook(const LosMap& m, float x, float y, float follow) { // follow
             const int cx = (int)((px - m.x0) / m.cell), cy = (int)((py - m.y0) / m.cell); if (px < m.x0 || py < m.y0 || cx >= m.nx || cy >= m.ny) { ++n; continue; } // beyond the map: nothing is drawn
             const float g = LosHeight(m, px, py); if (g < -1e8f) { ++n; continue; } const float aim = g + LOS_AIM - eye, clear = LosPart((aim - wall * d) / (1.6f * LOS_METRE) + 0.5f), open = LosPart((aim - wood * d) / (1.6f * LOS_METRE) + 0.5f);
             sum[0] += 1 - clear; sum[1] += clear * (1 - open); sum[2] += clear * open; ++n; const float low = (g - eye) / d; if (low > wall) wall = low;
-            const int top = m.top[cy * m.nx + cx]; if (!top || d < 2.5f * m.cell) continue; const float high = (g + (top & 127) * 0.5f * LOS_METRE - eye) / d;
+            const int top = m.top[cy * m.nx + cx]; if (!top || d < 2.5f * m.cell) continue; if (home) { const int hx = cx - home->x, hy = cy - home->y; if (hx >= 0 && hy >= 0 && hx < 128 && hy < 128 && home->in[hy][hx]) continue; } const float high = (g + (top & 127) * 0.5f * LOS_METRE - eye) / d;
             if (top & 128) { if (high > wall) wall = high; } else if ((deep += step) > LOS_DEEP && high > wood) wood = high;
         }
         for (; ring < LOS_RINGS; ++ring) for (int q = 0; q < 3; ++q) { fresh[i][ring][q] = n ? sum[q] / n : fresh[i][ring - 1][q]; }

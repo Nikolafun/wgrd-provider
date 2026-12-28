@@ -1,4 +1,4 @@
-# WGRD provider 0.72.0-test
+# WGRD provider 0.72.1-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -70,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    1d3c608494b2ad299cea5df6f4583f6a7b67cd9685551f2a39ac91a730d86423
+    7615d5e63daab46285648d42a507ec79f32c6fdb155ce403996305b224eed022
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -221,11 +221,11 @@ Every five seconds `Record` (src/command.cpp) writes the places of all units int
 
 ### Line of sight
 
-Hold the key (Alt at first): a disc of 3500 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): green is seen, black is not (a wood in between counts as not seen). Rings show the ranges of that unit's weapons with the names of up to two weapons for each (white: ground targets, blue: helicopters or planes), and a yellow ruler goes from the nearest selected unit, or from the place where the key was pressed, to the mouse. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
+Hold the key (Alt at first), or press it shortly to leave the tool on and once more to take it away: a disc of 3500 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): green is seen, black is not (a wood in between counts as not seen). Rings show the ranges of that unit's weapons with the names of up to two weapons for each (white: ground targets, blue: helicopters or planes), with the place on a standing town block it shows the view of a squad inside: from the middle of the block, a floor higher, and its own houses are no walls (`HomeAt`); and a yellow ruler goes from the nearest selected unit, or from the place where the key was pressed, to the mouse. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
 
 ### Keys
 
-The keys of the tools stand in the game's own list of keys (options, controls), so the player changes them there: next unit in the group (Tab), line of sight (Alt, hold), quick fire (Caps Lock), same speed for the group (none). The mod brings four `TUserInputBinding` with their values, `$/GameOptionsInterface/KeyNext`, `KeySight`, `KeyCareful` and `KeyPace` (numbers 40 to 43 in the list), and the game itself keeps two actions from sharing a key. The values are kept in `wgrd_data\options.txt`, not in the player's profile, which must stay readable without the mod (`WeatherOptions` in src/weather.cpp, src/keys.h). A tool whose key the player has not chosen gives way when the game uses that key: the first tool then takes the key left of 1 or the backslash. Without the entries in the mod the first keys count.
+The keys of the tools stand in the game's own list of keys (options, controls), so the player changes them there: next unit in the group (Tab), line of sight (Alt, hold or short press), quick fire (Caps Lock), same speed for the group (none). The mod brings four `TUserInputBinding` with their values, `$/GameOptionsInterface/KeyNext`, `KeySight`, `KeyCareful` and `KeyPace` (numbers 40 to 43 in the list), and the game itself keeps two actions from sharing a key. The values are kept in `wgrd_data\options.txt`, not in the player's profile, which must stay readable without the mod (`WeatherOptions` in src/weather.cpp, src/keys.h). A tool whose key the player has not chosen gives way when the game uses that key: the first tool then takes the key left of 1 or the backslash. Without the entries in the mod the first keys count.
 
 ### Cards of a deck
 

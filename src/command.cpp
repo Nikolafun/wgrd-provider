@@ -751,5 +751,6 @@ int FarGround(float x, float y) {
     if (f & BALD && GroundKey(x, y) & g_wood_keys) return paint::WOOD; return f & SCORCHED && TownState(x, y) != 1 ? paint::SCORCH : paint::NOTHING;
 }
 int TownState(float x, float y) { using namespace command; if (!*(DWORD*)DISTRICTS) return 0; const int id = District(x, y); if (id < 0) return 0; const Block* b = g_blocks_n ? BlockOf(id, false) : nullptr; return b && b->gone ? 2 : 1; } // 1 stands, 2 fallen
+int TownId(float x, float y) { return *(DWORD*)command::DISTRICTS ? command::District(x, y) : -1; }
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }
