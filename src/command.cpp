@@ -335,10 +335,10 @@ static void Bursts(int now) {
 }
 // Ballistic (fall): one parabola from the tubes to the target. The climb s and the curve k belong together: s = -high / r + k * r / 2, so the way is worked out anew
 // in every step from where the missile is, and still ends exactly on the target, also on one that drives. As in a real throw the speed over the ground stays the same on the way up;
-// on the way down it falls out of the thin air and gets faster and faster, up to almost twice as fast.
+// on the way down it falls out of the thin air and gets faster, but never more than 2.2 times the speed of its data.
 // Cruise (low): a missile from a plane. It goes down to LOW above the ground, follows the ground and its route there, and dives onto the target from close by.
 // A cruise missile that flies high (Redut) climbs to its height, cruises level over all hills and then comes down in one long curve that gets steeper and faster up to the hit. One curve for the whole way down: no level part near the ground, no second bend.
-static const float FALL = 1.5f, HIGHEST = 340000, STEEP = 1.6f, SPAN = 900000, LOW = 26000, LOOK = 26000;
+static const float FALL = 1.0f, FASTEST = 2.2f, HIGHEST = 340000, STEEP = 1.6f, SPAN = 900000, LOW = 26000, LOOK = 26000;
 static float Scale(const Arc* a) { return a->way.n || a->reach > SPAN ? 1.0f : a->reach < 0.3f * SPAN ? 0.3f : a->reach / SPAN; }
 static bool Better(float top) { return top > 80000; } // the improved one (3M44) is known by its speed
 static float Dip(const Arc* a) { if (a->level > 0) return 520000.0f * Scale(a); float d = a->speed * STEP * 12; if (d < 130000) d = 130000; return d > 240000 ? 240000 : d; } // where the last part begins
@@ -372,7 +372,7 @@ static void Straight(Arc* a, const float* p, bool fresh, const float* nose, floa
         s = (to_go - p[2]) / (above ? 110000.0f : 40000.0f); if (s < -0.7f) s = -0.7f; if (s > 0.9f) s = 0.9f; const float bend = above ? 0.1f : 0.12f; if (s > was + bend) s = was + bend; if (s < was - bend) s = was - bend;
     }
     const float n = 1 / Root(1 + s * s); d[0] = gx * n; d[1] = gy * n; d[2] = s * n;
-    const float drop = a->fall && s < 0 ? (s > -STEEP ? -s : STEEP) : 0, limit = a->fall ? top * FALL * (1 + 0.9f * drop) / (n < 0.3f ? 0.3f : n) : top * Dash(a, move || along < 0.7f ? 1e9f : r, top), more = top * 0.02f + a->speed * 0.14f; float room = limit;
+    const float drop = a->fall && s < 0 ? (s > -STEEP ? -s : STEEP) : 0, fast = FALL * (1 + 0.4f * drop) / (n < 0.3f ? 0.3f : n), limit = a->fall ? top * (fast > FASTEST ? FASTEST : fast) : top * Dash(a, move || along < 0.7f ? 1e9f : r, top), more = top * 0.02f + a->speed * 0.14f; float room = limit;
     if (a->low && (move || r > 40000)) { const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); for (const auto& t : A) if (t.id && &t != a && t.low && now - t.seen >= 0 && now - t.seen < 3) { // where both were a step ago: which of them is worked out first in a step differs from computer to computer
         const float *q = t.seen == now ? t.was : t.at, u = q[0] - p[0], v = q[1] - p[1]; const bool first = t.born != a->born ? t.born < a->born : q[0] != p[0] ? q[0] < p[0] : q[1] < p[1]; if (first && u * u + v * v < 16000.0f * 16000.0f) room = top * 0.65f; } } // two in one place: the later one drops back
     if (room < limit) { a->speed = a->speed - top * 0.1f > room ? a->speed - top * 0.1f : room; return; }
@@ -750,7 +750,9 @@ bool FarGone(float x, float y) { using namespace command; const float c = g_cell
 int FarGround(float x, float y) {
     using namespace command; if (GoneAt(x, y) & (FALLEN | NEAR_FALLEN)) { const int town = TownState(x, y); const bool house = (GroundKey(x, y) & g_house_keys) != 0; if (town == 2) return house ? paint::HOUSE : paint::YARD; if (town == 1 && house) return paint::KEEP; }
     const float sway = g_cell_ * 1.5f, u = x + (paint::Wave((x + 3e6f) / 7000, (y + 3e6f) / 7000, 5) - 0.5f) * sway, v = y + (paint::Wave((x + 3e6f) / 7000, (y + 3e6f) / 7000, 55) - 0.5f) * sway; /* no edges like stairs */ const BYTE f = GoneAt(u, v);
-    if (f & BALD && GroundKey(x, y) & g_wood_keys) return paint::WOOD; return f & SCORCHED && TownState(x, y) != 1 ? paint::SCORCH : paint::NOTHING;
+    const bool wood = (GroundKey(x, y) & g_wood_keys) != 0; if (wood) return f & BALD ? paint::WOOD : paint::NOTHING;
+    // beside it: crowns and shadows reach over the edge, and bushes that were hit are gone too. Only what is dark there is painted
+    const float c = g_cell_ * 0.6f; BYTE near_ = f | GoneAt(x, y); for (int k = 0; k < 4; ++k) near_ |= GoneAt(x + (k == 0 ? c : k == 1 ? -c : 0), y + (k == 2 ? c : k == 3 ? -c : 0)); return near_ & (BALD | SCORCHED | FALLEN) && TownState(x, y) != 1 ? paint::LEFT : paint::NOTHING;
 }
 int TownState(float x, float y) { using namespace command; if (!*(DWORD*)DISTRICTS) return 0; const int id = District(x, y); if (id < 0) return 0; const Block* b = g_blocks_n ? BlockOf(id, false) : nullptr; return b && b->gone ? 2 : 1; } // 1 stands, 2 fallen
 int TownId(float x, float y) { return *(DWORD*)command::DISTRICTS ? command::District(x, y) : -1; }
