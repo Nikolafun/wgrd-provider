@@ -304,7 +304,7 @@ static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { cons
 // may be shot down on the way or fly a route, and it makes its own impact when it arrives: no picture ahead of it.
 static void __fastcall Soon(DWORD hit, void* edx, DWORD how) { const DWORD ammo = *(DWORD*)hit; const bool missile = ammo && *(DWORD*)(ammo + 0xec) == 5; static bool said; if (missile && !said) { said = true; Log("missile: no impact picture ahead of it\r\n"); } ((void (__fastcall*)(DWORD, void*, DWORD))SOON_FN)(hit, edx, missile ? 0 : how); }
 // The mod brings two effects of its own (source/fx): the explosion of a ship, and the same without wreckage. The game's table of explosions (kind, surface) has no place for them, so
-// the entry of a dying ship and its call are copied and the copies start our effect: kind 77 is the whole one, 79 the one for rockets. The game's data is not changed.
+// the entry of a dying ship and its call are copied and the copies start our effect: kind 77 is the whole one, 79 the one for rockets, 78 the dust of a block of houses that goes down. The game's data is not changed.
 static DWORD Copy(DWORD from, int bytes) { const DWORD o = (DWORD)VirtualAlloc(nullptr, bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); if (o) { memcpy((void*)o, (const void*)from, bytes); *(DWORD*)(o + 4) = 0x20000001; } return o; } // its count of users never reaches zero
 static DWORD Branch(DWORD head, int key) { DWORD at = *(DWORD*)(head + 4); while (!*(BYTE*)(at + 0xd)) { const int k = *(int*)(at + 0x10); if (k == key) return *(DWORD*)(at + 0x14); at = *(DWORD*)(at + (k < key ? 8 : 0)); } return 0; }
 static DWORD Cell(DWORD table, int kind, int surface) { const DWORD row = Branch(*(DWORD*)(table + 0xc), kind); return row ? Branch(row, surface) : 0; }
@@ -315,9 +315,9 @@ static DWORD Blast(DWORD ship, const char* name) { // ship: the table's entry fo
 static DWORD __fastcall Look(DWORD table, void* edx, DWORD values) { // which entry of the table is drawn (or heard: there is a second table with sounds)
     const DWORD found = ((DWORD (__fastcall*)(DWORD, void*, DWORD))LOOK_FN)(table, edx, values); if (found) return found;
     const int kind = ((int (__fastcall*)(DWORD, void*, DWORD))0x1494ea0u)(values, nullptr, *(DWORD*)0x201e7ecu); if (kind < BLAST || kind > BLAST + 2) return 0;
-    static DWORD mine[2]; static volatile LONG made; const DWORD ship = Cell(table, 11, 1), plain = Cell(table, 7, 5); if (!ship || *(DWORD*)ship != 0x1986630u) return ship ? ship : plain;
-    if (InterlockedCompareExchange(&made, 1, 0) == 0) { mine[0] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast"); mine[1] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast_Small"); InterlockedExchange(&made, 2); Log("effects: blast %s, small blast %s\r\n", mine[0] ? "ready" : "not in the mod", mine[1] ? "ready" : "not in the mod"); }
-    return made == 2 ? mine[kind == BLAST + 2] : 0;
+    static DWORD mine[3]; static volatile LONG made; const DWORD ship = Cell(table, 11, 1), plain = Cell(table, 7, 5); if (!ship || *(DWORD*)ship != 0x1986630u) return ship ? ship : plain;
+    if (InterlockedCompareExchange(&made, 1, 0) == 0) { mine[0] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast"); mine[1] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast_Small"); mine[2] = Blast(ship, "$/GFX/Everything/FX_ZZ_Collapse"); InterlockedExchange(&made, 2); Log("effects: blast %s, small blast %s, collapse %s\r\n", mine[0] ? "ready" : "not in the mod", mine[1] ? "ready" : "not in the mod", mine[2] ? "ready" : "not in the mod: repack"); }
+    return made == 2 ? mine[kind == BLAST + 2 ? 1 : kind == BLAST + 1 ? 2 : 0] : 0;
 }
 static bool Ballistic(DWORD id) { for (const auto& a : A) if (a.id == id && a.fall) return true; return false; }
 static void Bursts(int now) {
@@ -489,7 +489,7 @@ static bool __fastcall Pitch(DWORD turret, void*, float time, float angle, DWORD
 // Which explosion? A missile never got the cluster one, even with ammunition that is marked as submunition (IsSubAmmunition).
 static const DWORD BANG_CALLS[2] = {0xcf8cbdu, 0xcfb267u}, BANG_FN = 0xcfd3b0u;
 static int __cdecl Bang(DWORD hit) {
-    if (*(DWORD*)(hit + 0x50) & SHIP) return *(DWORD*)(hit + 0x50) & RING ? BLAST + 2 : BLAST; if (*(DWORD*)(hit + 0x50) & BURST) return 7; if (*(DWORD*)(hit + 0x50) & DUST) return 3; /* a howitzer shell: earth and dust */ if (*(DWORD*)(hit + 0x50) & POP) return 4; const DWORD ammo = *(DWORD*)hit; const int kind = ((int (__cdecl*)(DWORD))BANG_FN)(hit); return kind >= 5 && kind <= 7 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9) ? 4 : kind;
+    if (*(DWORD*)(hit + 0x50) & SHIP) return *(DWORD*)(hit + 0x50) & RING ? BLAST + 2 : BLAST; if (*(DWORD*)(hit + 0x50) & BURST) return 7; if (*(DWORD*)(hit + 0x50) & DUST) return *(DWORD*)(hit + 0x50) & BITE ? BLAST + 1 : 3; /* a howitzer shell: earth and dust */ if (*(DWORD*)(hit + 0x50) & POP) return 4; const DWORD ammo = *(DWORD*)hit; const int kind = ((int (__cdecl*)(DWORD))BANG_FN)(hit); return kind >= 5 && kind <= 7 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9) ? 4 : kind;
 }
 static void __fastcall MissileStep(DWORD m, void* edx) {
     TakeMove();

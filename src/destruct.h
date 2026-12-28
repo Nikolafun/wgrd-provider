@@ -155,11 +155,14 @@ static void Dust(const std::vector<int>& down); static void Collapse(int id, flo
     for (int k = 0; k < n; ++k) WalkOut(who[k], id, *(int*)(*(DWORD*)CLOCK + 0xd0));
     static int said; if (++said <= 200) Log("destruct: town block %d is down at %d %d, %d fields, %d of %d units in %d squads inside hurt\r\n", id, (int)x, (int)y, cells, squads, inside, n);
 }
-// While the houses go down earth and dust fly up between them: pictures and sounds of the game's own list of explosions, without damage, the same on every computer.
+// While the houses go down: the mod's effect FX_ZZ_Collapse at up to four places of the block, one after the other (a few big puffs of dust), and two deep bangs. No damage, the same on every computer.
 static const Strike* g_by; static void Dust(const std::vector<int>& down) {
-    const DWORD hits = *(DWORD*)HITS; if (!g_by || !hits) return; static int step, spent; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now != step) { step = now; spent = 0; } // a carpet of bombs takes many blocks at once: not more than 40 in one step
-    std::vector<int> house; for (int c : down) { const float x = g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, y = g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_; if (GroundKey(x, y) & g_house_keys) house.push_back(c); } const std::vector<int>& from = house.size() > 3 ? house : down; const int n = (int)from.size(), most = n < 12 ? n : 12;
-    for (int k = 0; k < most && spent < 40; ++k, ++spent) { const int c = from[(k * 7 % most) * n / most]; float at[3] = {g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_, 0}; at[2] = Ground(at) + 150; Boom(hits, g_by->ammo, g_by->team, g_by->owner, at, 0.1f + 0.2f * k, DUST, k % 5 ? 2 : 6); }
+    const DWORD hits = *(DWORD*)HITS; if (!g_by || !hits) return; static int since, spent; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now < since || now - since >= 40) { since = now; spent = 0; } // a carpet of bombs takes many blocks at once: not more than 24 clouds within 8 seconds
+    std::vector<int> house; for (int c : down) { const float x = g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, y = g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_; if (GroundKey(x, y) & g_house_keys) house.push_back(c); } const std::vector<int>& from = house.size() > 3 ? house : down; const int n = (int)from.size(), most = n < 4 ? n : 4;
+    static const BYTE TURN[4] = {1, 3, 0, 2}; for (int k = 0; k < most && spent < 24; ++k, ++spent) {
+        const int c = from[(2 * (most < 4 ? k : TURN[k]) + 1) * n / (2 * most)]; float at[3] = {g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_, 0}; at[2] = Ground(at) + 100; const float late = 0.05f + 0.25f * k;
+        Boom(hits, g_by->ammo, g_by->team, g_by->owner, at, late, DUST | BITE, 2); if (k == 0 || k == 2) Boom(hits, g_by->ammo, g_by->team, g_by->owner, at, late, DUST, 4);
+    }
 }
 // Called for each explosion of the simulation. Only written down here; what follows from it is worked out in Destruct().
 static void Struck(DWORD ammo, const float* at, DWORD how, DWORD team, DWORD owner) {
