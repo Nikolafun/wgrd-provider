@@ -47,7 +47,8 @@ static void RangesOf(DWORD id, OwnUnit& o) { // of all its weapons, without doub
     o.ranges = 0; const DWORD m = Both(0x208, id); if (!m || *(DWORD*)m != 0x19bf3a8u) return; const DWORD* t = *(const DWORD**)(m + 0x20);
     for (DWORD i = 0, c = *(DWORD*)(m + 0x24); t && i < c && i < 16; ++i) for (DWORD k = 0, at = *(DWORD*)(t[i] + 0x20), e = *(DWORD*)(t[i] + 0x24); at && k < e && k < 16; ++k, at += 0x70) {
         const DWORD d = RealOf(*(DWORD*)(at + 0x14)), a = d ? *(DWORD*)(d + 0xc) : 0; if (!a) continue; const float ground = *(float*)(a + 0x6c), low = *(float*)(a + 0x74), high = *(float*)(a + 0x7c), r = ground > 0 ? ground : low > 0 ? low : high; const BYTE air = ground > 0 ? 0 : low > 0 ? 1 : 2; if (!(r > 0)) continue;
-        bool known = false; for (int j = 0; j < o.ranges; ++j) known |= o.air[j] == air && r > o.range[j] * 0.98f && r < o.range[j] * 1.02f; if (known || o.ranges == 6) continue; int j = o.ranges++; for (; j && o.range[j - 1] < r; --j) { o.range[j] = o.range[j - 1]; o.air[j] = o.air[j - 1]; } o.range[j] = r; o.air[j] = air; }
+        bool known = false; for (int j = 0; j < o.ranges; ++j) if (o.air[j] == air && r > o.range[j] * 0.98f && r < o.range[j] * 1.02f) { known = true; if (!o.shell[j][1] && *(long long*)(o.shell[j][0] + 0x30) != *(long long*)(a + 0x30)) o.shell[j][1] = a; } if (known || o.ranges == 6) continue;
+        int j = o.ranges++; for (; j && o.range[j - 1] < r; --j) { o.range[j] = o.range[j - 1]; o.air[j] = o.air[j - 1]; o.shell[j][0] = o.shell[j - 1][0]; o.shell[j][1] = o.shell[j - 1][1]; } o.range[j] = r; o.air[j] = air; o.shell[j][0] = a; o.shell[j][1] = 0; }
 }
 static int Haste(DWORD id, bool on) { // the weapons of one unit
     const DWORD m = Both(0x208, id); if (!m || *(DWORD*)m != 0x19bf3a8u) return 0; Shells o; if (ShellsOf(m, o)) { Choose(o, on); return 1; } const DWORD* t = *(const DWORD**)(m + 0x20); int n = 0;

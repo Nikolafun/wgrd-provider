@@ -12,23 +12,25 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 256, PANELS = 160, MOST = 64, PIECES = 400; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static const int MENUS = 512, PANELS = 384, MOST = 128, PIECES = 600; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
 static int g_joint; static bool g_shared[MENUS]; static int Rank(int menu) { int n = 0; for (int m = menu & ~63; m < menu; ++m) n += g_shared[m]; return n; } // which of the coalition's menus with one picture this is: its names are the pieces 6 * rank behind the picture's own ones
-static int PanelOf(int menu) { if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
+// The mod's number of a menu: bits 0 to 7 and 12 to 13 the menu, bits 8 to 11 the coalition.
+static int MenuOf(int n) { return n < 0 ? -1 : (n & 255) | (n >> 12) << 8; } static int JointOf(int n) { return n < 0 ? 0 : n >> 8 & 15; }
+static int PanelOf(int menu) { if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
-static const int SLOTS = 4096; struct Slot { DWORD unit; Spot at; }; static Slot g_slot[SLOTS]; static int g_slots; // all units of all menus, found by address
+static const int SLOTS = 16384; struct Slot { DWORD unit; Spot at; }; static Slot g_slot[SLOTS]; static int g_slots; // all units of all menus, found by address
 static void Keep(DWORD u, int menu, int option) {
     if (!u || g_slots >= SLOTS / 2) return;
     for (DWORD k = u >> 4;; ++k) { Slot& t = g_slot[k % SLOTS]; if (t.unit == u) return; if (!t.unit) { t.at = {menu, option}; t.unit = u; ++g_slots; return; } }
 }
 static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_version;
-// Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany, 5 USA and South Korea, 6 East Germany and Poland) is open, and then instead of the usual menu of its unit: a menu
+// Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany, 5 USA and South Korea, 6 East Germany and Poland, 7 USSR and Poland) is open, and then instead of the usual menu of its unit: a menu
 // that shares a unit with a coalition menu is left out as a whole. So a unit of one nation can be an option of the other nation's card there, and stays a card of its own everywhere else.
-static int g_joint_built; static DWORD g_gone[32]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
+static int g_joint_built; static DWORD g_gone[256]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
 static bool Entry(int i, LoadoutRow& r, const bool* out) {
-    if (!LoadoutEntry(i, r)) return false; const int joint = r.menu >= 0 ? r.menu >> 8 : 0; if (joint != 0 && joint != g_joint) return false; r.menu &= MENUS - 1; return joint || !out[r.menu];
+    if (!LoadoutEntry(i, r)) return false; const int joint = JointOf(r.menu); if (joint != 0 && joint != g_joint) return false; r.menu = MenuOf(r.menu); return r.menu >= 0 && r.menu < MENUS && (joint || !out[r.menu]);
 }
 static bool Tag(DWORD u, char* out, int size) { // the alias text of a unit, as plain characters
     DWORD s = *(DWORD*)(u + 0x68), n, cap; if (!s || !Rd(s + 0x1c, &n, 4) || !Rd(s + 0x20, &cap, 4) || !n || n >= (DWORD)size) return false;
@@ -46,10 +48,10 @@ static void Refresh() {
     DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version && g_joint == g_joint_built)) return;
     g_table = list; g_total = total; g_version = version; g_joint_built = g_joint; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
     // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
-    int size[MENUS][3] = {}; LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
-    if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >> 8 == g_joint) { const DWORD unit = r.unit; g_shared[r.menu & (MENUS - 1)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && r.menu < MENUS) out[r.menu] = true; }
-    g_gones = 0; if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && r.menu < MENUS && out[r.menu]) {
-        const DWORD unit = r.unit; bool kept = false; for (int k = 0; k < rows && !kept; ++k) kept = LoadoutEntry(k, r) && r.menu >> 8 == g_joint && r.unit == unit; if (!kept && g_gones < 32) g_gone[g_gones++] = unit; }
+    static int size[MENUS][3]; memset(size, 0, sizeof size); LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
+    if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && JointOf(r.menu) == g_joint && MenuOf(r.menu) < MENUS) { const DWORD unit = r.unit; g_shared[MenuOf(r.menu)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS) out[MenuOf(r.menu)] = true; }
+    g_gones = 0; if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS && out[MenuOf(r.menu)]) {
+        const DWORD unit = r.unit; bool kept = false; for (int k = 0; k < rows && !kept; ++k) kept = LoadoutEntry(k, r) && JointOf(r.menu) == g_joint && r.unit == unit; if (!kept && g_gones < 256) g_gone[g_gones++] = unit; }
     for (int i = 0; i < rows; ++i) if (Entry(i, r, out) && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
     for (int i = 0; i < rows; ++i) {
         if (LoadoutEntry(i, r) && !Entry(i, r, out)) continue; // of another coalition, or replaced here
@@ -313,7 +315,7 @@ struct View {
 };
 static View g_view[2] = {{0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}, {0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}};
 static int PanelAt(DWORD p, int& w) { // number of the panel; w: 1 for the lower ones, which belong to the transport
-    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1;
+    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1; { const int part = (int)((f[0] - 356) * 128) & 7; if (f[0] == 356 + m / 16.0f + part / 128.0f) { if (part & 1) { w = 0; return f[1] == 455.5f ? 160 + part / 2 * 32 + m : -1; } if (part && f[1] == 513.5f) { w = 1; return 288 + (part / 2 - 1) * 32 + m; } } }
     if (f[0] == 356 + m / 16.0f + 1 / 32.0f) { w = 0; return f[1] == 455.5f ? m + 64 : -1; } if (f[0] == 356 + m / 16.0f + 1 / 64.0f) { w = 0; return f[1] == 455.5f ? m + 96 : -1; } if (f[0] == 356 + m / 16.0f + 3 / 64.0f) { w = 0; return f[1] == 455.5f ? m + 128 : -1; } if (f[0] != 356 + m / 16.0f) return -1;
     if (f[1] == 513.5f) { w = 1; return m + 32; }
     w = 0; return f[1] == 455.5f || f[1] == 368.5f ? m : -1;
@@ -375,7 +377,7 @@ static bool Visible(const View& v, const Menu& e, int i, int k, int open) {
         if (i >= l.row && i < l.row + 3 * n) { int look = v.hit == list - 1 ? 2 : v.over == list - 1 || open == list; return (i - l.row) % n == now && (i - l.row) / n == look && Shown(e, k, list); }
         if (i == l.title) return open == list;
         int j = i - l.title - 1; if (j < 0 || j >= 3 * n) continue;
-        const int o = j % n, look = o == now || v.hit == place + o ? 1 : v.over == place + o ? 2 : 0; return open == list && j / n == look;
+        const int o = j % n, look = o == now || v.hit == place + o ? 1 : v.over == place + o ? 2 : 0; if (open != list || j / n != look) return false; if (&v == &g_view[1]) { const int u = Pick(e, k, list, o); if (u >= 0 && !Carries(Selected(), e.unit[u])) return false; } /* a transport that this unit cannot take is not offered */ return true;
     }
     return false;
 }
@@ -397,7 +399,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         Known(m, o); // a panel that is not asked for is taken out: the game would arrange its many pictures again after each click
         if (!any) { v.open = 0; v.shown = -1; } if (!any || PanelOf(s.menu) != m) { *(BYTE*)(o + 0x26) &= 0xfe; return 0; }
         if (w && g_view[0].open) { Spot t; if (Chosen(t, 0)) { v.open = 0; return 0; } } // the open list of the unit covers this place
-        const Menu& e = M[s.menu]; const bool named = m >= 112; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
+        const Menu& e = M[s.menu]; const bool named = m >= 112 && m < 128; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
         bool reset = v.shown != s.menu; if (reset) { v.shown = s.menu; v.open = 0; v.last = 0; }
         if (*(BYTE*)(o + 0x26) & 8) { // layout done
             const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[2] - bg[0]) / 538.0f;

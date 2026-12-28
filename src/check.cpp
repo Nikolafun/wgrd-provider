@@ -3,7 +3,7 @@
 // Looks at the installed files while the game starts and writes the result into the main menu: whether they are the ones of this version, and a code that is
 // the same for all players who have the same files. files\check.ps1 of the installer works out the same code. Nothing is changed and nothing is sent.
 namespace check {
-static const char VERSION[] = "0.68.4"; static volatile LONG g_state; static int g_wrong; static char g_code[16]; // state 0: not there, 1: at work, 2: done
+static const char VERSION[] = "0.68.5"; static volatile LONG g_state; static int g_wrong; static char g_code[16]; // state 0: not there, 1: at work, 2: done
 struct Sha { DWORD h[8]; BYTE part[64]; unsigned long long bytes; };
 static const DWORD K[64] = {0x428a2f98,0x71374491,0xb5c0fbcf,0xe9b5dba5,0x3956c25b,0x59f111f1,0x923f82a4,0xab1c5ed5,0xd807aa98,0x12835b01,0x243185be,0x550c7dc3,0x72be5d74,0x80deb1fe,0x9bdc06a7,0xc19bf174,0xe49b69c1,0xefbe4786,0x0fc19dc6,0x240ca1cc,0x2de92c6f,0x4a7484aa,0x5cb0a9dc,0x76f988da,0x983e5152,0xa831c66d,0xb00327c8,0xbf597fc7,0xc6e00bf3,0xd5a79147,0x06ca6351,0x14292967,
     0x27b70a85,0x2e1b2138,0x4d2c6dfc,0x53380d13,0x650a7354,0x766a0abb,0x81c2c92e,0x92722c85,0xa2bfe8a1,0xa81a664b,0xc24b8b70,0xc76c51a3,0xd192e819,0xd6990624,0xf40e3585,0x106aa070,0x19a4c116,0x1e376c08,0x2748774c,0x34b0bcb5,0x391c0cb3,0x4ed8aa4a,0x5b9cca4f,0x682e6ff3,0x748f82ee,0x78a5636f,0x84c87814,0x8cc70208,0x90befffa,0xa4506ceb,0xbef9a3f7,0xc67178f2};
@@ -60,9 +60,9 @@ static DWORD WINAPI Work(LPVOID) {
     VirtualFree(g_line, 0, MEM_RELEASE); VirtualFree(g_room, 0, MEM_RELEASE); InterlockedExchange(&g_state, 2); return 0;
 }
 // ---- letters: five by seven points, drawn with the game's own filled rectangles
-static const char ABC[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:";
-static const BYTE FONT[39][7] = {{14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
-    {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,6,8,16,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{0,0,0,0,0,6,6},{0,0,0,14,0,0,0},{0,6,6,0,6,6,0}};
+static const char ABC[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-:/()+";
+static const BYTE FONT[43][7] = {{14,17,17,31,17,17,17},{30,17,17,30,17,17,30},{14,17,16,16,16,17,14},{30,17,17,17,17,17,30},{31,16,16,30,16,16,31},{31,16,16,30,16,16,16},{14,17,16,23,17,17,15},{17,17,17,31,17,17,17},{14,4,4,4,4,4,14},{7,2,2,2,2,18,12},{17,18,20,24,20,18,17},{16,16,16,16,16,16,31},{17,27,21,21,17,17,17},{17,25,21,19,17,17,17},{14,17,17,17,17,17,14},{30,17,17,30,16,16,16},{14,17,17,17,21,18,13},{30,17,17,30,20,18,17},{15,16,16,14,1,1,30},{31,4,4,4,4,4,4},{17,17,17,17,17,17,14},{17,17,17,17,17,10,4},{17,17,17,21,21,21,10},{17,17,10,4,10,17,17},{17,17,10,4,4,4,4},{31,1,2,4,8,16,31},
+    {14,17,19,21,25,17,14},{4,12,4,4,4,4,14},{14,17,1,6,8,16,31},{31,2,4,2,1,17,14},{2,6,10,18,31,2,2},{31,16,30,1,1,17,14},{6,8,16,30,17,17,14},{31,1,2,4,8,8,8},{14,17,17,14,17,17,14},{14,17,17,15,1,2,12},{0,0,0,0,0,6,6},{0,0,0,14,0,0,0},{0,6,6,0,6,6,0},{1,1,2,4,8,16,16},{2,4,8,8,8,4,2},{8,4,2,2,2,4,8},{0,4,4,31,4,4,0}};
 static DWORD g_painter;
 static void Fill(DWORD to, float x0, float y0, float x1, float y1, DWORD color) { const float at[4] = {x0, y0, x1, y1}; const BYTE c[4] = {(BYTE)color, (BYTE)(color >> 8), (BYTE)(color >> 16), (BYTE)(color >> 24)}; ((void (__fastcall*)(DWORD, void*, DWORD, const float*, float, const BYTE*, int))0x10df5b0u)(g_painter, nullptr, to, at, 0.5f, c, -1); }
 static void Write(DWORD to, float x, float y, float dot, const char* t, DWORD color) {

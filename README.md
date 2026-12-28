@@ -1,4 +1,4 @@
-# WGRD provider 0.68.4-test
+# WGRD provider 0.68.5-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -31,7 +31,7 @@ With `blacktearemos_extensions.dll` (public-api-v1), each loadout is one object 
 `First = 255` marks a unit that only counts as a variant in older decks. The structures in `src/schema.cpp` were read from the
 extension, because its header is not public. They need the author's confirmation.
 
-Menus of a coalition: `Menu = 256 * coalition + number` (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany, 5 USA and South Korea, 6 East Germany and Poland). Such an entry counts only while a deck of that coalition is open, and then replaces the usual menus of its units, so
+Menus of a coalition: `Menu = 256 * coalition + number` (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany, 5 USA and South Korea, 6 East Germany and Poland, 7 USSR and Poland). Such an entry counts only while a deck of that coalition is open, and then replaces the usual menus of its units, so
 a unit of one nation can be an option of the other nation's card there and stays a card of its own in every other deck. The coalition itself is made in the deck window: big flags for the nation and its partner (a panel of the
 mod, 36 pictures, at 901.25, 77.5; without it two lists) (`ALLIES` in src/specs.cpp, one line per pair; texts `DS_ALLY`, `DS_ALONE`, `DS_LOSS` (or `DS_LOSS1` to `DS_LOSS6`, one for each coalition) in the mod's interface_outgame.dic).
 
@@ -48,7 +48,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown, unless that is not its first option: then the row stays as it is, and a pick there changes the lists above.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus 221 to 223 and 216 to 219 have panels 56 to 62, for transports, too; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus 221 to 223 and 216 to 219 have panels 56 to 62, for transports, too; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can Since 0.68.5 there are 256 more menus: `Menu = 4096 + 256 * coalition + number` for the menus 256 to 511. 256 to 383 have the panels 160 to 287 (x + 1/128, 3/128, 5/128, 7/128 for each 32 of them, y = 455.5), 384 to 479 the panels 288 to 383 for transports (x + 1/64, 1/32, 3/64, y = 513.5). A menu may have 128 combinations.
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    372ac8253aa6b689f03332a58c420ffd7c0361fbcc2976d6cb2241bd1dd8e13d
+    3c9a8d323255859b4584d54136e8fb916f118044421d2b2f89317a1197645111
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -210,7 +210,7 @@ Every five seconds `Record` (src/command.cpp) writes the places of all units int
 
 ### Line of sight
 
-Hold the key (Alt at first): a disc of 3500 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): green is seen, black is not (a wood in between counts as not seen). Rings show the ranges of that unit's weapons (white: ground targets, blue: helicopters or planes), and a yellow ruler goes from the nearest selected unit, or from the place where the key was pressed, to the mouse. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
+Hold the key (Alt at first): a disc of 3500 m around the mouse, or around the own land unit next to it, shows what a land unit there would see (src/los.h, drawn by `Sight` in src/weather.cpp): green is seen, black is not (a wood in between counts as not seen). Rings show the ranges of that unit's weapons with the names of up to two weapons for each (white: ground targets, blue: helicopters or planes), and a yellow ruler goes from the nearest selected unit, or from the place where the key was pressed, to the mouse. Heights, buildings and woods are read from the map once and kept in `wgrd_data\sight_<map>.bin`; these files can be deleted safely. It is an estimate made from the map: smoke is not in it, and how far one sees into a wood (40 m) is our own number. Interface only; the grid is read in the simulation's thread, but nothing there depends on it.
 
 ### Keys
 
