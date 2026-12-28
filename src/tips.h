@@ -15,7 +15,7 @@ static void __fastcall TurretInit(DWORD op, void* edx, DWORD at) {
 static void __fastcall TurretRun(DWORD op, void* edx, DWORD pose, DWORD values, DWORD how) {
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD))TURRET_RUN)(op, edx, pose, values, how); const int all = g_tips < 256 ? g_tips : 256; for (int i = 0; i < all; ++i) if (const Tip& t = g_tip[i]; t.op == op) {
         const float gone = ((float (__fastcall*)(DWORD, void*, DWORD, DWORD))0x14950e0u)(values, nullptr, g_tip_word[0], how) * t.n;
-        for (int k = 0; k < t.n && gone > k + 0.95f; ++k) { alignas(16) float m[12]; ((void (__fastcall*)(DWORD, void*, float*, DWORD))0x6a4790u)(pose, nullptr, m, t.bone[k]); for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m[4 * r + c] *= 0.0001f; ((void (__fastcall*)(DWORD, void*, const float*, DWORD))0x6a5580u)(pose, nullptr, m, t.bone[k]); }
+        if (gone > 0.5f) Mark(4); for (int k = 0; k < t.n && gone > k + 0.95f; ++k) { alignas(16) float m[12]; ((void (__fastcall*)(DWORD, void*, float*, DWORD))0x6a4790u)(pose, nullptr, m, t.bone[k]); for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m[4 * r + c] *= 0.0001f; ((void (__fastcall*)(DWORD, void*, const float*, DWORD))0x6a5580u)(pose, nullptr, m, t.bone[k]); }
         return;
     }
 }

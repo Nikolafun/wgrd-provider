@@ -37,7 +37,7 @@ static void Cut(Pieces* out, DWORD from, Pieces* ids, DWORD ids_from, const floa
         }
         put(end, was ? 1 : key, was ? nullptr : id);
     }
-    if (!changed || n > 256 || g_truth == GetCurrentThreadId()) return; out->n = from; if (both) ids->n = ids_from;
+    if (!changed || n > 256 || g_truth == GetCurrentThreadId()) return; Mark(0); out->n = from; if (both) ids->n = ids_from;
     for (int i = 0; i < n; ++i) { DWORD* p = More(out, 0xaf1740u); p[0] = now[i].end; p[1] = now[i].key; if (both) { p = More(ids, 0xf716a0u); p[0] = now[i].id[0]; p[1] = now[i].id[1]; } }
 }
 static void __fastcall LineOver(DWORD zones, void* edx, Pieces* out, const float* line, DWORD mask, Pieces* ids) {
@@ -58,7 +58,7 @@ static bool __fastcall MayEnter(DWORD link, void* edx, int id, DWORD once) {
 static DWORD StateMap() { static DWORD proxy; if (!proxy) proxy = FindObject("$/M3D/Scene/LevelBuildStateGeoDatabaseProxy"); DWORD v = 0, p = 0, q = 0, db = 0; return proxy && Rd(proxy, &v, 4) && v == 0x197c824u && Rd(proxy + 0xc, &p, 4) && p && Rd(p + 8, &q, 4) && (q &= ~3u) && Rd(q - 4 + 0x2c, &db, 4) ? db : 0; }
 static void Ruin(DWORD db, float x, float y, float r, DWORD state) { // 2: destroyed, 8: hidden (all in a fallen block that has no ruin to show, see Model)
     const float* in = (const float*)(db + 4); if (!*(DWORD*)(db + 0x20) || !(x - r > in[0] && y - r > in[1] && x + r < in[2] && y + r < in[3])) return;
-    const float shape[7] = {x, y, r, x - r, y - r, x + r, y + r}; alignas(16) float box[8] = {x - r, y - r, 0, 1, x + r, y + r, 0, 1};
+    Mark(1); const float shape[7] = {x, y, r, x - r, y - r, x + r, y + r}; alignas(16) float box[8] = {x - r, y - r, 0, 1, x + r, y + r, 0, 1};
     ((void (__fastcall*)(DWORD, void*))0x579d80u)(db + 0x64, nullptr); ((void (__fastcall*)(DWORD, void*, float*))0x8e9610u)(*(DWORD*)(db + 0x88), nullptr, box);
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, DWORD, DWORD))0x9a0e60u)(db, nullptr, state * 0x01010101u, state * 0x01010101u, shape, *(DWORD*)(db + 0x20), db + 4); ((void (__fastcall*)(DWORD, void*))0x57ae20u)(db + 0x64, nullptr);
 }
@@ -66,12 +66,12 @@ static void Ruin(DWORD db, float x, float y, float r, DWORD state) { // 2: destr
 // models that have a ruin forget about "hidden" when they are loaded.
 static const DWORD MODEL_SLOT = 0x19dae24u, MODEL_FN = 0xf41c70u;
 static void __fastcall Model(DWORD m, void* edx, DWORD how) {
-    ((void (__fastcall*)(DWORD, void*, DWORD))MODEL_FN)(m, edx, how); static int all, with; ++all; if (*(DWORD*)(m + 0x7c) && *(DWORD*)(m + 0x24) == 8 && (*(DWORD*)(m + 0x80) & 2)) { *(DWORD*)(m + 0x24) = 0; ++with; } if (all == 100 || all == 1000) Log("destruct: %d models, %d with a ruin\r\n", all, with);
+    ((void (__fastcall*)(DWORD, void*, DWORD))MODEL_FN)(m, edx, how); static int all, with; ++all; if (*(DWORD*)(m + 0x7c) && *(DWORD*)(m + 0x24) == 8 && (*(DWORD*)(m + 0x80) & 2)) { *(DWORD*)(m + 0x24) = 0; Mark(7); ++with; } if (all == 100 || all == 1000) Log("destruct: %d models, %d with a ruin\r\n", all, with);
 }
 // The outlines of the town blocks in the view: those of fallen ones are emptied. Asked for a block under the mouse, the interface gets none where it has fallen.
 static void Outlines() {
     static DWORD at; const DWORD now = GetTickCount(); if (!g_blocks_n || now - at < 250) return; at = now; DWORD a = 0, view = 0, map[2] = {}; if (!Rd(0x2026bc0u, &a, 4) || !a || !Rd(a + 0x2c, &view, 4) || !view || !Rd(view + 0x580, map, 8)) return; const DWORD n = map[0] & 0x7ffffff; if (n > 4096 || !map[1]) return;
-    for (DWORD i = 0; i < n; ++i) { const DWORD e = map[1] + 0x38 * i; DWORD v[10]; if (!Rd(e, v, sizeof v)) return; if (!v[9] || v[9] > 5000) continue; const Block* b = BlockOf((int)v[0], false); if (b && b->gone) { *(DWORD*)(e + 0x24) = 0; static int said; if (++said <= 40) Log("destruct: outline of town block %d is gone\r\n", (int)v[0]); } }
+    for (DWORD i = 0; i < n; ++i) { const DWORD e = map[1] + 0x38 * i; DWORD v[10]; if (!Rd(e, v, sizeof v)) return; if (!v[9] || v[9] > 5000) continue; const Block* b = BlockOf((int)v[0], false); if (b && b->gone) { *(DWORD*)(e + 0x24) = 0; Mark(5); static int said; if (++said <= 40) Log("destruct: outline of town block %d is gone\r\n", (int)v[0]); } }
 }
 static const DWORD ASK_CALLS[6] = {0x10278c2u, 0x104117fu, 0x1059c07u, 0x105a24bu, 0x105e4cbu, 0x105e58bu};
 static int __fastcall Asked(DWORD districts, void* edx, const float* at) { const int id = ((int (__fastcall*)(DWORD, void*, const float*))0xda4370u)(districts, edx, at); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
@@ -89,7 +89,7 @@ static void Gone(int i, BYTE how) {
 }
 static DWORD GroundKey(float x, float y) { const DWORD z = *(DWORD*)0x2026e74u; DWORD key = 0; alignas(16) const float at[4] = {x, y, 0, 0}; if (z) ((DWORD (__fastcall*)(DWORD, void*, DWORD*, const float*, DWORD))POINT_FN)(z, nullptr, &key, at, ~0u); return key; }
 static void Collapse(int id, float x, float y) {
-    int cells = 0, squads = 0; const int cx = (int)((x - g_cell0[0]) / g_cell_), cy = (int)((y - g_cell0[1]) / g_cell_), R_ = 45;
+    Mark(2); int cells = 0, squads = 0; const int cx = (int)((x - g_cell0[0]) / g_cell_), cy = (int)((y - g_cell0[1]) / g_cell_), R_ = 45;
     for (int j = cy - R_; j <= cy + R_; ++j) for (int i = cx - R_; i <= cx + R_; ++i) if (i >= 0 && j >= 0 && i < SIDE_ && j < SIDE_) {
         static const float SPOT_[5][2] = {{0.5f, 0.5f}, {0.15f, 0.15f}, {0.85f, 0.15f}, {0.15f, 0.85f}, {0.85f, 0.85f}}; for (auto& e : SPOT_) if (District(g_cell0[0] + (i + e[0]) * g_cell_, g_cell0[1] + (j + e[1]) * g_cell_) == id) { Gone(j * SIDE_ + i, FALLEN); ++cells; break; }
     }

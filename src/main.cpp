@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.69.3-test"
+#define PROVIDER "0.69.4-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -89,6 +89,18 @@ static void Report(DWORD still) {
     }
     CloseHandle(all);
 }
+// Is the memory of the game still sound? Damage shows only when a damaged piece is used, often minutes later. So all heaps are looked through every half minute, and the parts of the extension that touch
+// the game's memory count themselves: when a check fails, the log names those that ran since the last good one.
+static const char* const MARK[8] = {"lines of sight", "ruins", "town block", "weapon name", "rockets", "outline", "fires", "models"}; static volatile LONG g_mark[8];
+void Mark(int what) { InterlockedIncrement(&g_mark[what & 7]); }
+static DWORD WINAPI Memory(LPVOID) {
+    LONG was[8] = {}; int good = -1, times = 0; for (Sleep(20000);; Sleep(30000)) {
+        const DWORD clock = *(DWORD*)0x201d318u; int step = -1; if (!clock || !Rd(clock + 0xd0, &step, 4)) continue; static HANDLE heap[256]; const DWORD n = GetProcessHeaps(256, heap), from = GetTickCount(); HANDLE bad = nullptr; for (DWORD i = 0; i < n && i < 256 && !bad; ++i) if (!HeapValidate(heap[i], 0, nullptr)) bad = heap[i];
+        const DWORD took = GetTickCount() - from; if (++times <= 3 || bad) Log("memory: %d heaps looked through in %d ms, step %d\r\n", n, took, step);
+        if (bad) { Log("MEMORY: heap %x is damaged. Last good check at step %d. Since then:", (DWORD)bad, good); for (int i = 0; i < 8; ++i) if (g_mark[i] != was[i]) Log(" %s %d,", MARK[i], g_mark[i] - was[i]); Log("\r\n"); return 0; }
+        good = step; for (int i = 0; i < 8; ++i) was[i] = g_mark[i]; if (took > 400) Sleep(60000);
+    }
+}
 static DWORD WINAPI Watch(LPVOID) {
     DWORD since = 0; int said = 0; bool told = false;
     for (;; Sleep(1000)) { HWND w = nullptr; EnumWindows(Mine, (LPARAM)&w); const bool hung = w && IsHungAppWindow(w); const DWORD now = GetTickCount();
@@ -124,7 +136,7 @@ extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runt
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     { wchar_t old[MAX_PATH]; if (Beside(L"wgrd_provider.previous.log", old)) MoveFileExW(p, old, MOVEFILE_REPLACE_EXISTING); }
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
+    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Memory, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }

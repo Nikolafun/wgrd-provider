@@ -27,7 +27,7 @@ bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice
 bool Falling(DWORD& before, DWORD n); // one less than last time: a row of objects goes one by one, and the log need not hear each of them
 int DeckCoalition(DWORD deck); // see specs.cpp
 bool FlagPanel(DWORD box, bool& draw);
-void DestructTruth(bool on); void DestructAgain(); void DestructRuins(int from); void SightGone(float x, float y, float half, bool wall); // see destruct.h
+void Mark(int what); void DestructTruth(bool on); void DestructAgain(); void DestructRuins(int from); void SightGone(float x, float y, float half, bool wall); // see destruct.h
 int FirePoints(); // time of day, clouds, rain; see weather.cpp
 int Battle(); // a number that changes with every new battle, for the simulation step only; see main.cpp
 bool CargoStart();

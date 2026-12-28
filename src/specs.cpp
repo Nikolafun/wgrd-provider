@@ -372,7 +372,7 @@ bool SpecsStart() { return SpecTypes() && specs::On(); }
 int ShellName(DWORD shell, char* to, int most) { using namespace specs; // interface thread. The text's place in its dictionary comes from the game; the letters are read where they lie: number of texts, then key, place and length of each, then the letters
     struct Known { Token key; char name[20]; }; static Known known[256]; Token key; to[0] = 0; if (!shell || most < 20 || !Rd(shell + 0x30, &key, 8) || !key) return 0; Known& k = known[(DWORD)(key ^ key >> 17 ^ key >> 31) & 255];
     if (k.key != key) {
-        k.key = key; k.name[0] = 0; Text t; TEXT_OF(&t, nullptr, *(Token*)0x2013538, key); const DWORD at = t.at[1]; TEXT_FREE(&t); DWORD all = At(0x2013634), book = 0, part = 0, file, obj, vt, table, count, line[4], place = (at & 0xffffff) - 1;
+        Mark(3); k.key = key; k.name[0] = 0; Text t; TEXT_OF(&t, nullptr, *(Token*)0x2013538, key); const DWORD at = t.at[1]; TEXT_FREE(&t); DWORD all = At(0x2013634), book = 0, part = 0, file, obj, vt, table, count, line[4], place = (at & 0xffffff) - 1;
         if (at & 0xffffff) if (Rd(all + 0x88 + 4 * (at >> 24), &book, 4) && book) for (int i = 0; i < 2; ++i) { // the mod's or the game's first book, then the other one, counted on
             if (!Rd(book + 0x10 + 4 * i, &part, 4) || !part || !Rd(part, &file, 4) || !(obj = file) || !Rd(obj, &vt, 4)) continue; table = ((DWORD (__fastcall*)(DWORD))At(vt + 0x24))(obj); if (!table || !Rd(table + 4, &count, 4)) continue; if (place >= count) { place -= count; continue; }
             if (!Rd(table + 8 + 16 * place, line, 16) || *(Token*)line != key || !line[3] || line[3] > 400) break; int n = 0; bool sign = false; wchar_t c;
