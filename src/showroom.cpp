@@ -5,9 +5,9 @@
 namespace showroom {
 static const DWORD SPOT_FN = 0xd07ea0u, GROUND_FN = 0xbb0ec0u, WORLD = 0x201d31cu;
 typedef float* (__cdecl* SpotFn)(float* out, DWORD ship);
-static SpotFn g_spot; static float X, Y; static bool g_said;
+static SpotFn g_spot; static float X, Y; static bool g_said; static volatile DWORD g_seen_at;
 static float* __cdecl Spot(float* out, DWORD ship) {
-    float* r = g_spot(out, ship); if ((BYTE)ship || !r) return r;
+    float* r = g_spot(out, ship); if (const DWORD w = *(DWORD*)WORLD; r && w && *(DWORD*)(w + 0x28)) { const float* b = (const float*)(*(DWORD*)(w + 0x28) + 4); if (r[0] > b[0] && r[1] > b[1] && r[0] < b[2] && r[1] < b[3]) g_seen_at = GetTickCount() | 1; } /* the place lies on this map: the armory */ if ((BYTE)ship || !r) return r;
     if (!(r[0] > 2400000 && r[0] < 2600000 && r[1] > 1740000 && r[1] < 1940000)) return r; // not the hangar of the armory map
     float at[3] = {X, Y, r[2]}; DWORD world = *(DWORD*)WORLD; if (!world) return r;
     float z = ((float (__fastcall*)(DWORD, void*, const float*, DWORD))GROUND_FN)(world, nullptr, at, 1);
@@ -34,4 +34,6 @@ static bool On() {
     VirtualProtect((void*)SPOT_FN, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)SPOT_FN, 5); return true;
 }
 }
+// Is this the armory? It is a small battle of its own, and it asks for the place of each unit that it shows. For the picture only.
+bool InArmory() { static int battle; const int b = Battle(); if (b != battle) { battle = b; if (GetTickCount() - showroom::g_seen_at > 3000) showroom::g_seen_at = 0; } return showroom::g_seen_at != 0; }
 bool ShowroomStart() { return showroom::On(); }

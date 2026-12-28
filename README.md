@@ -1,4 +1,4 @@
-# WGRD provider 0.72.2-test
+# WGRD provider 0.72.3-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -56,7 +56,7 @@ The game expects textures with premultiplied alpha.
 ## Destructible woods and town blocks
 
 `src/destruct.h`. Heavy high explosive (shells, bombs and missiles with at least 3.5 points of damage; no tank guns, no autocannons, no cluster) wears down the wood and the town block it lands in, two loads of napalm burn a wood down.
-Woods that are gone count as open ground for sight, cover and speed. A block that is gone can not be entered, gives no cover, and squads inside lose half of their strength. Its houses go down into the ground and are gone (`Lowered`, picture only; plants stay, except where a shell or bomb hit). In the very far view the game shows a finished picture of the whole map in tiles; what is gone is painted over in the tiles while they are loaded (`src/afar.cpp`, `src/paint.h`), so names and zones stay above it and nothing is drawn extra. And vehicles and squads find their way through it: `src/ways.h` puts circles into the free ground of their route networks, at the end of the step in which the block fell.
+Woods that are gone count as open ground for sight, cover and speed. A block that is gone can not be entered, gives no cover, and squads inside lose half of their strength. Its houses go down into the ground and are gone (`Lowered`, picture only; plants stay, except where a shell or bomb hit). In the very far view the game shows a finished picture of the whole map in tiles; and the ground picture for near has dark shapes under all houses and woods. In both, what is gone is painted over in the tiles while they are loaded (`src/afar.cpp`, `src/paint.h`), so names and zones stay above it and nothing is drawn extra. And vehicles and squads find their way through it: `src/ways.h` puts circles into the free ground of their route networks, at the end of the step in which the block fell.
 All of it is worked out in the simulation step, in whole numbers, from the explosions of the simulation. The log writes a check sum every 300 steps (`destruct: step`): it must be the same on every computer.
 The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear. A wood stands about ten 155 mm shells or rockets of 240 mm on the same spot, a town block about a hundred (in this test version both: one).
 
@@ -70,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    c14d42421341bed512a43789915385631efb028379aefc4e04c2ceb27b8e7d1d
+    6bc27d75a1f306d08554b06698dd54d3ad4e758ab79b9554f6a9d4647a9b1353
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

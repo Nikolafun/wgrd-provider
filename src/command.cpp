@@ -573,7 +573,7 @@ static void __cdecl Zones() {
     if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); AfarStep(); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
-    TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
+    TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring && !InArmory() ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
     struct { DWORD m, at, zone; } S[64]; int n = 0; DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0xab0120u)(*(DWORD*)CLOCK, nullptr); const Arr c = Active(COMMANDER), p = Active(PLACE);
     for (DWORD i = 0; i < c.count; ++i) {
         DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at) continue;
