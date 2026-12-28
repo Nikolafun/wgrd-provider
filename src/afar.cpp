@@ -69,7 +69,7 @@ void AfarStep() {
     }
     if (busy >= 0) { Tile& t = g_tile[busy]; const float step = t.size / SIDE; while (row < SIDE && !spent()) { const float y = t.y0 + (row + 0.5f) * step; int x = 0; while (x < SIDE) { // from field to field, most of them are whole
                 const float at = t.x0 + (x + 0.5f) * step; int end = (int)((((int)((at - m.x0) / m.cell) + 1) * m.cell + m.x0 - t.x0) / step - 0.5f) + 1; if (end <= x) end = x + 1; if (end > SIDE) end = SIDE; if (!FarGone(at, y)) { memset(raw + row * SIDE + x, 0, end - x); x = end; continue; } for (; x < end; ++x) raw[row * SIDE + x] = (BYTE)FarGround(t.x0 + (x + 0.5f) * step, y); } ++row; }
-        if (row >= SIDE) { paint::Wider(raw, wide, SIDE, t.size / SIDE < 400 ? 2 : 1); if (!t.mask) t.mask = (BYTE*)VirtualAlloc(nullptr, SIDE * SIDE / 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); EnterCriticalSection(&g_lock); if (t.job == job && t.mask) { for (int i = 0; i < SIDE * SIDE / 2; ++i) t.mask[i] = (BYTE)(wide[2 * i] | wide[2 * i + 1] << 4); t.masked = what; } else t.want = t.masked; LeaveCriticalSection(&g_lock); busy = -1; } }
+        if (row >= SIDE) { paint::Wider(raw, wide, SIDE, t.size / SIDE < 400 ? 3 : t.size / SIDE < 800 ? 2 : 1); if (!t.mask) t.mask = (BYTE*)VirtualAlloc(nullptr, SIDE * SIDE / 2, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); EnterCriticalSection(&g_lock); if (t.job == job && t.mask) { for (int i = 0; i < SIDE * SIDE / 2; ++i) t.mask[i] = (BYTE)(wide[2 * i] | wide[2 * i + 1] << 4); t.masked = what; } else t.want = t.masked; LeaveCriticalSection(&g_lock); busy = -1; } }
     g_any = any || busy >= 0;
 }
 void AfarStart() {

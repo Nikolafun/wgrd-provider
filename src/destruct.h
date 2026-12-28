@@ -89,7 +89,7 @@ static const Known* KnownModel(DWORD m) { DWORD v = 0; if (*(DWORD*)m == FAR_VT 
 static bool Plant(DWORD m) { const Known* k = KnownModel(m); return k && k->plant; }
 static bool Lowered(DWORD m, const float*& at) { // false: not to be drawn
     // A wood that is gone, or a place that was hit: the game takes away only trees that have a stump, all the bushes and small trees would stay, and the far models of the big ones too. Only stumps and grass stay
-    if (!g_any_gone) return true; if (GoneAt(at[3], at[7]) & (BALD | SCORCHED)) if (const Known* k = KnownModel(m); k && k->plant && !k->stump) return false;
+    if (!g_any_gone) return true; const float e = g_cell_ * 0.2f; /* also trees right at the edge: their crowns would close a small gap again */ if ((GoneAt(at[3], at[7]) | GoneAt(at[3] - e, at[7] - e) | GoneAt(at[3] + e, at[7] - e) | GoneAt(at[3] - e, at[7] + e) | GoneAt(at[3] + e, at[7] + e)) & (BALD | SCORCHED)) if (const Known* k = KnownModel(m); k && k->plant && !k->stump) return false;
     if (!g_sinks) return true; const float x = at[3], y = at[7]; if (!InFallen(x, y) || Plant(m)) return true; const float now = PictureTime();
     for (int i = g_sinks - 1; i >= 0; --i) {
         const Sink& s = g_sink[i]; const float age = now - s.at; if (age >= SINKS_MS) break; if (x < s.box[0] || y < s.box[1] || x > s.box[2] || y > s.box[3]) continue; if (age <= SINKS_LATE) return true;
