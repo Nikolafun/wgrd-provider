@@ -287,10 +287,10 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
         for (int k = 0; k < 6; ++k) { float b[3] = {at[0] + 8500 * RING_[k][0], at[1] + 8500 * RING_[k][1], 0}; b[2] = Ground(b) + 5200; Boom(hits, ammo, team, owner, b, 0.15f + 0.12f * k, POP, 2); }
         return;
     }
-    if (heavy) { // many bangs of howitzer shells on the ground all over the place. Pictures and sounds only, its damage stays its own
+    if (heavy) { // many small bangs all over the place, as with bomblets. Pictures and sounds only, its damage stays its own
         static int told; if (++told <= 20) Log("high explosive missile: arrived\r\n"); const float wide = *(float*)(ammo + 0xa8) > 5000 && *(float*)(ammo + 0xa8) < 40000 ? *(float*)(ammo + 0xa8) : 11000;
         static const float WAY[28][2] = {{0.19f, 0}, {-0.24f, 0.22f}, {0.03f, -0.37f}, {0.26f, 0.34f}, {-0.46f, -0.08f}, {0.41f, -0.26f}, {-0.13f, 0.51f}, {-0.26f, -0.48f}, {0.56f, 0.18f}, {-0.57f, 0.24f}, {0.26f, -0.58f}, {0.22f, 0.62f}, {-0.61f, -0.29f}, {0.69f, -0.2f}, {-0.4f, 0.62f}, {-0.13f, -0.74f}, {0.61f, 0.48f}, {-0.79f, 0.08f}, {0.55f, -0.61f}, {0, 0.83f}, {-0.57f, -0.64f}, {0.85f, 0.15f}, {-0.7f, 0.54f}, {0.17f, -0.89f}, {0.48f, 0.79f}, {-0.91f, -0.24f}, {0.81f, -0.46f}, {-0.28f, 0.92f}}; // from the middle outwards, every fourth with its sound
-        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.055f * k + 0.04f * (k * 7 % 5), DUST | BITE, k % 4 ? 2 : 6); } return;
+        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.055f * k + 0.04f * (k * 7 % 5), POP | BITE, k % 4 ? 2 : 6); } return;
     }
     if (!ammo || (how & 3) != 3 || *(DWORD*)(ammo + 0xec) != 1 || !*(BYTE*)(ammo + 0xf1) || *(float*)(ammo + 0x54) != 40.0f) return;
     const bool cluster = *(BYTE*)(ammo + 0xf9) != 0; if (!cluster && !(*(float*)(ammo + 0xac) >= 3)) return;
@@ -299,7 +299,7 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
 }
 static int __cdecl Where(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const int w = ((int (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))WHERE_FN)(hit, b, c, d, e); return *(DWORD*)(hit + 0x50) & (BURST | POP) ? 5 : w; } // 5: in the air
 // How big: the game's own size is that of a small missile (some 5 m), nothing to see from a missile that is shot down 2 km above the ground.
-static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & DUST) return m & BITE ? 12 : 7; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
+static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & DUST) return 7; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
 // A weapon with submunition gets the picture of its impact already when it fires, set to the time of flight (6: picture and sound, no damage). A missile
 // may be shot down on the way or fly a route, and it makes its own impact when it arrives: no picture ahead of it.
 static void __fastcall Soon(DWORD hit, void* edx, DWORD how) { const DWORD ammo = *(DWORD*)hit; const bool missile = ammo && *(DWORD*)(ammo + 0xec) == 5; static bool said; if (missile && !said) { said = true; Log("missile: no impact picture ahead of it\r\n"); } ((void (__fastcall*)(DWORD, void*, DWORD))SOON_FN)(hit, edx, missile ? 0 : how); }
@@ -565,6 +565,16 @@ static void Owns(DWORD w) { // in every step: where the player's units are, with
     if (!g_own_on) return; const DWORD me = *(DWORD*)(w + 0x64); const Arr p = Active(PLACE); static OwnUnit o[1024]; int n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) { const DWORD at = p.at[i], id = at ? *(DWORD*)(at + 8) : 0, u = at ? Unit(id) : 0; if (!u || Player(u) != me || Wreck(u, at) || !Mover(id)) continue; o[n].id = id + 1; const DWORD k = Both(COMPANY, id); o[n].name[0] = Named2(id); o[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; RangesOf(id, o[n]); memcpy(o[n++].p, (const void*)(at + 0x30), 12); }
     EnterCriticalSection(&g_own_lock); memcpy(g_own, o, n * sizeof *o); g_owns = n; LeaveCriticalSection(&g_own_lock);
 }
+// What can stand before a light of a town (see Lamps in weather.cpp): units the player sees. Written down in every step while it is dark, drawn between the last two places.
+static Solid g_solid[128]; static int g_solids; static DWORD g_solid_at, g_solid_step = 200;
+static void Solids(DWORD world) {
+    if (!LightsOn()) { g_solids = 0; return; } static Solid s[128]; int n = 0; const Arr p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
+    for (DWORD i = 0; i < p.count && n < 128; ++i) { const DWORD at = p.at[i]; if (!at) continue; const DWORD id = *(DWORD*)(at + 8), u = Unit(id); if (!u || ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1 || !(Side(Player(u)) == mine || Visible(l, c, id))) continue; // 1: infantry
+        Solid& o = s[n]; o.id = id; memcpy(o.to, (const void*)(at + 0x30), 12); memcpy(o.nose, (const void*)(at + 0x70), 12); memcpy(o.from, o.to, 12); const Solid* was = nullptr; for (int k = 0; k < g_solids && !was; ++k) if (g_solid[k].id == id) was = &g_solid[k]; float way = 0; if (was) { const float dx = o.to[0] - was->to[0], dy = o.to[1] - was->to[1]; way = dx * dx + dy * dy; if (way < 4e9f) memcpy(o.from, was->to, 12); }
+        o.kind = o.to[2] - Ground(o.to) < 1500 ? 0 : CargoFlies(id) ? 3 : way > 4000.0f * 4000.0f ? 2 : 1; ++n; }
+    EnterCriticalSection(&g_own_lock); memcpy(g_solid, s, n * sizeof *s); g_solids = n; const DWORD now = GetTickCount(), past = now - g_solid_at; g_solid_at = now; if (past > 20 && past < 500) g_solid_step = past; LeaveCriticalSection(&g_own_lock);
+}
+static int SolidsNow(Solid* to, int most, float& part) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_solids < most ? g_solids : most; memcpy(to, g_solid, n * sizeof *to); part = (float)(GetTickCount() - g_solid_at) / g_solid_step; LeaveCriticalSection(&g_own_lock); if (part > 1) part = 1; return n; }
 static int PickedUnits_(OwnUnit* to, int most) { // interface thread: the selected ones
     const Ids* l = g_view && g_view_world == *(DWORD*)WORLD ? Selected(g_view) : nullptr; if (!g_own_on || !l || !l->at || !l->count || l->count > 512) return 0; int n = 0; EnterCriticalSection(&g_own_lock);
     for (int i = 0; i < g_owns && n < most; ++i) for (DWORD k = 0; k < l->count; ++k) if (l->at[k] && (l->at[k] == g_own[i].name[0] || l->at[k] == g_own[i].name[1])) { to[n++] = g_own[i]; break; } LeaveCriticalSection(&g_own_lock); return n;
@@ -572,7 +582,7 @@ static int PickedUnits_(OwnUnit* to, int most) { // interface thread: the select
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
     Beat(0);
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); AfarStep(); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); AfarStep(); if (g_own_on) Solids(w); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
     TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring && !InArmory() ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
@@ -755,6 +765,7 @@ int FarGround(float x, float y) {
     const float c = g_cell_ * 0.6f; BYTE near_ = f | GoneAt(x, y); for (int k = 0; k < 4; ++k) near_ |= GoneAt(x + (k == 0 ? c : k == 1 ? -c : 0), y + (k == 2 ? c : k == 3 ? -c : 0)); return near_ & (BALD | SCORCHED | FALLEN) && TownState(x, y) != 1 ? paint::LEFT : paint::NOTHING;
 }
 int TownState(float x, float y) { using namespace command; if (!*(DWORD*)DISTRICTS) return 0; const int id = District(x, y); if (id < 0) return 0; const Block* b = g_blocks_n ? BlockOf(id, false) : nullptr; return b && b->gone ? 2 : 1; } // 1 stands, 2 fallen
+int SolidsAt(Solid* to, int most, float& part) { return command::SolidsNow(to, most, part); }
 int TownId(float x, float y) { return *(DWORD*)command::DISTRICTS ? command::District(x, y) : -1; }
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }

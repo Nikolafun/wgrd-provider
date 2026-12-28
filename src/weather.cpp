@@ -135,7 +135,7 @@ static DWORD Tool() { static DWORD tool; if (!tool) { tool = Find("$/UserInterfa
 static Lamp3 g_lamp[LAMPS]; static int g_lamps, g_grid[2], g_all, g_jump; static float g_map0[2]; static DWORD g_lamp_world, g_grid_at; static const float GRID = 1900; static int g_kinds[256]; // what was found, for the log
 static float GroundAt(const float* at) { return ((float (__fastcall*)(DWORD, void*, const float*, DWORD))0xbb0ec0u)(*(DWORD*)WORLD, nullptr, at, 0); }
 // Found once, the lights of a map are kept in wgrd_data\\lights_<map>.bin; the number is made of the size of the map and its hills. Deleting these files is safe.
-struct LampFile { DWORD sign, key, count; }; static DWORD g_lamp_key; static const DWORD LAMP_SIGN = 0x34504d4c;
+struct LampFile { DWORD sign, key, count; }; static DWORD g_lamp_key; static const DWORD LAMP_SIGN = 0x35504d4c;
 static bool LampKept(bool write) {
     if (write && !g_lamps) return false; // nothing found: ask again next time
     wchar_t name[48], path[MAX_PATH]; wsprintfW(name, L"wgrd_data\\lights_%08x.bin", g_lamp_key); if (!Beside(name, path)) return false; DWORD n = 0; LampFile h = {LAMP_SIGN, g_lamp_key, (DWORD)g_lamps}; bool good = false;
@@ -165,7 +165,13 @@ static void LampStep() {
         alignas(16) float at[4] = {g_map0[0] + (k % g_grid[0] + luck()) * GRID, g_map0[1] + (k / g_grid[0] + luck()) * GRID, 0, 0}; const float chance = luck(), up = luck(), own = luck(), hue = luck(); DWORD kind = 0;
         if (!((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(at, &kind, 0, 0)) continue; kind = GroundKind(kind); ++g_kinds[kind]; if (kind != 46 && kind != 62 && kind != 66 && kind != 70 && kind != 74) continue; if (chance > 0.6f) continue; // the five heights of buildings
         { const float* m = (const float*)(land + 4); const float EDGE = 12000; if (at[0] < m[0] + EDGE || at[1] < m[1] + EDGE || at[0] > m[2] - EDGE || at[1] > m[3] - EDGE) continue; } // the rim of the map is marked as "building" too
-        const float high = kind == 46 ? 5 : kind == 62 ? 7 : kind == 66 ? 9 : kind == 70 ? 11 : 20; Lamp3 l; l.p[0] = at[0]; l.p[1] = at[1]; l.p[2] = GroundAt(at) + (2.5f + up * (high - 2.5f)) * LAMP_METRE; l.own = (unsigned char)(own * 255); l.hue = hue < 0.5f ? 0 : hue < 0.72f ? 1 : hue < 0.9f ? 2 : 3; l.seen = 128; g_lamp[g_lamps] = l; ++g_lamps;
+        // the light is a window or a lamp at the wall: from the place in the house to the nearest edge in one of eight directions, then a step out
+        auto tall = [&](float x, float y) { alignas(16) const float q[4] = {x, y, 0, 0}; DWORD k = 0; if (!((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(q, &k, 0, 0)) return 0.0f; k = GroundKind(k); return k == 46 ? 5.0f : k == 62 ? 7.0f : k == 66 ? 9.0f : k == 70 ? 11.0f : k == 74 ? 20.0f : 0.0f; };
+        static const float WAY[16][2] = {{1, 0}, {0.924f, 0.383f}, {0.707f, 0.707f}, {0.383f, 0.924f}, {0, 1}, {-0.383f, 0.924f}, {-0.707f, 0.707f}, {-0.924f, 0.383f}, {-1, 0}, {-0.924f, -0.383f}, {-0.707f, -0.707f}, {-0.383f, -0.924f}, {0, -1}, {0.383f, -0.924f}, {0.707f, -0.707f}, {0.924f, -0.383f}};
+        const float high = tall(at[0], at[1]); int side = -1; float far_ = 99; for (int d = (int)(own * 7.99f), t = 0; t < 8; ++t, d = (d + 3) & 7) for (float m = 1; m < 16 && m < far_ - 1; m += 1.5f) if (tall(at[0] + WAY[2 * d][0] * m * LAMP_METRE, at[1] + WAY[2 * d][1] * m * LAMP_METRE) == 0) { far_ = m; side = 2 * d; break; } if (side < 0) continue;
+        Lamp3 l; l.p[0] = at[0] + WAY[side][0] * (far_ + 0.3f) * LAMP_METRE; l.p[1] = at[1] + WAY[side][1] * (far_ + 0.3f) * LAMP_METRE; alignas(16) const float foot[4] = {l.p[0], l.p[1], 0, 0}; const float ground = GroundAt(foot), over = 2 + up * (high - 3.2f); l.p[2] = ground + over * LAMP_METRE;
+        for (int d = 0; d < 16; ++d) { float steep = 0; static const float STEP[9] = {0.8f, 1.8f, 3, 4.5f, 6.5f, 9, 12, 17, 24}; for (float m : STEP) { const float h = tall(l.p[0] + WAY[d][0] * m * LAMP_METRE, l.p[1] + WAY[d][1] * m * LAMP_METRE); if (h > over && (h - over) / m > steep) steep = (h - over) / m; } l.wall[d] = (unsigned char)(steep * 32 > 255 ? 255 : steep * 32); }
+        l.own = (unsigned char)(own * 255); l.hue = hue < 0.5f ? 0 : hue < 0.72f ? 1 : hue < 0.9f ? 2 : 3; l.seen = 128; g_lamp[g_lamps] = l; ++g_lamps;
     } while ((int)g_grid_at < g_all && g_lamps < LAMPS && (QueryPerformanceCounter(&b), (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < (LampShare(g_hour) > 0 ? 25 : 3))); // on a map that starts at night they are wanted at once
     if ((int)g_grid_at >= g_all || g_lamps >= LAMPS) { g_grid_at = g_all; LampKept(true); static int said; if (++said <= 40) Log("lights: %d in towns, %d of %d places asked, step %d\r\n", g_lamps, (int)g_grid_at, g_all, now); if (said <= 40) for (int i = 0; i < 256; ++i) if (g_kinds[i] > g_all / 2000) Log("  ground %d: %d\r\n", i, g_kinds[i]); }
 }
@@ -180,6 +186,24 @@ static bool Seen(LampView& v, float* eye) { // the newest camera that stands abo
     } }
     return false;
 }
+bool Lit() { return g_on && g_live && g_lights && LampShare(g_hour) > 0; }
+// The lights are drawn over the finished picture, so what stands before them is worked out here: the houses (see wall in lights.h) and the units, as a few boxes each.
+static bool Before(const float* p, const float* way, const float (*box)[6], int boxes) { // p, way: in the unit's own directions, way from the light to the eye
+    for (int b = 0; b < boxes; ++b) { float in = 0, out = 1; for (int k = 0; k < 3 && in <= out; ++k) { const float lo = box[b][k] - p[k], hi = box[b][3 + k] - p[k]; if (way[k] > -1 && way[k] < 1) { if (lo > 0 || hi < 0) out = -1; continue; } float s = lo / way[k], t = hi / way[k]; if (s > t) { const float q = s; s = t; t = q; } if (s > in) in = s; if (t < out) out = t; } if (in <= out) return true; } return false;
+}
+static void Clear_(unsigned char* clear, int count, const LampView& v, const float* eye) {
+    static const float M = LAMP_METRE, T22 = 0.1989f, T67 = 0.6682f, T112 = 1.4966f, T157 = 5.0273f; // tangents of 11.25, 33.75, 56.25 and 78.75 degrees: borders of the 16 directions
+    for (int i = 0; i < count; ++i) { const Lamp3& l = g_lamp[i]; const float x = eye[0] - l.p[0], y = eye[1] - l.p[1], z = eye[2] - l.p[2], u = x < 0 ? -x : x, w = y < 0 ? -y : y; int d = w < T22 * u ? 0 : w < T67 * u ? 1 : w < T112 * u ? 2 : w < T157 * u ? 3 : 4; if (x < 0) d = 8 - d; if (y < 0) d = (16 - d) & 15; const float steep = l.wall[d] / 32.0f; clear[i] = z > 0 && z * z >= steep * steep * (x * x + y * y); }
+    static Solid s[128]; float part; const int n = SolidsAt(s, 128, part); static const float BOX[4][3][6] = { // from, to: along the nose, to the side, up; metres
+        {{-3.6f, -1.7f, 0, 3.6f, 1.7f, 2.5f}}, {{-7, -1.2f, -0.5f, 4.5f, 1.2f, 3}}, {{-8.5f, -1.2f, -1.3f, 9, 1.2f, 1.6f}, {-3, -9, -0.5f, 1.8f, 9, 0.8f}, {-8.5f, -3.5f, 0, -5.5f, 3.5f, 1.2f}}, {{-17, -2.4f, -2.4f, 15, 2.4f, 2.6f}, {-3, -20, 0.5f, 3, 20, 2.6f}, {-17, -8, 0, -12, 8, 2.5f}}}; static const int BOXES[4] = {1, 1, 3, 3}; static const float WIDE[4] = {4.5f, 8, 13, 26};
+    for (int k = 0; k < n; ++k) {
+        const Solid& o = s[k]; float p[3]; for (int e = 0; e < 3; ++e) p[e] = o.from[e] + (o.to[e] - o.from[e]) * part; const float d = v.away[0] * p[0] + v.away[1] * p[1] + v.away[2] * p[2] + v.away[3]; if (d < 1500) continue;
+        const float hw = v.width / 2, hh = v.height / 2, X = hw + hw * (v.right[0] * p[0] + v.right[1] * p[1] + v.right[2] * p[2] + v.right[3]) / d, Y = hh - hh * (v.up[0] * p[0] + v.up[1] * p[1] + v.up[2] * p[2] + v.up[3]) / d, R = WIDE[o.kind] * M * hh * RainRoot(v.up[0] * v.up[0] + v.up[1] * v.up[1] + v.up[2] * v.up[2]) / d; if (R < 7 || X < -R || Y < -R || X > v.width + R || Y > v.height + R) continue; // too small to be noticed, or not on the screen
+        float f[3] = {o.nose[0], o.nose[1], o.nose[2]}; const float flat = RainRoot(f[0] * f[0] + f[1] * f[1]); if (!(flat > 0.05f)) continue; const float r[3] = {-f[1] / flat, f[0] / flat, 0}, up[3] = {-f[2] * f[0] / flat, -f[2] * f[1] / flat, flat}; float box[3][6]; for (int b = 0; b < BOXES[o.kind]; ++b) for (int e = 0; e < 6; ++e) box[b][e] = BOX[o.kind][b][e] * M;
+        for (int i = 0; i < count; ++i) { if (!clear[i]) continue; const Lamp3& l = g_lamp[i]; const float q = v.away[0] * l.p[0] + v.away[1] * l.p[1] + v.away[2] * l.p[2] + v.away[3]; if (q < d - 3000 || q < 3000) continue; const float x = hw + hw * (v.right[0] * l.p[0] + v.right[1] * l.p[1] + v.right[2] * l.p[2] + v.right[3]) / q - X, y = hh - hh * (v.up[0] * l.p[0] + v.up[1] * l.p[1] + v.up[2] * l.p[2] + v.up[3]) / q - Y; if (x * x + y * y > R * R) continue;
+            const float a[3] = {l.p[0] - p[0], l.p[1] - p[1], l.p[2] - p[2]}, w[3] = {eye[0] - l.p[0], eye[1] - l.p[1], eye[2] - l.p[2]}; const float at[3] = {Dot(a, f), Dot(a, r), Dot(a, up)}, way[3] = {Dot(w, f), Dot(w, r), Dot(w, up)}; if (Before(at, way, box, BOXES[o.kind])) clear[i] = 0; }
+    }
+}
 static void Lamps(DWORD to) {
     static RainPoint point[LAMPS_SHOWN * LAMP_POINTS]; static unsigned number[LAMPS_SHOWN * LAMP_NUMBERS]; static int turn, said; const float share = LampShare(g_hour); const int count = g_lamp_world == *(DWORD*)WORLD ? g_lamps : 0; RECT r; if (share <= 0 || !count || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return;
     const DWORD tool = Tool(); LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; if (!tool) return; if (!Seen(v, eye)) { if (++said <= 3) Log("lights: no camera fits\r\n"); return; }
@@ -188,7 +212,7 @@ static void Lamps(DWORD to) {
         for (int k = 1; k < 9 && open; ++k) { const float f = k * k / 81.0f * 0.98f + 0.01f, at[3] = {l.p[0] + (eye[0] - l.p[0]) * f, l.p[1] + (eye[1] - l.p[1]) * f, l.p[2] + (eye[2] - l.p[2]) * f}; if (GroundAt(at) > at[2]) open = false; }
         const int s = l.seen + (open ? 90 : -90); l.seen = (unsigned char)(s < 0 ? 0 : s > 255 ? 255 : s);
     }
-    int wanted; const int n = LampBuild(g_lamp, count, v, share, 1 - 0.35f * g_rain, point, number, wanted); Triangles(to, tool, v.width, v.height, point, n * LAMP_POINTS, number, n * LAMP_NUMBERS);
+    static unsigned char clear[LAMPS]; Clear_(clear, count, v, eye); int wanted; const int n = LampBuild(g_lamp, count, v, share, 1 - 0.35f * g_rain, clear, point, number, wanted); Triangles(to, tool, v.width, v.height, point, n * LAMP_POINTS, number, n * LAMP_NUMBERS);
     static DWORD told; const DWORD now = GetTickCount(); if (now - told > 30000) { told = now; Log("lights: %d of %d drawn, %d on the screen, camera %d,%d,%d\r\n", n, count, wanted, (int)eye[0], (int)eye[1], (int)eye[2]); }
 }
 // ---- line of sight, while Alt is held ---- see los.h. The grid is read from the map once, in the simulation's thread as with the lights, a few milliseconds per step, first around the mouse, and then kept in
@@ -374,6 +398,7 @@ void WeatherOptions() {
     if (!Beside(L"wgrd_data\\options.txt", p)) return; const HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return; WriteFile(f, b, c, &n, nullptr); CloseHandle(f);
 }
 int FirePoints() { return g_fire; }
+bool LightsOn() { return Lit(); }
 // weather.txt:  lod <percent: distance up to which houses and trees have their better models>   day <minutes, 0: the hour stays>   change <1: clouds come and go>   rain <0 or 1>   sky <0 or 1>   lights <1: towns are lit at night>   fire <percent of strength below which vehicles burn, 0: never>   ground <percent>
 bool WeatherStart() {
     static char text[2048]; if (!ReadData(L"wgrd_data\\weather.txt", text, sizeof text)) { g_fire = 0; Log("weather: no data file\r\n"); return false; }

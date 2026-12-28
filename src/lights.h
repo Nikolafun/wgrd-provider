@@ -2,19 +2,19 @@
 // A light is a small bright core with a faint halo, white in the middle and clear at the edge. Every light has its own colour, its own time to go on in the
 // evening and, for many, a time to go off at night.
 #pragma once
-struct Lamp3 { float p[3]; unsigned char own, hue, seen; }; // place in the world; own: 0..255, its place in the order of the evening; seen: 0 hidden by a hill .. 255
+struct Lamp3 { float p[3]; unsigned char own, hue, seen, wall[16]; }; /* wall: for 16 directions how steep one has to look down to see it over the houses, tangent * 32 */ // place in the world; own: 0..255, its place in the order of the evening; seen: 0 hidden by a hill .. 255
 struct LampView { float right[4], up[4], away[4]; float width, height; }; // x, y and distance of a place p: right * p, up * p, away * p; -1..1 at the edges after division
 static const float LAMP_METRE = 215; static const int LAMPS = 7000, LAMPS_SHOWN = 2600, LAMP_POINTS = 14, LAMP_NUMBERS = 36;
 static float LampShare(float hour) { // how many of the lights are on
     const float h = hour < 12 ? hour + 24 : hour; // 12 .. 36
     if (h < 18.6f || h > 30.6f) return 0; if (h < 20.4f) return (h - 18.6f) / 1.8f; if (h < 23) return 1; if (h < 25.5f) return 1 - 0.5f * (h - 23) / 2.5f; if (h < 28.8f) return 0.5f; if (h < 29.6f) return 0.5f + 0.2f * (h - 28.8f) / 0.8f; return 0.7f * (30.6f - h);
 }
-static int LampBuild(const Lamp3* l, int count, const LampView& v, float share, float dim, RainPoint* out, unsigned* index, int& wanted) { // returns the lights drawn; wanted: how many would be on the screen
+static int LampBuild(const Lamp3* l, int count, const LampView& v, float share, float dim, const unsigned char* clear, RainPoint* out, unsigned* index, int& wanted) { // returns the lights drawn; wanted: how many would be on the screen
     static float round_[8][2]; if (!round_[0][0]) { static const float C[8][2] = {{1, 0}, {0.7071f, 0.7071f}, {0, 1}, {-0.7071f, 0.7071f}, {-1, 0}, {-0.7071f, -0.7071f}, {0, -1}, {0.7071f, -0.7071f}}; for (int i = 0; i < 8; ++i) for (int k = 0; k < 2; ++k) round_[i][k] = C[i][k]; }
     static const unsigned char HUE[4][3] = {{255, 208, 92}, {255, 194, 66}, {255, 221, 124}, {255, 236, 178}}; // warm, lamps of a street, windows, pale
     const float hw = v.width / 2, hh = v.height / 2, focal = hh * RainRoot(v.up[0] * v.up[0] + v.up[1] * v.up[1] + v.up[2] * v.up[2]); static int before = 0; const float keep = before > LAMPS_SHOWN ? (float)LAMPS_SHOWN / before : 1; int n = 0; wanted = 0;
     for (int i = 0; i < count; ++i) {
-        const Lamp3& a = l[i]; float on = (share - a.own / 256.0f) * 12; if (on <= 0 || a.seen < 6) continue; if (on > 1) on = 1;
+        const Lamp3& a = l[i]; float on = (share - a.own / 256.0f) * 12; if (on <= 0 || a.seen < 6 || !clear[i]) continue; if (on > 1) on = 1;
         const float d = v.away[0] * a.p[0] + v.away[1] * a.p[1] + v.away[2] * a.p[2] + v.away[3]; if (d < 3000) continue; if (d > 550000) { const float part = 0.12f + 0.88f * 550000 / d, luck = ((i * 1597334677u) >> 8) * (1 / 16777216.0f), more = (part - luck) * 10; if (more <= 0) continue; if (more < 1) on *= more; } /* from high up fewer of them, or a town is one bright blot */ const float x = hw + hw * (v.right[0] * a.p[0] + v.right[1] * a.p[1] + v.right[2] * a.p[2] + v.right[3]) / d; if (x < -40 || x > v.width + 40) continue;
         const float y = hh - hh * (v.up[0] * a.p[0] + v.up[1] * a.p[1] + v.up[2] * a.p[2] + v.up[3]) / d; if (y < -40 || y > v.height + 40) continue; ++wanted; if (((i * 2654435761u) >> 8) * (1 / 16777216.0f) > keep || n >= LAMPS_SHOWN) continue;
         const float metre = LAMP_METRE * focal / d, far_ = d / (LAMP_METRE * 9000), mist = 1 / (1 + far_ * far_), s = on * a.seen / 255.0f * dim * mist;
