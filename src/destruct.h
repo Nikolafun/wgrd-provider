@@ -86,12 +86,15 @@ static void Struck(DWORD ammo, const float* at, DWORD how) {
     if (!burns && !(hurt >= 8 || (hurt >= 3.5f && (kind == 1 || kind == 4 || kind == 5)))) return; if (!(wide >= 2500 && wide < 60000)) return; // tank guns and autocannons do nothing
     if (at[2] - Ground(at) > 2500) return; g_strike[g_strikes++] = {at[0], at[1], wide, burns ? 12 : (int)(hurt * 4 + 0.5f), burns}; // in the air: a missile against planes
 }
+static DWORD GroundKind(DWORD all, DWORD key) { // as 0xab06f0, but that one crashes when the map does not know the kind
+    DWORD h = (key ^ 0xdeadbeefu) + (key << 4); h ^= h >> 10; h = (h + (h >> 24)) * 0x81u; h ^= h >> 13; DWORD node = 0, v = 0; ((void (__fastcall*)(DWORD, void*, const DWORD*, DWORD, DWORD*))0x4dc2d0u)(all + 0x14, nullptr, &key, h, &node); return node && Rd(node + 4, &v, 4) ? v : 0;
+}
 static void Destruct() {
-    static int battle; static DWORD world; const DWORD w = *(DWORD*)WORLD, all = *(DWORD*)0x2026174u; if (!w || !all) return; const int b = Battle();
+    static int battle; static DWORD world; const DWORD w = *(DWORD*)WORLD, all = *(DWORD*)0x2026174u; if (!w || !all || !*(DWORD*)CLOCK || !*(DWORD*)(w + 0x28)) return; const int b = Battle();
     if (b != battle || w != world) {
         battle = b; world = w; memset(g_gone_, 0, sizeof g_gone_); memset(g_worn, 0, sizeof g_worn); g_any_gone = false; g_strikes = g_blocks_n = g_paint_from = g_paint_to = 0; g_wood_keys = g_house_keys = 0;
         const float* m = (const float*)(*(DWORD*)(w + 0x28) + 4); const float ex = m[2] - m[0], ey = m[3] - m[1], e = ex > ey ? ex : ey; g_cell0[0] = m[0]; g_cell0[1] = m[1]; g_cell_ = e / SIDE_ > 2600 ? e / SIDE_ : 2600;
-        for (int k = 1; k < 32; ++k) { const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xab06f0u)(all, nullptr, 1u << k); BYTE t[0x70]; if (!o || !Rd(o, t, sizeof t)) continue; const int kind = *(int*)(t + 0x6c); const float high = *(float*)(t + 0x48), hides = *(float*)(t + 0xc);
+        for (int k = 1; k < 32; ++k) { const DWORD o = GroundKind(all, 1u << k); BYTE t[0x70]; if (!o || !Rd(o, t, sizeof t)) continue; const int kind = *(int*)(t + 0x6c); const float high = *(float*)(t + 0x48), hides = *(float*)(t + 0xc);
             if (kind == 46 || kind == 62 || kind == 66 || kind == 70 || kind == 74) g_house_keys |= 1u << k; else if (high > 215 && !t[0x56] && hides >= 4 && kind != 132 && kind != 140 && kind != 148) g_wood_keys |= 1u << k; }
         Log("destruct: field %d, woods %08x, houses %08x\r\n", (int)g_cell_, g_wood_keys, g_house_keys);
     }
