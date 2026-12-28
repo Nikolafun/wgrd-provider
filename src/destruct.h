@@ -102,6 +102,7 @@ static void Collapse(int id, float x, float y) {
         const float most = *(float*)(m + 0x194), left = most - *(float*)(m + 0x19c); float hurt = most * 0.5f; if (hurt > left - 1) hurt = left - 1; if (!(hurt > 0)) continue; alignas(16) BYTE hit[0x80] = {};
         ((float (__fastcall*)(DWORD, void*, float, DWORD, DWORD, const BYTE*, DWORD))HURT_FN)(m, nullptr, hurt, 0, 0, hit, 2); ++squads;
     }
+    for (int k = 0; k < n; ++k) WalkOut(who[k], id, *(int*)(*(DWORD*)CLOCK + 0xd0));
     static int said; if (++said <= 200) Log("destruct: town block %d is down at %d %d, %d fields, %d of %d squads inside hurt\r\n", id, (int)x, (int)y, cells, squads, n);
 }
 // Called for each explosion of the simulation. Only written down here; what follows from it is worked out in Destruct().

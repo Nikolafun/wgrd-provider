@@ -189,7 +189,11 @@ static bool __cdecl Left(const WORD* group, void* data) {
         for (auto& f : F) if (f.plane && f.unit == units.at[i]) { ours = true; if (f.mode != PARKED || f.wait > 0) waiting = true; }
         for (auto& h : H) if (h.plane && h.unit == units.at[i] && g_steps) { bool busy = false; for (auto& f : F) if (f.plane == h.plane) busy = true; if (!busy) { ours = waiting = true; h.called = true; } }
     }
-    if (!ours) return g_left(group, data);
+    if (!ours) {
+        const bool r = g_left(group, data); static struct { DWORD unit; int from; bool done; } W[32]; static int next; const DWORD clock = *(DWORD*)0x201d318u, first = units.at && units.count ? units.at[0] : ~0u; const int now = clock ? *(int*)(clock + 0xd0) : 0; int k = 0; while (k < 32 && (W[k].unit != first || now < W[k].from || now - W[k].from > 1500)) ++k; // only for the log
+        if (first != ~0u) { static int said; if (k == 32) { k = next++ % 32; W[k] = {first, now, false}; if (++said <= 60) Log("evac: plane %08x flies away, step %d, the game waits until step %d at most\r\n", first, now, data ? *(int*)((DWORD)data + 8) : 0); } if (r && !W[k].done) { W[k].done = true; if (++said <= 60) Log("evac: plane %08x is away for the game after %d steps\r\n", first, now - W[k].from); for (DWORD i = 0; i < units.count && i < 8; ++i) PlaneFlown(units.at[i], now); } }
+        return r;
+    }
     if (!waiting) for (DWORD i = 0; i < units.count && i < 32; ++i) { for (auto& f : F) if (f.plane && f.unit == units.at[i]) { if (++g_said <= 600) Log("PLANE %08x back in the airport\r\n", f.plane); f.plane = 0; } for (auto& h : H) if (h.unit == units.at[i]) h.plane = 0; }
     return !waiting;
 }
@@ -212,7 +216,7 @@ static bool Load() {
     Log("airfield: %d runways\r\n", g_runways); return g_runways > 0;
 }
 static bool On() {
-    if (!Load()) return false;
+    if (!Load()) { Detour(); return false; } // the evacuation is only watched then, for the log
     DWORD v; if (!Rd(PLACE_SLOT, &v, 4) || v != PLACE_FN || !Rd(STEP_SLOT, &v, 4) || v != STEP_FN) { Log("ground takeoff off: unexpected game version\r\n"); return false; }
     return Swap(STEP_SLOT, STEP_FN, (void*)&Step, "takeoff steps") && Swap(PLACE_SLOT, PLACE_FN, (void*)&Place, "takeoff start") && Detour();
 }

@@ -55,6 +55,30 @@ static void DeployStep(int now) { // in every step: the battle has begun, off th
     }
     Log("deployment: step %d, %d of %d units get the order to drive, %d of them carry others\r\n", now, went, n, carried); if (!went || !left) g_dests = 0;
 }
+// Squads leave a town block that has fallen: the same order as above, given in the simulation of every computer, also to those of the computer player. The nearest free ground outside of all blocks.
+// Who is still inside three seconds later gets it again.
+static struct Leaver { DWORD unit; int block, at, tries; } g_out_[64]; static int g_outs;
+static int BlockAt(float x, float y) { const DWORD w = *(DWORD*)0x201eca4u; const float at[2] = {x, y}; return w ? ((int (__fastcall*)(DWORD, void*, const float*))0xda4370u)(w, nullptr, at) : -1; }
+static void SendOut(DWORD unit, int block, int now) { for (int i = 0; i < g_outs; ++i) if (g_out_[i].unit == unit) return; if (g_outs < 64) g_out_[g_outs++] = {unit, block, now + 1, 0}; }
+static void OutStep(int now) {
+    static DWORD world; if (world != *(DWORD*)WORLD) { world = *(DWORD*)WORLD; g_outs = 0; } for (int i = 0; i < g_outs; ++i) {
+        Leaver& o = g_out_[i]; if (now < o.at) continue; const DWORD wd = *(DWORD*)0x201eca4u, list = wd ? ((DWORD (__fastcall*)(DWORD, void*, int))0xda5d30u)(wd, nullptr, o.block) : 0; bool in = false; if (list) for (DWORD k = 0; k < *(DWORD*)(list + 0xc) && k < 8; ++k) in = in || (*(DWORD**)(list + 8))[k] == o.unit;
+        const DWORD m = in ? In(All(0xac), o.unit) : 0; DWORD who_ = m ? CompanyOf(o.unit) : ~0u; bool found = false; float to[3] = {}; const float x = m ? *(float*)(m + 0x30) : 0, y = m ? *(float*)(m + 0x34) : 0;
+        static const float WAY16[16][2] = {{1, 0}, {0, 1}, {-1, 0}, {0, -1}, {0.7071f, 0.7071f}, {-0.7071f, 0.7071f}, {-0.7071f, -0.7071f}, {0.7071f, -0.7071f}, {0.9239f, 0.3827f}, {0.3827f, 0.9239f}, {-0.3827f, 0.9239f}, {-0.9239f, 0.3827f}, {-0.9239f, -0.3827f}, {-0.3827f, -0.9239f}, {0.3827f, -0.9239f}, {0.9239f, -0.3827f}};
+        if (who_ != ~0u && o.tries < 5) for (float r = 2600; r < 60000 && !found; r += 1300) for (auto& w : WAY16) { const float px = x + w[0] * r, py = y + w[1] * r; if (OnMap(px, py) && BlockAt(px, py) < 0 && BlockAt(px + w[0] * 1500, py + w[1] * 1500) < 0) { to[0] = px + w[0] * 1500; to[1] = py + w[1] * 1500; found = OnMap(to[0], to[1]); if (found) break; } }
+        if (!found) { static int said; if (++said <= 60) Log("destruct: squad %08x %s block %d after %d orders\r\n", o.unit, in ? "stays in" : "is out of", o.block, o.tries); g_out_[i--] = g_out_[--g_outs]; continue; }
+        to[2] = Ground(to[0], to[1]); alignas(8) BYTE how[0x40] = {}; ((void* (__fastcall*)(void*, void*))0xb38390u)(how, nullptr); how[1] = 1; how[2] = 1; *(DWORD*)(how + 0x10) = 4; DWORD none = 0; ((void (__cdecl*)(DWORD*))0xb6f190u)(&none); *(DWORD*)(how + 0x14) = none;
+        struct { const DWORD* at; DWORD count; } who = {&who_, 1}, whom = {}; DWORD free_[2] = {0x7f800000, 0x7f800000}; ((DWORD (__cdecl*)(const void*, const void*, const float*, const void*, void*, DWORD, DWORD, DWORD, DWORD))0xb31620u)(&who, &whom, to, free_, how, 3, 0, 0, 0); ++o.tries; o.at = now + 25;
+        static int said; if (++said <= 60) Log("destruct: squad %08x leaves block %d, from %d %d to %d %d\r\n", o.unit, o.block, (int)x, (int)y, (int)to[0], (int)to[1]);
+    }
+}
+// Only for the log: a plane whose evacuation the game calls finished, and when it is really off the map.
+static struct Gone_ { DWORD unit; int from; } g_flown[32]; static int g_flowns;
+static void Flown(DWORD unit, int now) { for (int i = 0; i < g_flowns; ++i) if (g_flown[i].unit == unit) return; if (g_flowns < 32) g_flown[g_flowns++] = {unit, now}; }
+static void EvacStep(int now) {
+    static DWORD world; if (world != *(DWORD*)WORLD) { world = *(DWORD*)WORLD; g_flowns = 0; } const Mods m = All(0xac); for (int i = 0; i < g_flowns; ++i) { const DWORD u = g_flown[i].unit, k = u & 0xffff; const bool here = m.at && k < m.count && m.at[k]; const int age = now - g_flown[i].from;
+        if (here && age < 150) continue; Log("evac: plane %08x %s, %d steps after its evacuation was over\r\n", u, here ? "is STILL on the map" : "is off the map", age); g_flown[i--] = g_flown[--g_flowns]; }
+}
 static int Lines_(float (*to)[4], int most) { int c = 0; const DWORD w = *(DWORD*)WORLD; if (!w || g_dest_world != w || Phase() != 1) return 0; const DWORD me = *(DWORD*)(w + 0x64); for (int i = 0; i < g_dests && c < most; ++i) { const Dest& d = g_dest[i]; if (d.player == me && Waits(d)) { to[c][0] = d.sx; to[c][1] = d.sy; to[c][2] = d.x; to[c++][3] = d.y; } } return c; }
 static void Deployment() {
     BYTE b[5]; for (DWORD c : ZONE_CALLS) if (!Rd(c, b, 5) || b[0] != 0xe8 || c + 5 + *(DWORD*)(b + 1) != ZONE_FN) { Log("deployment anywhere off: unexpected game version\r\n"); return; }
