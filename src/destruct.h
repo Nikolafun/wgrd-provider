@@ -87,18 +87,6 @@ static void __fastcall Loaded(DWORD m, void* edx, DWORD how) { // later the game
 }
 static const Known* KnownModel(DWORD m) { DWORD v = 0; if (*(DWORD*)m == FAR_VT && (!Rd(m + 0x38, &v, 4) || !v || !Rd(v, &m, 4) || !m)) return nullptr; const Known& k = KnownOf(m); return k.m == m ? &k : nullptr; }
 static bool Plant(DWORD m) { const Known* k = KnownModel(m); return k && k->plant; }
-static bool g_afar;
-// The game has two landscapes: one for near, one for very far ("lowdef", the finished picture). Each piece of it that is drawn passes here in every picture, so it is known which of them the player sees.
-static const DWORD LAND_SLOT = 0x19de9e8u + 0x10, LAND_FN = 0xf6b7a0u; static volatile float g_near_at = -1e9f, g_far_at = -1e9f; static float Exact();
-static int LandKind(DWORD land, DWORD look) { // 1 near, 2 far, 0 not known: the name of its file stands somewhere in it
-    for (DWORD o : {land, look}) for (DWORD i = 0; i < 0x180; i += 4) { DWORD v = 0; if (!Rd(o + i, &v, 4) || v < 0x10000 || v & 3) continue; if (PathHas(v, "lowdef", nullptr)) return 2; if (PathHas(v, "highdef", nullptr)) return 1; DWORD in[24]; if (Rd(v, in, sizeof in)) for (DWORD u : in) if (u > 0x10000 && !(u & 3)) { if (PathHas(u, "lowdef", nullptr)) return 2; if (PathHas(u, "highdef", nullptr)) return 1; } }
-    return 0;
-}
-static void __fastcall Land(DWORD piece, void* edx) {
-    static struct { DWORD land, world; int kind; } known[8]; static int next; const DWORD x = *(DWORD*)(piece + 0x48), land = *(DWORD*)(x + 4), w = *(DWORD*)WORLD; int kind = -1; for (auto& k : known) if (k.land == land && k.world == w) kind = k.kind;
-    if (kind < 0) { const DWORD look = *(DWORD*)(x + 8); kind = LandKind(land, look); known[next] = {land, w, kind}; next = (next + 1) & 7; static int said; if (++said <= 40) Log("landscape %08x is %s (%x %x)\r\n", land, kind == 1 ? "the near one" : kind == 2 ? "the far one" : "not known", *(DWORD*)(look + 0x44), *(DWORD*)(land + 0xe8)); }
-    if (kind == 1) g_near_at = Exact(); else if (kind == 2) g_far_at = Exact(); ((void (__fastcall*)(DWORD, void*))LAND_FN)(piece, edx);
-}
 static bool Lowered(DWORD m, const float*& at) { // false: not to be drawn
     // A wood that is gone, or a place that was hit: the game takes away only trees that have a stump, all the bushes and small trees would stay, and the far models of the big ones too. Only stumps and grass stay
     if (!g_any_gone) return true; if (GoneAt(at[3], at[7]) & (BALD | SCORCHED)) if (const Known* k = KnownModel(m); k && k->plant && !k->stump) return false;
@@ -119,10 +107,7 @@ static void Outlines() {
 }
 // The highlight of a town block: with every picture the game asks which block is under the mouse and works out the colour of each block (record + 0x80, 0: not coloured). Not for fallen ones.
 static const DWORD OVER_CALL = 0xdb0d69u, OVER_FN = 0x95acd0u, TINT_CALL = 0xdb0e56u, TINT_FN = 0xdb0a90u;
-// Very far away the houses and woods are painted into the picture of the map. There the burnt ground is drawn over it, see Burnt() in weather.cpp.
-static void Picture() {
-    g_picture = Exact(); g_picture_at = GetTickCount(); const bool afar = g_picture - g_near_at > 80 && g_picture - g_far_at < 80; if (afar != g_afar) { g_afar = afar; static int said; if (++said <= 20) Log("destruct: %s view\r\n", afar ? "very far" : "near"); }
-}
+static void Picture() { g_picture = Exact(); g_picture_at = GetTickCount(); }
 static int __fastcall Over(DWORD layer, void* edx, float x, float y) { Picture(); const int id = ((int (__fastcall*)(DWORD, void*, float, float))OVER_FN)(layer, edx, x, y); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
 static void __fastcall Tint(DWORD block, void* edx, DWORD a, DWORD b) { ((void (__fastcall*)(DWORD, void*, DWORD, DWORD))TINT_FN)(block, edx, a, b); if (g_blocks_n) if (const Block* q = BlockOf(*(int*)block, false); q && q->gone) *(DWORD*)(block + 0x80) = 0; }
 static const DWORD ASK_CALLS[6] = {0x10278c2u, 0x104117fu, 0x1059c07u, 0x105a24bu, 0x105e4cbu, 0x105e58bu};
@@ -130,7 +115,7 @@ static int __fastcall Asked(DWORD districts, void* edx, const float* at) { const
 // The game builds the models of a piece of the map once and draws them again and again, until the map of states says that something changed there (a box that grows, *(db + 88)). While houses go down it is told so
 // many times in a second, else they would stand still and then be gone at once.
 static void Stir(DWORD db) {
-    static float at; static int turn; const float now = Exact(); if (now - at < 30) return; int from = g_sinks; while (from > 0 && now - g_sink[from - 1].at < SINKS_MS + 1200) --from; const int n = g_sinks - from; if (n <= 0) return; at = now; const Sink& s = g_sink[from + ++turn % n]; if (now - s.at < SINKS_LATE) return;
+    static float at; static int turn; const float now = Exact(); if (now - at < 50) return; int from = g_sinks; while (from > 0 && now - g_sink[from - 1].at < SINKS_MS + 1200) --from; const int n = g_sinks - from; if (n <= 0) return; at = now; const Sink& s = g_sink[from + ++turn % n]; if (now - s.at < SINKS_LATE) return;
     alignas(16) float box[8] = {s.box[0], s.box[1], 0, 1, s.box[2], s.box[3], 0, 1}; Mark(7); ((void (__fastcall*)(DWORD, void*))0x579d80u)(db + 0x64, nullptr); ((void (__fastcall*)(DWORD, void*, float*))0x8e9610u)(*(DWORD*)(db + 0x88), nullptr, box); ((void (__fastcall*)(DWORD, void*))0x57ae20u)(db + 0x64, nullptr);
 }
 static void Ruins(int from) { // from: which of our places, for the log
@@ -238,5 +223,5 @@ static void DestructStart() {
     BYTE b[5]; auto calls = [&](DWORD at, DWORD to) { return Rd(at, b, 5) && b[0] == 0xe8 && at + 5 + *(DWORD*)(b + 1) == to; }; bool ok = calls(LINKS_CALL, LINKS_FN); for (DWORD c : ENTER_CALLS) ok = ok && calls(c, MAY_ENTER); DWORD v[5] = {}; ok = ok && Rd(ZONES_VT, v, sizeof v) && v[2] == LINE_FN && v[3] == LINE2_FN && v[4] == POINT_FN;
     ok = ok && Rd(0x19b5ba0u, v, 4) && v[0] == HURT_FN; if (!ok) { Log("destruct off: unexpected game version\r\n"); return; }
     if (!Swap(ZONES_VT + 8, LINE_FN, (void*)&LineOver, "destruct, lines") || !Swap(ZONES_VT + 12, LINE2_FN, (void*)&LineOver2, "destruct, lines 2") || !Swap(ZONES_VT + 16, POINT_FN, (void*)&PointAt, "destruct, points")) return;
-    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); Log("destruct: highlight of fallen blocks %s\r\n", SwapCall(OVER_CALL, OVER_FN, (void*)&Over) && SwapCall(TINT_CALL, TINT_FN, (void*)&Tint) ? "off" : "stays: unexpected game version"); int asks = 0; for (DWORD c : ASK_CALLS) asks += SwapCall(c, 0xda4370u, (void*)&Asked); Log("destruct: the mouse asks at %d places\r\n", asks); static void* const PUT[3] = {(void*)&Put<0>, (void*)&Put<1>, (void*)&Put<2>}; Swap(LAND_SLOT, LAND_FN, (void*)&Land, "destruct, which landscape"); Swap(FILE_VT + 0x1c, FILE_LOAD, (void*)&Loaded, "destruct, plants"); for (auto& q : PUTS) Swap(q.slot + 0x58, PUT_FN[q.fn], PUT[q.fn], q.what); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
+    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); Log("destruct: highlight of fallen blocks %s\r\n", SwapCall(OVER_CALL, OVER_FN, (void*)&Over) && SwapCall(TINT_CALL, TINT_FN, (void*)&Tint) ? "off" : "stays: unexpected game version"); int asks = 0; for (DWORD c : ASK_CALLS) asks += SwapCall(c, 0xda4370u, (void*)&Asked); Log("destruct: the mouse asks at %d places\r\n", asks); static void* const PUT[3] = {(void*)&Put<0>, (void*)&Put<1>, (void*)&Put<2>}; Swap(FILE_VT + 0x1c, FILE_LOAD, (void*)&Loaded, "destruct, plants"); for (auto& q : PUTS) Swap(q.slot + 0x58, PUT_FN[q.fn], PUT[q.fn], q.what); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
 }

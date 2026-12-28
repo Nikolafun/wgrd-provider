@@ -312,47 +312,11 @@ void WeatherDraw() { // before a picture of the battle
 void WeatherPump() { // while the game reads its keyboard and mouse, between two pictures: its own command that loads a map's look anew runs there too
     if (!g_on || !g_live || g_want < 0 || g_want == g_shown || GetCurrentThreadId() != g_painter) return; EnterCriticalSection(&g_lock); if (g_live && g_want >= 0) Sky(g_want); LeaveCriticalSection(&g_lock);
 }
-// Very far away the game shows a finished picture of the map, with all houses and woods in it. There, and only there, the ground is drawn over what is gone (field: 1 wood, 2 houses, 16 hit): burnt at first, after some
-// minutes in the colours of earth and grass, as the craters fade too. Blocks that still stand stay free. The net has two steps for each field; it is worked out again only when something has changed.
-static void Burnt(DWORD to) {
-    static const int MOST = 15000, PIECE = 32, NET = 2 * PIECE + 1; struct Corner { float x, y, z; unsigned char kind, a, tone; WORD when; }; struct Part { std::vector<Corner> corner; std::vector<unsigned> face; }; static std::vector<Part> part; static int changes = -1; static float share; static DWORD last, built;
-    const GoneMap m = WhatIsGone(); const DWORD now = GetTickCount(), past = now - last; last = now; if (!m.any || !m.afar) { share = 0; return; } share = LosPart(share + (past > 100 ? 100 : past) * 0.008f);
-    if (changes != m.changes && (now - built > 700 || part.empty())) {
-        changes = m.changes; built = now; part.clear(); const int N = m.side; auto low = [&](float v, float o) { const int i = (int)((v - o) / m.cell) - 1; return i < 1 ? 1 : i; }; auto high = [&](float v, float o) { const int i = (int)((v - o) / m.cell) + 1; return i > N - 2 ? N - 2 : i; }; const int i0 = low(m.box[0], m.x0), i1 = high(m.box[2], m.x0), j0 = low(m.box[1], m.y0), j1 = high(m.box[3], m.y0);
-        auto field = [&](int i, int j) { return i < 0 || j < 0 || i >= N || j >= N ? 0 : m.field[j * N + i] & 19; }; int corners = 0, faces = 0; static int net[NET * NET];
-        for (int pj = j0; pj <= j1; pj += PIECE) for (int pi = i0; pi <= i1; pi += PIECE) {
-            for (int& n : net) n = -1; Part* p = part.empty() || part.back().corner.size() + NET * NET > MOST ? nullptr : &part.back();
-            for (int j = pj; j < pj + PIECE && j <= j1; ++j) for (int i = pi; i < pi + PIECE && i <= i1; ++i) {
-                bool need = false; for (int y = -1; y < 2 && !need; ++y) for (int x = -1; x < 2 && !need; ++x) need = field(i + x, j + y) != 0; if (!need) continue; if (!p) { part.emplace_back(); p = &part.back(); }
-                auto corner = [&](int u, int v) { // half fields from the corner of the piece
-                    int& n = net[v * NET + u]; if (n >= 0) return (unsigned)n; Corner c = {}; c.x = m.x0 + (pi + u * 0.5f) * m.cell; c.y = m.y0 + (pj + v * 0.5f) * m.cell; int wood = 0, hit = 0, town = 0, stands = 0; const int state = TownState(c.x, c.y);
-                    for (int k = 0; k < 4; ++k) { const int gx = (int)(pi + u * 0.5f + (k & 1 ? 0.1f : -0.1f)), gy = (int)(pj + v * 0.5f + (k & 2 ? 0.1f : -0.1f)); const int f = field(gx, gy); wood += f & 1; hit += (f & 16) != 0; town += (f & 2) != 0; if (f && m.when[gy * N + gx] > c.when) c.when = m.when[gy * N + gx]; if (state != 1) stands += TownState(c.x + (k & 1 ? 0.3f : -0.3f) * m.cell, c.y + (k & 2 ? 0.3f : -0.3f) * m.cell) == 1; }
-                    static const float PART[5] = {0, 0.4f, 0.75f, 0.92f, 1}; float a = 0; if (state == 2) { a = 0.92f; c.kind = 2; } else if (state == 0) { const float w = 0.78f * PART[wood], t = 0.6f * PART[town], h = 0.5f * PART[hit]; a = w; c.kind = 1; if (t > a) { a = t; c.kind = 2; } if (h > a) { a = h; c.kind = 0; } } if (stands) a *= stands > 1 ? 0.25f : 0.5f;
-                    c.a = (unsigned char)(a * 255); c.tone = (unsigned char)(((pi * 2 + u) * 73856093u ^ (pj * 2 + v) * 19349663u) * 2654435761u >> 24); alignas(16) const float at[4] = {c.x, c.y, 0, 0}; c.z = GroundAt(at) + 60; n = (int)p->corner.size(); p->corner.push_back(c); ++corners; return (unsigned)n;
-                };
-                for (int q = 0; q < 4; ++q) { const int u = (i - pi) * 2 + (q & 1), v = (j - pj) * 2 + (q >> 1); const unsigned a = corner(u, v), b = corner(u + 1, v), c = corner(u, v + 1), d = corner(u + 1, v + 1); const auto& e = p->corner; if (!(e[a].a | e[b].a | e[c].a | e[d].a)) continue; for (unsigned f : {a, b, d, a, d, c}) p->face.push_back(f); faces += 2; }
-            }
-        }
-        static int said; if (++said <= 30) Log("burnt ground: %d corners, %d faces, %d parts, %d ms\r\n", corners, faces, (int)part.size(), (int)(GetTickCount() - now));
-    }
-    RECT r; if (part.empty() || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) return;
-    static RainPoint point[MOST]; static bool good[MOST]; static unsigned number[MOST * 6]; const float hw = v.width / 2, hh = v.height / 2; for (const Part& p : part) {
-        static const float FRESH[3][3] = {{73, 62, 47}, {58, 50, 36}, {73, 62, 47}}, LATER[3][3] = {{107, 86, 64}, {66, 64, 36}, {112, 93, 67}}; const int n = (int)p.corner.size(); if (n > MOST || p.face.size() > MOST * 6) continue;
-        for (int i = 0; i < n; ++i) {
-            const Corner& c = p.corner[i]; const float d = v.away[0] * c.x + v.away[1] * c.y + v.away[2] * c.z + v.away[3]; good[i] = d > 3000; if (!good[i]) { point[i] = {0, 0, 0, 0, 0, 0, 0, 0.5f, 0.5f}; continue; }
-            const float old = LosPart(((m.now - c.when) * 2 - 150) / 120.0f), tone = (0.85f + c.tone / 850.0f); float k[3]; for (int e = 0; e < 3; ++e) k[e] = (FRESH[c.kind][e] + (LATER[c.kind][e] - FRESH[c.kind][e]) * old) * tone; const float a = c.a * share * (c.kind ? 1 : 1 - old);
-            point[i] = {hw + hw * (v.right[0] * c.x + v.right[1] * c.y + v.right[2] * c.z + v.right[3]) / d, hh - hh * (v.up[0] * c.x + v.up[1] * c.y + v.up[2] * c.z + v.up[3]) / d, 0, (unsigned char)k[2], (unsigned char)k[1], (unsigned char)k[0], (unsigned char)a, 0.5f, 0.5f};
-        }
-        int numbers = 0; for (size_t i = 0; i < p.face.size(); i += 3) { const unsigned a = p.face[i], b = p.face[i + 1], c = p.face[i + 2]; if (!good[a] || !good[b] || !good[c]) continue; const RainPoint &x = point[a], &y = point[b], &z = point[c];
-            if ((x.x < 0 && y.x < 0 && z.x < 0) || (x.y < 0 && y.y < 0 && z.y < 0) || (x.x > v.width && y.x > v.width && z.x > v.width) || (x.y > v.height && y.y > v.height && z.y > v.height)) continue; number[numbers++] = a; number[numbers++] = b; number[numbers++] = c; }
-        if (numbers) Triangles(to, tool, v.width, v.height, point, n, number, numbers);
-    }
-}
 // Where in a picture? The interface collects its parts in a manager of layers and asks it for a layer for every part. When it has collected nothing yet (number of parts, +0x44, set to 0 for every picture), this is the first
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; Burnt(to); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }
