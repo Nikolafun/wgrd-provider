@@ -16,7 +16,7 @@ static const char* const LIGHT[LOOKS] = {"RD_morning", "RD_morning_cloud", "RD_m
 struct Lamp { float color[3], way[3]; }; // the final colours: the game keeps the presets as hue and saturation, which cannot be blended
 struct Look { Lamp lamp[3]; float ambient[3], haze[3], fog[3], mist[3], color[44]; }; static const int NUMBERS = sizeof(Look) / 4;
 static Look P[LOOKS], g_map; static bool g_ready, g_on, g_live, g_sky = true, g_change = true, g_rains = true, g_cycle = true; static float g_day = 1800; static int g_fire = 3;
-static DWORD g_apply, g_light, g_color[2], g_mesh; static float g_hour, g_cloud, g_rain, g_cloud_to, g_rain_to, g_first_cloud; static int g_from = -1, g_shown = -1, g_last_draw = -1; static CRITICAL_SECTION g_lock;
+static DWORD g_apply, g_light, g_color[2], g_mesh; static float g_hour, g_cloud, g_rain, g_cloud_to, g_rain_to, g_first_cloud; static bool g_restart; static int g_from = -1, g_shown = -1, g_last_draw = -1; static CRITICAL_SECTION g_lock;
 
 static DWORD Find(const char* path) { // an object of the game's data by its name, 0 if there is none
     DWORD name[16]; const DWORD all = *(DWORD*)NAMES; if (!all) return 0;
@@ -90,7 +90,7 @@ static void __fastcall Apply(DWORD self, void* edx) {
     const char* name = set ? ((const char* (__fastcall*)(DWORD))0x520290u)(set + 0xc) : nullptr; g_ready = name != nullptr;
     for (int i = 0; g_ready && i < LOOKS; ++i) { char a[96], b[96]; strcat(strcpy(a, "$/M3D/GraphicSettings/"), LIGHT[i]); strcat(strcpy(b, a), "_PostProcess"); strcat(a, "_light"); g_ready = Read(Find(a), Find(b), P[i]); if (!g_ready) Log("weather off: preset %s is not as expected\r\n", LIGHT[i]); }
     if (g_ready && !strstr(name, "showroom") && !strstr(name, "campagne") && Read(light, near_, g_map)) {
-        g_apply = self; g_light = light; g_color[0] = near_; g_color[1] = far_ && *(DWORD*)far_ == 0x19d7900u ? far_ : 0; g_mesh = *(DWORD*)(self + 0x34); g_live = true; g_from = -1; g_shown = -1; g_want = -1; g_last_draw = -1;
+        g_apply = self; g_light = light; g_color[0] = near_; g_color[1] = far_ && *(DWORD*)far_ == 0x19d7900u ? far_ : 0; g_mesh = *(DWORD*)(self + 0x34); g_live = true; g_restart = true; g_from = -1; g_shown = -1; g_want = -1; g_last_draw = -1;
         g_start = strstr(name, "unset") ? 18.6f : strstr(name, "night") ? 21.6f : strstr(name, "orning") ? 7.0f : 11.0f; g_first_cloud = strstr(name, "loud") ? 1.0f : 0.0f; g_hour = g_start;
         static int said; if (++said <= 40) Log("weather: map light %s, starts at %d o'clock\r\n", strrchr(name, '/') ? strrchr(name, '/') + 1 : name, (int)g_start);
     }
@@ -312,12 +312,13 @@ void WeatherStep(int now, DWORD dice) { // once per simulation step, five times 
     const float s = 1 / 350.0f; g_cloud = g_cloud < g_cloud_to ? (g_cloud + s > g_cloud_to ? g_cloud_to : g_cloud + s) : (g_cloud - s < g_cloud_to ? g_cloud_to : g_cloud - s); const float goal = g_cloud > 0.7f ? g_rain_to : 0; g_rain = g_rain < goal ? (g_rain + s > goal ? goal : g_rain + s) : (g_rain - s < goal ? goal : g_rain - s);
 }
 static void Window() { DWORD pid = 0; const HWND front = GetForegroundWindow(); GetWindowThreadProcessId(front, &pid); if (pid == GetCurrentProcessId()) g_window = front; } // for the size of the picture
-static DWORD g_painter; // the thread that draws. Only it may take the old sky away: any other one would do so in the middle of a picture
+static volatile DWORD g_overlay_thread; // draws the interface. Only it may take the old sky away, and only when the landscape is drawn by it too: any other one would do so in the middle of a picture
 void WeatherDraw() { // before a picture of the battle
-    g_painter = GetCurrentThreadId(); g_fresh = true; WeatherOptions();
+    g_fresh = true; WeatherOptions();
     if (!g_on || !g_live || g_from < 0 || !*(DWORD*)CLOCK) return; Window(); const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now == g_last_draw || (g_last_draw >= 0 && now / 5 == g_last_draw / 5)) return; /* once a second is enough: every change makes the game work out its light cube again */ EnterCriticalSection(&g_lock);
     if (g_live) {
-        g_last_draw = now; const float gone = (now - g_from) / 5.0f; g_hour = Later(g_start, g_cycle ? gone / g_day * WHOLE : 0);
+        g_last_draw = now; const float gone = (now - g_from) / 5.0f; static int since; static float base; static bool runs; // the switch in the options stops the clock or lets it go on from where it is, so the light never jumps
+        if (g_restart || now < since) { g_restart = false; base = g_start; runs = g_cycle; since = g_from; } else if (runs != g_cycle) { runs = g_cycle; base = g_hour; since = now; Log("weather: day and night %s at %d o'clock\r\n", runs ? "go on" : "stand still", (int)g_hour); } g_hour = runs ? Later(base, (now - since) / 5.0f / g_day * WHOLE) : base;
         Look l; const int sky = Now(g_hour, g_cloud, g_rain, l); const float in = Soft(gone / 40); if (in < 1) { Look own = g_map; Mix(l, own, l, in); } // starts with the map's own look
         static int said, was = -1; if ((int)g_hour != was && ++said <= 300) { was = (int)g_hour; Log("weather: %d o'clock, step %d, clouds %d, rain %d\r\n", was, now, (int)(g_cloud * 100), (int)(g_rain * 100)); }
         Ground(true); Write(l); if (in >= 1 || g_shown < 0) { if (in < 1) g_shown = sky; else g_want = sky; }
@@ -325,13 +326,13 @@ void WeatherDraw() { // before a picture of the battle
     LeaveCriticalSection(&g_lock);
 }
 void WeatherPump() { // while the game reads its keyboard and mouse, between two pictures: its own command that loads a map's look anew runs there too
-    if (!g_on || !g_live || g_want < 0 || g_want == g_shown || GetCurrentThreadId() != g_painter) return; EnterCriticalSection(&g_lock); if (g_live && g_want >= 0) Sky(g_want); LeaveCriticalSection(&g_lock);
+    if (!g_on || !g_live || g_want < 0 || g_want == g_shown) return; { const DWORD me = GetCurrentThreadId(), ui = g_overlay_thread, land = LandThread(); static int said; if (me != ui || me != land) { if (ui && land && ++said <= 5) Log("weather: the sky stays: drawn by %d and %d, asked by %d\r\n", ui, land, me); return; } } EnterCriticalSection(&g_lock); if (g_live && g_want >= 0) Sky(g_want); LeaveCriticalSection(&g_lock);
 }
 // Where in a picture? The interface collects its parts in a manager of layers and asks it for a layer for every part. When it has collected nothing yet (number of parts, +0x44, set to 0 for every picture), this is the first
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static void Overlay(DWORD to) { g_overlay_busy = true; g_overlay_thread = GetCurrentThreadId(); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }

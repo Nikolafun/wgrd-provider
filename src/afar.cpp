@@ -47,9 +47,10 @@ static void Care(DWORD o, DWORD job, Tile& t) {
     if (now - t.since > 6000) { t.asked = false; t.since = now; if (++t.tries > 3) { t.shown = t.want; static int said; if (++said <= 10) Log("far picture: tile level %d does not come\r\n", t.level); } }
 }
 // Are the tiles of this piece there? Asked for each piece that is to be shown, in every picture. A tile counts as there when the graphics card has it or when it lies in memory, so the change is not seen.
-static bool __fastcall Ready(DWORD piece, void* edx) { if (g_any) { const DWORD n = *(DWORD*)(piece + 0x38); for (DWORD i = 0; i < n && i < 3; ++i) if (const DWORD o = *(DWORD*)(piece + 0x2c + 4 * i)) if (const DWORD job = *(DWORD*)(o + 0x3c)) if (Tile* t = Of(job)) Care(o, job, *t); } return ((bool (__fastcall*)(DWORD, void*))READY_FN)(piece, edx); }
+static volatile DWORD g_thread; static bool __fastcall Ready(DWORD piece, void* edx) { g_thread = GetCurrentThreadId(); if (g_any) { const DWORD n = *(DWORD*)(piece + 0x38); for (DWORD i = 0; i < n && i < 3; ++i) if (const DWORD o = *(DWORD*)(piece + 0x2c + 4 * i)) if (const DWORD job = *(DWORD*)(o + 0x3c)) if (Tile* t = Of(job)) Care(o, job, *t); } return ((bool (__fastcall*)(DWORD, void*))READY_FN)(piece, edx); }
 }
 using namespace afar;
+DWORD LandThread() { return g_thread; } // the one that draws the landscape
 // In every step of the simulation, a few milliseconds at most: what is gone in the tiles that are in view.
 void AfarStep() {
     static BYTE raw[SIDE * SIDE], wide[SIDE * SIDE]; static int busy = -1, row; static unsigned what; static DWORD job; static LARGE_INTEGER every; LARGE_INTEGER a, b; const GoneMap m = WhatIsGone(); const DWORD now = GetTickCount(), w = *(DWORD*)WORLD; if (!m.any) { // nothing is gone yet: the memory of the last battle goes back
