@@ -1,4 +1,4 @@
-# WGRD provider 0.68.5-test
+# WGRD provider 0.69.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -53,13 +53,20 @@ share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each 
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
 
+## Destructible woods and town blocks (test)
+
+`src/destruct.h`. Heavy high explosive (shells, bombs and missiles with at least 3.5 points of damage; no tank guns, no autocannons, no cluster) wears down the wood and the town block it lands in, napalm burns a wood at once.
+Woods that are gone count as open ground for sight, cover and speed. A block that is gone can not be entered, gives no cover, and squads inside lose half of their strength. The way finding of vehicles is not changed.
+All of it is worked out in the simulation step, in whole numbers, from the explosions of the simulation. The log writes a check sum every 300 steps (`destruct: step`): it must be the same on every computer.
+The two numbers `WOOD_BEARS` and `BLOCK_BEARS` say how much they bear. They are very low in this version, for testing.
+
 ## Build
 
 Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinned compiler `ziglang==0.17.1` from PyPI.
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    3c9a8d323255859b4584d54136e8fb916f118044421d2b2f89317a1197645111
+    e2e4405c3ce17c118310cf95a2387da17a0e3cb735c8f65ed77ef15ac193c510
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

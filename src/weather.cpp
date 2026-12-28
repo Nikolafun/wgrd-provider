@@ -202,7 +202,7 @@ static bool LosKept(bool write) {
     CloseHandle(f); if (write && !good) DeleteFileW(path); return good;
 }
 static unsigned char LosTop(const float* at) { // what stands here? From the game's own table of grounds: height, whether it blocks the view, how well it hides
-    static struct { DWORD key; unsigned char top; } K[40]; static int n; static DWORD was; const DWORD all = *(DWORD*)0x2026174u; DWORD key = 0; if (!all || !((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(at, &key, 0, 0)) return 0; if (all != was) { was = all; n = 0; }
+    static struct { DWORD key; unsigned char top; } K[40]; static int n; static DWORD was; const DWORD all = *(DWORD*)0x2026174u; DWORD key = 0; DestructTruth(true); const bool got = all && ((bool (__cdecl*)(const float*, DWORD*, DWORD, DWORD))0xaedbe0u)(at, &key, 0, 0); DestructTruth(false); if (!got) return 0; if (all != was) { was = all; n = 0; }
     for (int i = 0; i < n; ++i) if (K[i].key == key) return K[i].top; const DWORD o = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xab06f0u)(all, nullptr, key); BYTE b[0x70]; unsigned char top = 0; int kind = 0; float raw = 0, cover = 0;
     if (o && Rd(o, b, sizeof b)) { const float high = *(float*)(b + 0x48) / LOS_METRE, hides = *(float*)(b + 0xc); kind = *(int*)(b + 0x6c); raw = *(float*)(b + 0x48); cover = hides; if (high > 1 && high < 60 && kind != 132 && kind != 140 && kind != 148) top = b[0x56] ? (unsigned char)(128 + high * 2) : hides >= 4 ? (unsigned char)(high * 2) : 0; } // 132, 140, 148: smoke
     static int said; if (++said <= 60) Log("  sight: ground %d, height %d, hides %d of 100, %d half metres%s\r\n", kind, (int)raw, (int)(cover * 100), top & 127, top & 128 ? ", a wall" : ""); if (n < 40) K[n++] = {key, top}; return top;
@@ -214,7 +214,7 @@ static void LosStep() {
         for (;; cell *= 1.15f) { nx = (int)((m[2] - m[0]) / cell); ny = (int)((m[3] - m[1]) / cell); if ((double)nx * ny < 2.6e6) break; } if (nx < 64 || ny < 64) return;
         const DWORD all = nx * ny; g_los_tiles[0] = (nx + TILE - 1) / TILE; g_los_tiles[1] = (ny + TILE - 1) / TILE; g_los_left = g_los_tiles[0] * g_los_tiles[1]; g_los_next = 0; g_los_ground = (short*)VirtualAlloc(nullptr, all * 3 + g_los_left, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE); if (!g_los_ground) return;
         g_los_top = (unsigned char*)(g_los_ground + all); g_los_done = g_los_top + all; g_los = {g_los_ground, g_los_top, nx, ny, m[0], m[1], cell}; const bool kept = LosKept(false); if (kept) { g_los_left = 0; g_los_full = true; } else for (DWORD i = 0; i < all; ++i) g_los_ground[i] = LOS_NONE;
-        g_los_world = w; Log("sight: grid %d x %d, cell %d, %s\r\n", nx, ny, (int)cell, kept ? "known from an earlier battle" : "new");
+        g_los_world = w; Log("sight: grid %d x %d, cell %d, %s\r\n", nx, ny, (int)cell, kept ? "known from an earlier battle" : "new"); if (kept) DestructAgain();
     }
     if (!g_los_left) return; if (!g_los_held && (int)g_grid_at < g_all && g_lamps < LAMPS) return; // the lights first
     QueryPerformanceCounter(&a); const int most = g_los_held ? 40 : 8; static int steps, spent; ++steps;
@@ -228,7 +228,12 @@ static void LosStep() {
             alignas(16) float at[4] = {g_los.x0 + (x + 0.5f) * g_los.cell, g_los.y0 + (y + 0.5f) * g_los.cell, 0, 0}; const float g = GroundAt(at) / 16; const int i = y * g_los.nx + x; g_los_top[i] = LosTop(at); g_los_ground[i] = (short)(g < -32000 ? -32000 : g > 32000 ? 32000 : g); }
         g_los_done[t] = 1; --g_los_left; QueryPerformanceCounter(&b);
     } while (g_los_left > 0 && (b.QuadPart - a.QuadPart) * 1000 / every.QuadPart < most);
-    QueryPerformanceCounter(&b); spent += (int)((b.QuadPart - a.QuadPart) * 1000 / every.QuadPart); if (!g_los_left) { g_los_full = true; const bool kept = LosKept(true); Log("sight: grid ready after %d steps, %d ms%s\r\n", steps, spent, kept ? ", kept" : ""); steps = spent = 0; }
+    QueryPerformanceCounter(&b); spent += (int)((b.QuadPart - a.QuadPart) * 1000 / every.QuadPart); if (!g_los_left) { g_los_full = true; const bool kept = LosKept(true); Log("sight: grid ready after %d steps, %d ms%s\r\n", steps, spent, kept ? ", kept" : ""); steps = spent = 0; DestructAgain(); }
+}
+// A wood or houses are gone here: the tool sees the open ground at once. The map in the file stays the untouched one.
+static void Gone_(float x, float y, float half, bool wall) {
+    if (!g_los_full || g_los_world != *(DWORD*)WORLD) return; const int x0 = (int)((x - half - g_los.x0) / g_los.cell + 0.5f), x1 = (int)((x + half - g_los.x0) / g_los.cell + 0.5f), y0 = (int)((y - half - g_los.y0) / g_los.cell + 0.5f), y1 = (int)((y + half - g_los.y0) / g_los.cell + 0.5f);
+    for (int j = y0 < 0 ? 0 : y0; j < y1 && j < g_los.ny; ++j) for (int i = x0 < 0 ? 0 : x0; i < x1 && i < g_los.nx; ++i) if (unsigned char& t = g_los_top[j * g_los.nx + i]; ((t & 128) != 0) == wall) t = 0;
 }
 static DWORD Stick(const LampView& v, float mx, float my, DWORD held, float* spot) { // the player's own unit on the ground next to the mouse, 0 none. Only own ones: nothing here tells where the enemy is
     static OwnUnit u[1024]; const int n = OwnUnits(u, 1024); int best = -1; float close = 1; for (int i = 0; i < n; ++i) { const float *q = u[i].p, g = LosHeight(g_los, q[0], q[1]); if (g < -1e8f || q[2] - g > 12 * LOS_METRE) continue; // it flies
@@ -357,3 +362,4 @@ bool WeatherStart() {
     InitializeCriticalSection(&g_lock); Watched(&g_lock, "weather"); DWORD a = 0; if (!Rd(GONE_SLOT, &a, 4) || a != GONE_FN) { Log("weather off: unexpected game version\r\n"); return false; }
     g_on = Swap(APPLY_SLOT, APPLY_FN, (void*)&Apply, "weather") && Swap(GONE_SLOT, GONE_FN, (void*)&Gone, "weather, end of a map"); if (g_on) g_drops = Swap(CAMERA_VT + 48, CAMERA_FN[0], (void*)&Camera<0>, "rain") && Swap(CAMERA_VT + 52, CAMERA_FN[1], (void*)&Camera<1>, "rain, camera"); if (g_drops) Swap(LAYER_SLOT, LAYER_FN, (void*)&Layer, "rain and lights in every picture"); return g_on;
 }
+void SightGone(float x, float y, float half, bool wall) { weather::Gone_(x, y, half, wall); }

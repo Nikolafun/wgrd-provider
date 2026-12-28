@@ -272,10 +272,12 @@ static void Boom(DWORD hits, DWORD ammo, DWORD team, DWORD owner, const float* a
 // a cluster rocket opens 100 m above the ground. Smoke (no damage) and napalm (damage 1) stay as they are. This runs in the game's list of explosions,
 // once for each rocket and in the same step on every computer. The rocket's own explosion, sound and damage are not touched.
 static void __cdecl NoRout() {}
+#include "destruct.h"
 static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
     const bool heavy = ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1) && !*(BYTE*)(ammo + 0xf9) && *(float*)(ammo + 0x54) == 300.0f && *(float*)(ammo + 0xac) >= 10; // a heavy high explosive missile that arrives
     if (heavy) *(DWORD*)(hit + 0x64) = how & ~6u; // its damage alone: the game's own big mushroom does not go with the small bangs below, which bring their sounds along
+    Struck(ammo, at, how);
     ((void (__fastcall*)(DWORD, void*, DWORD))DO_HIT)(hits, edx, hit);
     if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9)) { // a missile with submunition that arrives: it opens above the target, and its bomblets go off all over the place. One that is shot down never gets here
         static const float RING_[6][2] = {{1, 0}, {0.5f, 0.87f}, {-0.5f, 0.87f}, {-1, 0}, {-0.5f, -0.87f}, {0.5f, -0.87f}}; const float g0 = Ground(at); static int told; if (++told <= 20) Log("cluster missile: arrived, %d above the ground\r\n", (int)(at[2] - g0));
@@ -697,6 +699,7 @@ static bool On() {
     { const bool calm = Call(0xbdb2a9u, 0xbf6370u, (void*)&NoRout, nullptr); Log("routs %s\r\n", calm ? "off" : "as in the game: unexpected game version"); }
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
+    if (booms) DestructStart();
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
     InitializeCriticalSection(&g_own_lock); Watched(&g_own_lock, "own units"); g_own_on = true; InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");
@@ -730,3 +733,5 @@ bool GroupPanel(DWORD box, bool& draw) { return command::GroupPanel_(box, draw);
 void GroupClick(POINT p) { command::GroupClick_(p); }
 void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }
+void DestructTruth(bool on) { command::Truth(on); }
+void DestructAgain() { command::Again(); }
