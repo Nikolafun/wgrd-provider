@@ -739,5 +739,6 @@ void PaceKey() { command::PaceKey_(); }
 bool TabKey(bool back) { return command::TabKey_(back); }
 void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
+GoneMap WhatIsGone() { using namespace command; return {g_gone_, SIDE_, g_gone_n, g_cell0[0], g_cell0[1], g_cell_, {g_gone_box[0], g_gone_box[1], g_gone_box[2], g_gone_box[3]}, g_any_gone, g_afar}; }
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }

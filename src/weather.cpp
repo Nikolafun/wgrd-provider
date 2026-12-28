@@ -311,11 +311,38 @@ void WeatherDraw() { // before a picture of the battle
 void WeatherPump() { // while the game reads its keyboard and mouse, between two pictures: its own command that loads a map's look anew runs there too
     if (!g_on || !g_live || g_want < 0 || g_want == g_shown || GetCurrentThreadId() != g_painter) return; EnterCriticalSection(&g_lock); if (g_live && g_want >= 0) Sky(g_want); LeaveCriticalSection(&g_lock);
 }
+// Very far away the game shows a finished picture of the map, with all houses and woods in it. Burnt ground is drawn over the places where they are gone (field: 1 wood, 2 houses, 16 hit, 4 a bridge: not there), with soft
+// borders: each corner of the fields counts how many of the four fields around it are gone. The corners are only worked out again when something has changed.
+static void Burnt(DWORD to) {
+    static const int MOST = 18000; struct Corner { float x, y, z; unsigned char r, g, b, a; }; static Corner corner[MOST]; static unsigned face[MOST * 6]; static RainPoint point[MOST]; static unsigned number[MOST * 6]; static int corners, faces, changes = -1; static float share; static DWORD last;
+    const GoneMap m = WhatIsGone(); const DWORD now = GetTickCount(), past = now - last; last = now; const float step = (past > 100 ? 100 : past) * 0.006f; share = m.any && m.afar ? LosPart(share + step) : LosPart(share - step); if (!m.any) { share = 0; return; } if (share <= 0) return;
+    if (changes != m.changes) {
+        changes = m.changes; corners = faces = 0; const int N = m.side; int i0 = (int)((m.box[0] - m.x0) / m.cell) - 1, i1 = (int)((m.box[2] - m.x0) / m.cell) + 2, j0 = (int)((m.box[1] - m.y0) / m.cell) - 1, j1 = (int)((m.box[3] - m.y0) / m.cell) + 2; if (i0 < 1) i0 = 1; if (j0 < 1) j0 = 1; if (i1 > N - 2) i1 = N - 2; if (j1 > N - 2) j1 = N - 2;
+        static int row[2][1026]; auto gone = [&](int i, int j) { const BYTE f = m.field[j * N + i]; return f & 4 ? 0 : f & 2 ? 3 : f & 1 ? 2 : f & 16 ? 1 : 0; }; for (int& k : row[0]) k = -1;
+        for (int j = j0; j <= j1 + 1; ++j) { // the corner i, j lies between the fields i - 1 .. i and j - 1 .. j
+            int *up = row[(j + 1) & 1], *here = row[j & 1]; for (int i = i0; i <= i1 + 1; ++i) { const int f[4] = {gone(i - 1, j - 1), gone(i, j - 1), gone(i - 1, j), gone(i, j)}; int n = 0, town = 0; for (int e : f) { n += e > 0; if (e > town) town = e; } here[i] = -1;
+                // corners with nothing gone are needed too where a field next to them has another corner with something gone: there the colour ends
+                bool near_ = n > 0; for (int y = j - 2; y <= j + 1 && !near_; ++y) for (int x = i - 2; x <= i + 1 && !near_; ++x) near_ = x >= 0 && y >= 0 && x < N && y < N && gone(x, y); if (!near_ || corners >= MOST) continue;
+                alignas(16) float at[4] = {m.x0 + i * m.cell, m.y0 + j * m.cell, 0, 0}; static const float PART[5] = {0, 0.4f, 0.75f, 0.92f, 1}; const unsigned dice = (i * 73856093u ^ j * 19349663u) * 2654435761u >> 24; const float tone = 0.8f + dice / 640.0f, strong = town == 3 ? 0.9f : town == 2 ? 0.78f : 0.5f; const bool earth = town != 2;
+                here[i] = corners; corner[corners++] = {at[0], at[1], GroundAt(at) + 60, (unsigned char)((earth ? 70 : 58) * tone), (unsigned char)((earth ? 60 : 50) * tone), (unsigned char)((earth ? 46 : 36) * tone), (unsigned char)(255 * PART[n] * strong)}; }
+            if (j > j0) for (int i = i0; i <= i1; ++i) { const int a = up[i], b = up[i + 1], c = here[i], d = here[i + 1]; if (a < 0 || b < 0 || c < 0 || d < 0 || !(corner[a].a | corner[b].a | corner[c].a | corner[d].a)) continue; const unsigned q[6] = {(unsigned)a, (unsigned)b, (unsigned)d, (unsigned)a, (unsigned)d, (unsigned)c}; for (unsigned e : q) face[faces++] = e; }
+        }
+        static int said; if (++said <= 30) Log("burnt ground: %d corners, %d faces\r\n", corners, faces / 3);
+    }
+    RECT r; if (!faces || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) return;
+    static bool good[MOST]; const float hw = v.width / 2, hh = v.height / 2; for (int i = 0; i < corners; ++i) {
+        const Corner& c = corner[i]; const float d = v.away[0] * c.x + v.away[1] * c.y + v.away[2] * c.z + v.away[3]; good[i] = d > 3000; if (!good[i]) { point[i] = {0, 0, 0, 0, 0, 0, 0, 0.5f, 0.5f}; continue; }
+        point[i] = {hw + hw * (v.right[0] * c.x + v.right[1] * c.y + v.right[2] * c.z + v.right[3]) / d, hh - hh * (v.up[0] * c.x + v.up[1] * c.y + v.up[2] * c.z + v.up[3]) / d, 0, c.b, c.g, c.r, (unsigned char)(c.a * share), 0.5f, 0.5f};
+    }
+    int numbers = 0; for (int i = 0; i < faces; i += 3) { const unsigned a = face[i], b = face[i + 1], c = face[i + 2]; if (!good[a] || !good[b] || !good[c]) continue; const RainPoint &p = point[a], &q = point[b], &s = point[c];
+        if ((p.x < 0 && q.x < 0 && s.x < 0) || (p.y < 0 && q.y < 0 && s.y < 0) || (p.x > v.width && q.x > v.width && s.x > v.width) || (p.y > v.height && q.y > v.height && s.y > v.height)) continue; number[numbers++] = a; number[numbers++] = b; number[numbers++] = c; }
+    if (numbers) Triangles(to, tool, v.width, v.height, point, corners, number, numbers);
+}
 // Where in a picture? The interface collects its parts in a manager of layers and asks it for a layer for every part. When it has collected nothing yet (number of parts, +0x44, set to 0 for every picture), this is the first
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static void Overlay(DWORD to) { g_overlay_busy = true; Burnt(to); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }
