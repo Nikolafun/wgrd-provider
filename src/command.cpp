@@ -1,5 +1,6 @@
 #include "common.h"
 #include "ways.h"
+#include "paint.h"
 #include "arrows.h"
 // Command units like in newer games of the series.
 // 1. Every chosen command unit (list in the mod's NDF data) raises the veterancy of friendly units around it by one level, while they are near.
@@ -569,7 +570,7 @@ static int PickedUnits_(OwnUnit* to, int most) { // interface thread: the select
 static int OwnUnits_(OwnUnit* to, int most) { if (!g_own_on) return 0; EnterCriticalSection(&g_own_lock); const int n = g_owns < most ? g_owns : most; memcpy(to, g_own, n * sizeof *to); LeaveCriticalSection(&g_own_lock); return n; }
 static void __cdecl Zones() {
     Beat(0);
-    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
+    if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); AfarStep(); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
     TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
@@ -740,6 +741,15 @@ bool TabKey(bool back) { return command::TabKey_(back); }
 void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
 GoneMap WhatIsGone() { using namespace command; return {g_gone_, g_when, *(DWORD*)CLOCK ? Step() / 10 : 0, SIDE_, g_gone_n, g_cell0[0], g_cell0[1], g_cell_, {g_gone_box[0], g_gone_box[1], g_gone_box[2], g_gone_box[3]}, g_any_gone}; }
+bool PathNamed(DWORD node, const char* what) { return command::PathHas(node, what, nullptr); }
+// For the far view: is anything gone at or next to this field, and what is to be painted at this place (paint.h).
+static const BYTE FAR_ANY = 1 | 2 | 8 | 16;
+bool FarGone(float x, float y) { using namespace command; const float c = g_cell_ * 0.9f; for (int j = -1; j < 2; ++j) for (int i = -1; i < 2; ++i) if (GoneAt(x + i * c, y + j * c) & FAR_ANY) return true; return false; }
+int FarGround(float x, float y) {
+    using namespace command; if (GoneAt(x, y) & (FALLEN | NEAR_FALLEN)) { const int town = TownState(x, y); const bool house = (GroundKey(x, y) & g_house_keys) != 0; if (town == 2) return house ? paint::HOUSE : paint::YARD; if (town == 1 && house) return paint::KEEP; }
+    const float sway = g_cell_ * 1.5f, u = x + (paint::Wave((x + 3e6f) / 7000, (y + 3e6f) / 7000, 5) - 0.5f) * sway, v = y + (paint::Wave((x + 3e6f) / 7000, (y + 3e6f) / 7000, 55) - 0.5f) * sway; /* no edges like stairs */ const BYTE f = GoneAt(u, v);
+    if (f & BALD && GroundKey(x, y) & g_wood_keys) return paint::WOOD; return f & SCORCHED && TownState(x, y) != 1 ? paint::SCORCH : paint::NOTHING;
+}
 int TownState(float x, float y) { using namespace command; if (!*(DWORD*)DISTRICTS) return 0; const int id = District(x, y); if (id < 0) return 0; const Block* b = g_blocks_n ? BlockOf(id, false) : nullptr; return b && b->gone ? 2 : 1; } // 1 stands, 2 fallen
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }
