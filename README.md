@@ -1,4 +1,4 @@
-# WGRD provider 0.68.3-test
+# WGRD provider 0.68.4-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -48,7 +48,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown, unless that is not its first option: then the row stays as it is, and a pick there changes the lists above.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
-The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
+The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus 221 to 223 and 216 to 219 have panels 56 to 62, for transports, too; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
 share one picture (menus 0, 8, 16 ... use the first). Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    3cbc201c38a22c6ee8b061a1011ee43dc0e4a701a050f7a89318d7d32be13245
+    372ac8253aa6b689f03332a58c420ffd7c0361fbcc2976d6cb2241bd1dd8e13d
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
