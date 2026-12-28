@@ -52,8 +52,8 @@ static Token Label(Token type) { return type | 1ull << 60; } // text key the mod
 // What a deck consists of. The game keeps nation, type and category together, in this order.
 struct Choice { WORD country, coalition; DWORD x; Token type, era; };
 // The nations with specs. They share the two lists of the USA (0) and the USSR (1); only the USA has the Marines (place 2 of list 0).
-static int SideOf(const char* s) { static const struct { const char* code; int side; } N[] = {{"US", 0}, {"RFA", 0}, {"CAN", 0}, {"URSS", 1}, {"RDA", 1}, {"NK", 1}, {"NORAD", 0}, {"LAND", 0}, {"REDDRAG", 1}, {"NSWP", 1}}; if (s) for (auto& n : N) if (!strcmp(s, n.code)) return n.side; return -1; }
-// Coalitions with specs: NORAD (USA and Canada), SOVKOR (USSR and North Korea), which uses the game's place of the Red Dragons, and Germany with Canada, which uses the one of LANDJUT, and the USSR with East Germany, which uses the one of the Warsaw Pact. A deck of a coalition has no country.
+static int SideOf(const char* s) { static const struct { const char* code; int side; } N[] = {{"US", 0}, {"RFA", 0}, {"CAN", 0}, {"URSS", 1}, {"RDA", 1}, {"NK", 1}, {"ROK", 0}, {"POL", 1}, {"NORAD", 0}, {"LAND", 0}, {"REDDRAG", 1}, {"NSWP", 1}, {"BLUEDRAG", 0}, {"FINPOL", 1}}; if (s) for (auto& n : N) if (!strcmp(s, n.code)) return n.side; return -1; }
+// Coalitions with specs: NORAD (USA and Canada), SOVKOR (USSR and North Korea), which uses the game's place of the Red Dragons, and Germany with Canada, which uses the one of LANDJUT, the USSR with East Germany, which uses the one of the Warsaw Pact, the USA with South Korea (Blue Dragons) and East Germany with Poland (Baltic Front). A deck of a coalition has no country.
 static int Joint(const Choice* c) { return c->coalition ? SideOf(UNION(&c->coalition)) : -1; }
 static int Side(const Choice* c) { const int j = Joint(c); return j >= 0 ? j : c->country ? SideOf(CODE(&c->country)) : -1; }
 static const int PLACES = 6;
@@ -131,7 +131,7 @@ static void __cdecl SecondAbout(Token era, Text* good, Text* bad) { if (g_shown)
 
 // The window. What the player picked lives here; the game rebuilds its lists after every change and we write ours over them.
 // Coalitions are made here: a big nation in the first list, its partner in the second one. Which pairs there are is decided by hand, one line each.
-struct Ally { const char *first, *with, *coalition; }; static const Ally ALLIES[] = {{"US", "CAN", "NORAD"}, {"URSS", "NK", "REDDRAG"}, {"RFA", "CAN", "LAND"}, {"URSS", "RDA", "NSWP"}};
+struct Ally { const char *first, *with, *coalition; }; static const Ally ALLIES[] = {{"US", "CAN", "NORAD"}, {"URSS", "NK", "REDDRAG"}, {"RFA", "CAN", "LAND"}, {"URSS", "RDA", "NSWP"}, {"US", "ROK", "BLUEDRAG"}, {"RDA", "POL", "FINPOL"}};
 static DWORD g_partner, g_panel, g_ally, g_nation; // the second list, or the panel with the flags instead of it; picked partner (place in ALLIES + 1); the nation it was picked for
 static int g_settle; static DWORD g_window, g_second, g_mode, g_pick[2], g_side; static bool g_marines; // pick: 0 nothing yet, else place of the spec + 1
 static const PairRow* Chosen() { return g_mode && g_pick[0] && g_pick[1] ? PairOf((int)g_side, (int)g_pick[0] - 1, (int)g_pick[1] - 1) : nullptr; }
@@ -171,27 +171,30 @@ static void Partners(DWORD w) { // the second list of the nation row
     if (!at) g_ally = 0; PICK(g_partner, nullptr, at); LOCK(g_partner, nullptr, !any); HEAR(g_partner, nullptr, g_listen + 3);
 }
 // The panel with the flags. It is a container of the mod's own interface data (400 x 150, position 901.25, 77.5), so the game draws it; one more of it is made with the game's own
-// function for the nation row. It has two big places, nation and partner, and turns into three small ones while the player chooses. Pieces, in this order: background; nations at the first
-// place (CODES); at the second place: plus, no partner, CAN, NK; the small ones: CODES (three for each side), no partner, CAN, NK; at the second place: RDA; the light on a place under the mouse: first, second, small 0 to 2.
-static const char* const CODES[6] = {"US", "RFA", "CAN", "URSS", "RDA", "NK"}; static const int FLAG_PIECES = 26; static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u;
+// function for the nation row. It has two big places, nation and partner, and turns into four small ones while the player chooses. Pieces, in this order: background; nations at the first
+// place (CODES); at the second place: plus, no partner, the partners (WITH); the small ones: CODES (four for each side); no partner, then WITH, each at its place in the choice (WITH_AT);
+// the light on a place under the mouse: first, second, small 0 to 3.
+static const char* const CODES[8] = {"US", "RFA", "CAN", "ROK", "URSS", "RDA", "NK", "POL"}; static const char* const WITH[5] = {"CAN", "NK", "RDA", "ROK", "POL"}; static const int SMALL = 4;
+static const int FIRST = 1, PLUS = 9, SECOND = 11, CHOICE = 16, NONE_SMALL = 24, WITH_SMALL = 25, LIGHT = 30, FLAG_PIECES = 36; static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u;
 static DWORD g_plan, g_plan_kind; static int g_open, g_press = -1; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 the two places, 1 choosing the nation, 2 the partner
-static int CodeAt(const char* code) { for (int i = 0; code && i < 6; ++i) if (!strcmp(code, CODES[i])) return i; return -1; }
+static int CodeAt(const char* code) { for (int i = 0; code && i < 8; ++i) if (!strcmp(code, CODES[i])) return i; return -1; }
+static int WithAt(const char* code) { for (int i = 0; code && i < 5; ++i) if (!strcmp(code, WITH[i])) return i; return -1; }
 static DWORD IdOf(const char* code) { for (DWORD i = 1; i < 32; ++i) { const char* c = CountryCode(i); if (!c) return 0; if (!strcmp(c, code)) return i; } return 0; }
 static int AllyOf(const char* code) { for (int i = 0; code && i < (int)(sizeof ALLIES / sizeof *ALLIES); ++i) if (!strcmp(code, ALLIES[i].first)) return i + 1; return 0; }
-static int PlaceAt(double x, double y) { // 0, 1: the big places; 2 to 4: the small ones; -1: none
+static int PlaceAt(double x, double y) { // 0, 1: the big places; 2 to 5: the small ones; -1: none
     if (y < 0 || y > 150) return -1; if (!g_open) return x >= 3 && x < 193 ? 0 : x >= 207 && x < 397 ? 1 : -1;
-    for (int i = 0; i < 3; ++i) if (x >= 2 + 134 * i && x < 130 + 134 * i) return 2 + i; return -1;
+    for (int i = 0; i < SMALL; ++i) if (x >= 2 + 100 * i && x < 98 + 100 * i) return 2 + i; return -1;
 }
 static int Partners_(const char* code, int which) { // the partners of a nation in the order of the small pictures: place in ALLIES + 1, 0: none. East Germany stands before North Korea
     int found[4], n = 0; for (int i = 0; code && i < (int)(sizeof ALLIES / sizeof *ALLIES) && n < 4; ++i) if (!strcmp(code, ALLIES[i].first)) found[n++] = i + 1;
     if (n == 2 && !strcmp(ALLIES[found[1] - 1].with, "RDA")) { const int t = found[0]; found[0] = found[1]; found[1] = t; } return which >= 0 && which < n ? found[which] : 0;
 }
 static bool Offered(int place, const char* code) { // can this place be pressed now?
-    if (place == 0) return true; if (place == 1) return AllyOf(code) != 0; if (g_open == 1) return g_side < 2 && IdOf(CODES[g_side * 3 + place - 2]) != 0; return place == 2 || Partners_(code, place - 3) != 0;
+    if (place == 0) return true; if (place == 1) return AllyOf(code) != 0; if (g_open == 1) return g_side < 2 && IdOf(CODES[g_side * SMALL + place - 2]) != 0; return place == 2 || Partners_(code, place - 3) != 0;
 }
 static void Flags(DWORD o) { // with every picture of the window
     DWORD kid[FLAG_PIECES + 1]; int n = 0; for (DWORD c = At(o + 0x58); c && c != o + 0x54 && n <= FLAG_PIECES; c = At(c + 4)) kid[n++] = c - 8;
-    const int light = n - 5; static bool said; if (!said) { said = true; Log("specs: flags drawn, %d pieces\r\n", n); } if (n != FLAG_PIECES && n != FLAG_PIECES - 1) return; // 25: a mod without East Germany as a partner
+    static bool said; if (!said) { said = true; Log("specs: flags drawn, %d pieces\r\n", n); } if (n != FLAG_PIECES) return; // the pictures of another version of the mod
     const DWORD back = kid[n - 1]; if ((*(BYTE*)(o + 0x26) & 8) && (*(BYTE*)(back + 0x26) & 8)) { const float* b = (const float*)(back + 0x14); const float u = (b[2] - b[0]) / 400; if (u > 0.2f && u < 6) { g_left = b[0]; g_top = b[1]; g_unit = u; } }
     const char* code = CountryCode(CHOSEN(At(g_window + 0xbc))); const int now = CodeAt(code), ally = AllyOf(code); int over = -1; bool inside = false;
     HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid);
@@ -199,16 +202,22 @@ static void Flags(DWORD o) { // with every picture of the window
     const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
     if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside && g_open) { g_open = 0; *(BYTE*)(g_window + 0xf8) = 1; } } g_down = down;
     bool on[FLAG_PIECES] = {true};
-    if (!g_open) { if (now >= 0) on[1 + now] = true; if (g_ally) { const char* with = ALLIES[g_ally - 1].with; on[!strcmp(with, "NK") ? 10 : !strcmp(with, "RDA") && light > 20 ? 20 : 9] = true; } else if (ally) on[7] = true; // no second place for a nation without partners
-        if (over >= 0) on[light + over] = true; }
-    else { if (g_open == 1) { for (int i = 0; i < 3 && g_side < 2; ++i) if (IdOf(CODES[g_side * 3 + i])) on[11 + g_side * 3 + i] = true; } else { on[17] = true; if (Partners_(code, 1)) { on[15] = on[16] = true; } else if (ally) on[strcmp(ALLIES[ally - 1].with, "NK") ? 18 : 19] = true; } /* two partners: the USSR; their small pictures stand at the second and third place */ if (over >= 2) on[light + over] = true; }
+    if (!g_open) {
+        if (now >= 0) on[FIRST + now] = true;
+        if (g_ally) { const int w = WithAt(ALLIES[g_ally - 1].with); if (w >= 0) on[SECOND + w] = true; } else if (ally) on[PLUS] = true; // no second place for a nation without partners
+        if (over >= 0) on[LIGHT + over] = true;
+    } else {
+        if (g_open == 1) { for (int i = 0; i < SMALL && g_side < 2; ++i) if (IdOf(CODES[g_side * SMALL + i])) on[CHOICE + g_side * SMALL + i] = true; }
+        else { on[NONE_SMALL] = true; for (int i = 0; i < 2; ++i) if (const int p = Partners_(code, i)) { const int w = WithAt(ALLIES[p - 1].with); if (w >= 0) on[WITH_SMALL + w] = true; } }
+        if (over >= 2) on[LIGHT + over] = true;
+    }
     for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (on[i]) *f |= 1; else *f &= 0xfe; }
 }
 static void Press(DWORD w) { // a moment after the click: a click on the open list of the sides, which hangs over the flags, is not one on a flag
     if (g_press < 0 || GetTickCount() - g_press_at < 90) return; const int place = g_press; g_press = -1; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
     const char* code = CountryCode(CHOSEN(At(w + 0xbc))); if (!Offered(place, code)) return;
     if (place < 2) { if (!g_open) { g_open = place + 1; *(BYTE*)(w + 0xf8) = 1; } return; }
-    if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * 3 + place - 2]); if (id) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
+    if (g_open == 1) { const DWORD id = IdOf(CODES[g_side * SMALL + place - 2]); if (id) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
     else if (g_open == 2) g_ally = place > 2 ? Partners_(code, place - 3) : 0;
     g_open = 0; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d, nation %s, partner %d\r\n", place, CountryCode(CHOSEN(At(w + 0xbc))), g_ally);
 }
@@ -229,7 +238,7 @@ static void Fill(DWORD w) {
         for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == 2 && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
         PICK(list[k], nullptr, at); LOCK(list[k], nullptr, !g_mode); HEAR(list[k], nullptr, g_listen + 1 + k);
     }
-    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); const int a = g_ally ? (int)g_ally : AllyOf(CountryCode(CHOSEN(At(w + 0xbc)))); static const char* LOSS[] = {"DS_LOSS", "DS_LOSS1", "DS_LOSS2", "DS_LOSS3", "DS_LOSS4"}; Show(At(w + 0xc4), Name(LOSS[a > 0 && a < 5 ? a : 0])); } // what a partner costs, instead of the nation's own bonus
+    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); const int a = g_ally ? (int)g_ally : AllyOf(CountryCode(CHOSEN(At(w + 0xbc)))); static const char* LOSS[] = {"DS_LOSS", "DS_LOSS1", "DS_LOSS2", "DS_LOSS3", "DS_LOSS4", "DS_LOSS5", "DS_LOSS6"}; Show(At(w + 0xc4), Name(LOSS[a > 0 && a < 7 ? a : 0])); } // what a partner costs, instead of the nation's own bonus
     const PairRow* q = Chosen(); const Rule* rule = q ? RuleOf(T(q->type)) : nullptr; Show(At(w + 0xd4), g_mode ? 0 : Name("DS_FREE")); Show(At(w + 0xd8), 0);
     if (rule) { Text good, bad; TEXT_NONE(&good); TEXT_NONE(&bad); TELL((DWORD)rule, &good, &bad); SHOW(At(w + 0xe8), nullptr, &good); TEXT_FREE(&good); TEXT_FREE(&bad); }
     else Show(At(w + 0xe8), 0);
