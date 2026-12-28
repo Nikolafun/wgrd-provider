@@ -271,7 +271,7 @@ static void Boom(DWORD hits, DWORD ammo, DWORD team, DWORD owner, const float* a
 // Rocket artillery: an indirect shell (kind 1) with power 40, howitzers and mortars have 200. High explosive gets the blast of a ship where it lands,
 // a cluster rocket opens 100 m above the ground. Smoke (no damage) and napalm (damage 1) stay as they are. This runs in the game's list of explosions,
 // once for each rocket and in the same step on every computer. The rocket's own explosion, sound and damage are not touched.
-static void __cdecl NoRout() {}
+static bool __cdecl Rallied(DWORD, const void*, const void*) { return true; } // for each unit: has it calmed down?
 #include "destruct.h"
 static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
@@ -696,8 +696,9 @@ static bool On() {
     if (!Call(ZONES_CALL, ZONES_FN, nullptr, nullptr)) { Log("command units off: unexpected game version\r\n"); return false; }
     InitializeCriticalSection(&g_lock); Watched(&g_lock, "command"); g_ring = Call(DRAW_CALL, 0, nullptr, &g_next) && Call(DRAW_CALL, 0, (void*)&Draw, nullptr);
     g_smile = g_ring && Swap(LABEL_SLOT, LABEL_DRAW, (void*)&Label, "smileys");
-    // No rout: once a step the game looks which units give up (0xbf6370, no arguments). Its own rule DisableDeroute skips exactly this. Fear still makes them shoot worse.
-    { const bool calm = Call(0xbdb2a9u, 0xbf6370u, (void*)&NoRout, nullptr); Log("routs %s\r\n", calm ? "off" : "as in the game: unexpected game version"); }
+    // No rout: once a step the game looks at each company, whether all of its units have calmed down (0xbf6370, for each unit 0xbf5f30), and writes down whether it runs. Every unit is calm now. The look itself has to stay:
+    // a plane that leaves gets the same mark (company + 0x71), only this look takes it away again, and only then the plane is back in the airport.
+    { const bool calm = Call(0xbf65ecu, 0xbf5f30u, (void*)&Rallied, nullptr); Log("routs %s\r\n", calm ? "off" : "as in the game: unexpected game version"); }
     bool bang = Call(BANG_CALLS[0], BANG_FN, nullptr, nullptr) && Call(BANG_CALLS[1], BANG_FN, nullptr, nullptr); if (bang) for (DWORD c : BANG_CALLS) Call(c, BANG_FN, (void*)&Bang, nullptr); Log("cluster missiles %s\r\n", bang ? "on" : "off: unexpected game version");
     const bool booms = bang && Call(HIT_CALL, DO_HIT, nullptr, nullptr) && Call(WHERE_CALL, WHERE_FN, (void*)&Where, nullptr) && Call(POWER_CALL, POWER_FN, (void*)&Power, nullptr) && Call(LOOK_CALL, LOOK_FN, (void*)&Look, nullptr) && Call(HIT_CALL, DO_HIT, (void*)&DoHit, nullptr); Log("rocket artillery blasts %s\r\n", booms ? "on" : "off: unexpected game version");
     if (booms) DestructStart();

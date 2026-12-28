@@ -92,18 +92,19 @@ static void Gone(int i, BYTE how) {
     g_any_gone = true; SightGone(x, y, h, how == FALLEN); if (g_paint_to < (int)(sizeof g_paint / sizeof *g_paint)) { g_paint[g_paint_to] = i; ++g_paint_to; }
 }
 static DWORD GroundKey(float x, float y) { const DWORD z = *(DWORD*)0x2026e74u; DWORD key = 0; alignas(16) const float at[4] = {x, y, 0, 0}; if (z) ((DWORD (__fastcall*)(DWORD, void*, DWORD*, const float*, DWORD))POINT_FN)(z, nullptr, &key, at, ~0u); return key; }
+// The game lists whole squads (companies) in a block, not single units.
 static void Collapse(int id, float x, float y) {
     Mark(2); int cells = 0, squads = 0; const int cx = (int)((x - g_cell0[0]) / g_cell_), cy = (int)((y - g_cell0[1]) / g_cell_), R_ = 45;
     for (int j = cy - R_; j <= cy + R_; ++j) for (int i = cx - R_; i <= cx + R_; ++i) if (i >= 0 && j >= 0 && i < SIDE_ && j < SIDE_) {
         static const float SPOT_[5][2] = {{0.5f, 0.5f}, {0.15f, 0.15f}, {0.85f, 0.15f}, {0.15f, 0.85f}, {0.85f, 0.85f}}; for (auto& e : SPOT_) if (District(g_cell0[0] + (i + e[0]) * g_cell_, g_cell0[1] + (j + e[1]) * g_cell_) == id) { Gone(j * SIDE_ + i, FALLEN); ++cells; break; }
     }
     const DWORD list = ((DWORD (__fastcall*)(DWORD, void*, int))0xda5d30u)(*(DWORD*)DISTRICTS, nullptr, id); DWORD who[8]; int n = 0; if (list) for (DWORD k = 0; k < *(DWORD*)(list + 0xc) && n < 8; ++k) who[n++] = (*(DWORD**)(list + 8))[k];
-    for (int k = 0; k < n; ++k) if (const DWORD m = Both(0x38, who[k]); m && *(DWORD*)m == 0x19b5b08u) { // half of the full strength, but never the last man
+    int inside = 0; for (int k = 0; k < n; ++k) for (int e = 0, all = Inside(who[k], 0, nullptr); e < all; ++e, ++inside) if (DWORD u = ~0u; Inside(who[k], e, &u)) if (const DWORD m = Both(0x38, u); m && *(DWORD*)m == 0x19b5b08u) { // half of the full strength, but never the last man
         const float most = *(float*)(m + 0x194), left = most - *(float*)(m + 0x19c); float hurt = most * 0.5f; if (hurt > left - 1) hurt = left - 1; if (!(hurt > 0)) continue; alignas(16) BYTE hit[0x80] = {};
         ((float (__fastcall*)(DWORD, void*, float, DWORD, DWORD, const BYTE*, DWORD))HURT_FN)(m, nullptr, hurt, 0, 0, hit, 2); ++squads;
     }
     for (int k = 0; k < n; ++k) WalkOut(who[k], id, *(int*)(*(DWORD*)CLOCK + 0xd0));
-    static int said; if (++said <= 200) Log("destruct: town block %d is down at %d %d, %d fields, %d of %d squads inside hurt\r\n", id, (int)x, (int)y, cells, squads, n);
+    static int said; if (++said <= 200) Log("destruct: town block %d is down at %d %d, %d fields, %d of %d units in %d squads inside hurt\r\n", id, (int)x, (int)y, cells, squads, inside, n);
 }
 // Called for each explosion of the simulation. Only written down here; what follows from it is worked out in Destruct().
 static void Struck(DWORD ammo, const float* at, DWORD how) {

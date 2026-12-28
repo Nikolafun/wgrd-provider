@@ -1,9 +1,9 @@
 // Rockets of the mod's own models disappear when they are fired and come back when the launcher is loaded again. Pictures only.
 // In such a model the rockets hang on bones of their own, dkws_tip_01, dkws_tip_02 ... (up to 12), in the order in which they are fired. The simulation step writes down
-// where the launchers stand that have fired, and which part of the salvo is gone. The part of the picture that turns the turret looks up its own place there and folds the bones up whose rockets are gone.
+// where the launchers stand that have fired, and which part of the salvo is gone (one rocket on the launcher) or of all it carries (several). The part of the picture that turns the turret looks up its own place there and folds the bones up whose rockets are gone.
 #pragma once
 static const DWORD TURRET_VT = 0x1a24640u, TURRET_INIT = 0x1497b00u, TURRET_RUN = 0x148fa50u; static const int TIPS = 12;
-static struct Tip { volatile DWORD op; int n, bone[TIPS]; } g_tip[256]; static volatile LONG g_tips; static bool g_tips_on; static CRITICAL_SECTION g_tip_lock; static struct Empty { float x, y, gone; } g_empty_[256]; static int g_empties;
+static struct Tip { volatile DWORD op; int n, bone[TIPS]; } g_tip[256]; static volatile LONG g_tips; static bool g_tips_on; static CRITICAL_SECTION g_tip_lock; static struct Empty { float x, y, gone, all; /* part of the salvo, part of everything it carries */ } g_empty_[256]; static int g_empties;
 static void __fastcall TurretInit(DWORD op, void* edx, DWORD at) {
     ((void (__fastcall*)(DWORD, void*, DWORD))TURRET_INIT)(op, edx, at); const DWORD a = at ? *(DWORD*)at : 0, mesh = a ? *(DWORD*)(a + 8) : 0; if (!mesh) return;
     struct Locked { Locked() { EnterCriticalSection(&g_tip_lock); } ~Locked() { LeaveCriticalSection(&g_tip_lock); } } locked; static WORD name[TIPS]; static volatile LONG ready; if (!ready) { for (int k = 0; k < TIPS; ++k) { char s[16] = "dkws_tip_00"; s[9] = (char)('0' + (k + 1) / 10); s[10] = (char)('0' + (k + 1) % 10); DWORD w[2] = {}; ((void (__fastcall*)(DWORD*, void*, const char*))0x4e7a30u)(w, nullptr, s); name[k] = (WORD)w[0]; } ready = 1; }
@@ -14,7 +14,7 @@ static void __fastcall TurretInit(DWORD op, void* edx, DWORD at) {
 }
 static void __fastcall TurretRun(DWORD op, void* edx, DWORD pose, DWORD values, DWORD how) {
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD))TURRET_RUN)(op, edx, pose, values, how); const int all = g_tips < 256 ? g_tips : 256; for (int i = 0; i < all; ++i) if (const Tip& t = g_tip[i]; t.op == op) {
-        const float* m0 = (const float*)values; const float x = m0[3], y = m0[7]; float gone = 0, best = 2200.0f * 2200; EnterCriticalSection(&g_tip_lock); for (int k = 0; k < g_empties; ++k) { const float dx = g_empty_[k].x - x, dy = g_empty_[k].y - y, q = dx * dx + dy * dy; if (q < best) { best = q; gone = g_empty_[k].gone * t.n; } }
+        const float* m0 = (const float*)values; const float x = m0[3], y = m0[7]; float gone = 0, best = 2200.0f * 2200; EnterCriticalSection(&g_tip_lock); for (int k = 0; k < g_empties; ++k) { const float dx = g_empty_[k].x - x, dy = g_empty_[k].y - y, q = dx * dx + dy * dy; if (q < best) { best = q; gone = (t.n > 1 ? g_empty_[k].all : g_empty_[k].gone) * t.n; } }
         static int told; if (g_empties && ++told % 400 == 1 && told < 4000) Log("rockets: picture at %d %d, launcher that has fired at %d %d, %d of %d gone here\r\n", (int)x, (int)y, (int)g_empty_[0].x, (int)g_empty_[0].y, (int)(gone + 0.5f), t.n); LeaveCriticalSection(&g_tip_lock);
         if (gone > 0.5f) Mark(4); for (int k = 0; k < t.n && gone > k + 0.95f; ++k) { alignas(16) float m[12]; ((void (__fastcall*)(DWORD, void*, float*, DWORD))0x6a4790u)(pose, nullptr, m, t.bone[k]); for (int r = 0; r < 3; ++r) for (int c = 0; c < 3; ++c) m[4 * r + c] *= 0.0001f; ((void (__fastcall*)(DWORD, void*, DWORD, const float*))0x6a5580u)(pose, nullptr, t.bone[k], m); /* the number first here, last when it is read */ }
         return;
@@ -23,13 +23,13 @@ static void __fastcall TurretRun(DWORD op, void* edx, DWORD pose, DWORD values, 
 static void Tips(int now) { // in every step; only looks, changes nothing in the simulation
     (void)now; if (!g_tips_on || g_tips < 1) return; static Empty e_[256]; int n_ = 0; static struct { DWORD id; int gone; bool full; } T_[4096];
     const Arr guns = Active(0x208), at_ = Active(PLACE); for (DWORD i = 0; i < guns.count && i < 4096 && n_ < 256; ++i) {
-        const DWORD m = guns.at[i]; if (!m || *(DWORD*)m != 0x19bf3a8u) continue; const DWORD id = *(DWORD*)(m + 8), *t = *(const DWORD**)(m + 0x20); float gone = -1;
+        const DWORD m = guns.at[i]; if (!m || *(DWORD*)m != 0x19bf3a8u) continue; const DWORD id = *(DWORD*)(m + 8), *t = *(const DWORD**)(m + 0x20); float gone = -1, spent = 0; int s_[4] = {};
         for (DWORD e = 0, n = *(DWORD*)(m + 0x24); t && e < n && e < 4 && gone < 0; ++e) for (DWORD k = 0, at = *(DWORD*)(t[e] + 0x20), c = *(DWORD*)(t[e] + 0x24); at && k < c && k < 4; ++k, at += 0x70) {
             const DWORD d = *(DWORD*)(at + 0x14), ammo = d ? *(DWORD*)(d + 0xc) : 0; const Stock* s = (const Stock*)*(DWORD*)(at + 0x6c); if (!ammo || !s || !*(BYTE*)(ammo + 0xf1) || !s->salvo) continue; const int kind = *(int*)(ammo + 0xec);
-            if (kind == 5 || (kind == 1 && *(float*)(ammo + 0x54) == 40.0f)) { gone = 1 - (float)s->magazine / (float)s->salvo; if (gone < 0) gone = 0; break; }
+            if (kind == 5 || (kind == 1 && *(float*)(ammo + 0x54) == 40.0f)) { gone = 1 - (float)s->magazine / (float)s->salvo; if (gone < 0) gone = 0; s_[0] = s->rest; s_[1] = s->going; s_[2] = s->magazine; s_[3] = s->total; if (s->total) spent = 1 - (float)(s->rest + s->going + s->magazine) / (float)s->total; if (spent < 0) spent = 0; break; }
         }
-        if (gone < 0) continue; if (T_[i].id != id + 1) { T_[i].id = id + 1; T_[i].gone = 0; T_[i].full = false; } if (gone < 0.01f) T_[i].full = true; if (!T_[i].full) gone = 0; /* a new launcher is empty for the game until its first load is in */ const int hundred = (int)(gone * 100 + 0.5f); if (hundred != T_[i].gone) { T_[i].gone = hundred; static int said; if (++said <= 60) Log("rockets: unit %08x, %d of 100 gone\r\n", id, hundred); }
-        if (const DWORD p = gone > 0.01f ? Of(at_, id) : 0) e_[n_++] = {*(float*)(p + 0x30), *(float*)(p + 0x34), gone};
+        if (gone < 0) continue; if (T_[i].id != id + 1) { T_[i].id = id + 1; T_[i].gone = 0; T_[i].full = false; } if (gone < 0.01f) T_[i].full = true; if (!T_[i].full) gone = 0; /* a new launcher is empty for the game until its first load is in */ const int hundred = (int)(gone * 100 + 0.5f); if (hundred != T_[i].gone) { T_[i].gone = hundred; static int said; if (++said <= 60) Log("rockets: unit %08x, %d of 100 of the salvo gone, %d of 100 of all (%d + %d + %d of %d)\r\n", id, hundred, (int)(spent * 100 + 0.5f), s_[0], s_[1], s_[2], s_[3]); }
+        if (const DWORD p = gone > 0.01f || spent > 0.01f ? Of(at_, id) : 0) e_[n_++] = {*(float*)(p + 0x30), *(float*)(p + 0x34), gone, spent};
     }
     EnterCriticalSection(&g_tip_lock); memcpy(g_empty_, e_, n_ * sizeof *e_); g_empties = n_; LeaveCriticalSection(&g_tip_lock);
 }
