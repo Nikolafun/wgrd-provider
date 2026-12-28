@@ -274,6 +274,8 @@ static void Boom(DWORD hits, DWORD ammo, DWORD team, DWORD owner, const float* a
 static void __cdecl NoRout() {}
 static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
+    const bool heavy = ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1) && !*(BYTE*)(ammo + 0xf9) && *(float*)(ammo + 0x54) == 300.0f && *(float*)(ammo + 0xac) >= 10; // a heavy high explosive missile that arrives
+    if (heavy) *(DWORD*)(hit + 0x64) = how & ~6u; // its damage alone: the game's own big mushroom does not go with the small bangs below, which bring their sounds along
     ((void (__fastcall*)(DWORD, void*, DWORD))DO_HIT)(hits, edx, hit);
     if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9)) { // a missile with submunition that arrives: it opens above the target, and its bomblets go off all over the place. One that is shot down never gets here
         static const float RING_[6][2] = {{1, 0}, {0.5f, 0.87f}, {-0.5f, 0.87f}, {-1, 0}, {-0.5f, -0.87f}, {0.5f, -0.87f}}; const float g0 = Ground(at); static int told; if (++told <= 20) Log("cluster missile: arrived, %d above the ground\r\n", (int)(at[2] - g0));
@@ -281,10 +283,10 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
         for (int k = 0; k < 6; ++k) { float b[3] = {at[0] + 8500 * RING_[k][0], at[1] + 8500 * RING_[k][1], 0}; b[2] = Ground(b) + 5200; Boom(hits, ammo, team, owner, b, 0.15f + 0.12f * k, POP, 2); }
         return;
     }
-    if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1) && !*(BYTE*)(ammo + 0xf9) && *(float*)(ammo + 0x54) == 300.0f && *(float*)(ammo + 0xac) >= 10) { // a heavy high explosive missile that arrives: many small bangs all over the place, as with bomblets. Pictures and sounds only, its damage stays its own
+    if (heavy) { // many small bangs all over the place, as with bomblets. Pictures and sounds only, its damage stays its own
         static int told; if (++told <= 20) Log("high explosive missile: arrived\r\n"); const float wide = *(float*)(ammo + 0xa8) > 5000 && *(float*)(ammo + 0xa8) < 40000 ? *(float*)(ammo + 0xa8) : 11000;
         static const float WAY[28][2] = {{0.19f, 0}, {-0.24f, 0.22f}, {0.03f, -0.37f}, {0.26f, 0.34f}, {-0.46f, -0.08f}, {0.41f, -0.26f}, {-0.13f, 0.51f}, {-0.26f, -0.48f}, {0.56f, 0.18f}, {-0.57f, 0.24f}, {0.26f, -0.58f}, {0.22f, 0.62f}, {-0.61f, -0.29f}, {0.69f, -0.2f}, {-0.4f, 0.62f}, {-0.13f, -0.74f}, {0.61f, 0.48f}, {-0.79f, 0.08f}, {0.55f, -0.61f}, {0, 0.83f}, {-0.57f, -0.64f}, {0.85f, 0.15f}, {-0.7f, 0.54f}, {0.17f, -0.89f}, {0.48f, 0.79f}, {-0.91f, -0.24f}, {0.81f, -0.46f}, {-0.28f, 0.92f}}; // from the middle outwards, every fourth with its sound
-        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.12f + 0.055f * k + 0.04f * (k * 7 % 5), POP | BITE, k % 4 ? 2 : 6); } return;
+        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.055f * k + 0.04f * (k * 7 % 5), POP | BITE, k % 4 ? 2 : 6); } return;
     }
     if (!ammo || (how & 3) != 3 || *(DWORD*)(ammo + 0xec) != 1 || !*(BYTE*)(ammo + 0xf1) || *(float*)(ammo + 0x54) != 40.0f) return;
     const bool cluster = *(BYTE*)(ammo + 0xf9) != 0; if (!cluster && !(*(float*)(ammo + 0xac) >= 3)) return;
