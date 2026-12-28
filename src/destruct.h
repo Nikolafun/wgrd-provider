@@ -65,18 +65,33 @@ static void Ruin(DWORD db, float x, float y, float r, DWORD state) { // 2: destr
 // What stands in a fallen block (houses, sheds, walls) goes down into the ground and is gone. There are several kinds of models, each with a function that puts one of them into the list of the picture:
 // models, simple pictures of models for the far view, landmarks. All get the place in the world (3 rows of 4, the last of each row is the place, the height is added to that of the ground), so for some seconds
 // it gets a lower one and afterwards nothing is put into the list. Plants stay. Only the picture: it runs on the clock of the computer, the simulation knows nothing of it.
-static const DWORD PLANT_VT = 0x19daff4u, SINKS_LATE = 2500, SINKS_MS = 9000; static const float SINKS_BY = 74.286f * 60; static const BYTE BRIDGE = 4, NEAR_FALLEN = 8;
-static struct Sink { DWORD at; float box[4]; } g_sink[1024]; static volatile int g_sinks; static std::vector<std::vector<int>> g_fresh; static size_t g_fresh_from; // blocks whose ground is still to be opened for the routes
+static const DWORD FILE_VT = 0x19da8bcu, FAR_VT = 0x19d9f04u, FILE_LOAD = 0xf41c30u; static const float SINKS_LATE = 2500, SINKS_MS = 9000, SINKS_BY = 74.286f * 60; static const BYTE BRIDGE = 4, NEAR_FALLEN = 8;
+static struct Sink { float at; float box[4]; } g_sink[1024]; static volatile int g_sinks; static std::vector<std::vector<int>> g_fresh; static size_t g_fresh_from; // blocks whose ground is still to be opened for the routes
+static float Exact() { static LARGE_INTEGER f, t0; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); } QueryPerformanceCounter(&t); return (float)((double)(t.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart); }
+// One picture is drawn in several passes, all of them must see a house at the same height. So the time is taken once for each picture (see Over).
+static volatile float g_picture; static volatile DWORD g_picture_at; static float PictureTime() { return GetTickCount() - g_picture_at < 250 ? g_picture : Exact(); }
 static bool InFallen(float x, float y) { const BYTE c = GoneAt(x, y); if (!(c & (FALLEN | NEAR_FALLEN)) || c & BRIDGE) return false; const float e = g_cell_ * 0.25f; return ((c | GoneAt(x - e, y) | GoneAt(x + e, y) | GoneAt(x, y - e) | GoneAt(x, y + e)) & FALLEN) != 0; }
-static bool Plant(DWORD m) { // the model names data for plants. Looked up once for each model
-    static struct { DWORD m; bool plant; } known[4096]; auto& k = known[(m >> 4) * 2654435761u >> 20]; if (k.m == m) return k.plant; bool plant = false; DWORD f[0x30] = {}; if (Rd(m, f, sizeof f)) for (int i = 1; i < 0x30 && !plant; ++i) { DWORD v = 0; if (f[i] > 0x10000 && !(f[i] & 3) && Rd(f[i], &v, 4)) plant = v == PLANT_VT; }
-    k.m = 0; k.plant = plant; k.m = m; static int said; if (++said <= 60) Log("destruct: model of kind %x in a fallen block, %s\r\n", f[0], plant ? "a plant" : "goes"); return plant;
+// Plants are known by the folder of the file they come from: "vegetation". A path is a chain of names, each with the one above it (+4) and a number (+8); all names stand in one long text, a table says where.
+static bool PathHas(DWORD node, const char* what, char* first) {
+    DWORD pool = 0, table = 0, all = 0, str[6]; if (!Rd(0x1fcea68u, &pool, 4) || !pool || !Rd(pool + 0x14, &table, 4) || !Rd(pool, &all, 4) || !all || !Rd(all + 0xc, str, sizeof str) || str[5] < 0x10) return false;
+    for (int k = 0; k < 14; ++k) {
+        DWORD v[3], at[2]; if (!Rd(node, v, sizeof v) || !Rd(table + 8 * v[2], at, sizeof at) || at[1] < at[0] || at[1] > str[4]) return false; char name[80] = {}; const DWORD n = at[1] - at[0] < 79 ? at[1] - at[0] : 79; if (n && !Rd(str[0] + at[0], name, n)) return false;
+        for (char& c : name) if (c >= 'A' && c <= 'Z') c += 32; if (!k && first) strcpy(first, name); if (strstr(name, what)) return true; if (!v[1] || v[1] == node) return false; node = v[1];
+    }
+    return false;
 }
+static struct Known { DWORD m; bool plant; } g_known[16384]; static Known& KnownOf(DWORD m) { DWORD i = (m >> 3) * 2654435761u >> 18; for (int k = 0; k < 32 && g_known[i].m && g_known[i].m != m; ++k) i = (i + 1) & 16383; return g_known[i]; }
+static void __fastcall Loaded(DWORD m, void* edx, DWORD how) { // later the game forgets the path
+    DWORD node = 0; char name[80] = {}; const bool plant = Rd(m + 0x8c, &node, 4) && node && PathHas(node, "egetation", name); if (node) { Known& k = KnownOf(m); k.m = 0; k.plant = plant; k.m = m; static int said, plants, all; ++all; plants += plant; if (++said <= 12 || all % 1000 == 0) Log("destruct: %d models, %d plants, %s\r\n", all, plants, name); }
+    ((void (__fastcall*)(DWORD, void*, DWORD))FILE_LOAD)(m, edx, how);
+}
+static bool Plant(DWORD m) { DWORD v = 0; if (*(DWORD*)m == FAR_VT && (!Rd(m + 0x38, &v, 4) || !v || !Rd(v, &m, 4) || !m)) return false; const Known& k = KnownOf(m); return k.m == m && k.plant; }
+static volatile int g_puts; static bool g_afar; // how much is put into the list: very far away the game shows a finished picture of the whole map instead of models
 static bool Lowered(DWORD m, const float*& at) { // false: not to be drawn
-    if (!g_sinks) return true; const float x = at[3], y = at[7]; if (!InFallen(x, y) || Plant(m)) return true; const DWORD now = GetTickCount();
+    if (!g_sinks) return true; g_puts = g_puts + 1; const float x = at[3], y = at[7]; if (!InFallen(x, y) || Plant(m)) return true; const float now = PictureTime();
     for (int i = g_sinks - 1; i >= 0; --i) {
-        const Sink& s = g_sink[i]; const DWORD age = now - s.at; if (age >= SINKS_MS) break; if (x < s.box[0] || y < s.box[1] || x > s.box[2] || y > s.box[3]) continue; if (age <= SINKS_LATE) return true;
-        const float t = (float)(age - SINKS_LATE) / (SINKS_MS - SINKS_LATE); alignas(16) static float low[4096][12]; static volatile LONG turn; float* w = low[InterlockedIncrement(&turn) & 4095]; memcpy(w, at, 48); w[11] -= SINKS_BY * t * t; at = w; return true;
+        const Sink& s = g_sink[i]; const float age = now - s.at; if (age >= SINKS_MS) break; if (x < s.box[0] || y < s.box[1] || x > s.box[2] || y > s.box[3]) continue; if (age <= SINKS_LATE) return true;
+        const float t = (age - SINKS_LATE) / (SINKS_MS - SINKS_LATE); alignas(16) static float low[4096][12]; static volatile LONG turn; float* w = low[InterlockedIncrement(&turn) & 4095]; memcpy(w, at, 48); w[11] -= SINKS_BY * t * t; at = w; return true;
     }
     return false;
 }
@@ -90,8 +105,12 @@ static void Outlines() {
 }
 // The highlight of a town block: with every picture the game asks which block is under the mouse and works out the colour of each block (record + 0x80, 0: not coloured). Not for fallen ones.
 static const DWORD OVER_CALL = 0xdb0d69u, OVER_FN = 0x95acd0u, TINT_CALL = 0xdb0e56u, TINT_FN = 0xdb0a90u;
-static int __fastcall Over(DWORD layer, void* edx, float x, float y) { const int id = ((int (__fastcall*)(DWORD, void*, float, float))OVER_FN)(layer, edx, x, y); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
-static void __fastcall Tint(DWORD block, void* edx, DWORD a, DWORD b) { ((void (__fastcall*)(DWORD, void*, DWORD, DWORD))TINT_FN)(block, edx, a, b); if (g_blocks_n) if (const Block* q = BlockOf(*(int*)block, false); q && q->gone) *(DWORD*)(block + 0x80) = 0; }
+// In the very far view the block gets a burnt colour instead: the houses are painted into the picture of the map there.
+static void Picture() {
+    g_picture = Exact(); g_picture_at = GetTickCount(); static float from; static int seen; if (!g_sinks) { g_afar = false; return; } if (g_picture - from < 120) return; const bool afar = g_puts - seen < 20; seen = g_puts; from = g_picture; if (afar != g_afar) { g_afar = afar; static int said; if (++said <= 20) Log("destruct: %s view\r\n", afar ? "very far" : "near"); }
+}
+static int __fastcall Over(DWORD layer, void* edx, float x, float y) { Picture(); const int id = ((int (__fastcall*)(DWORD, void*, float, float))OVER_FN)(layer, edx, x, y); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
+static void __fastcall Tint(DWORD block, void* edx, DWORD a, DWORD b) { ((void (__fastcall*)(DWORD, void*, DWORD, DWORD))TINT_FN)(block, edx, a, b); if (g_blocks_n) if (const Block* q = BlockOf(*(int*)block, false); q && q->gone) *(DWORD*)(block + 0x80) = g_afar ? 0xd8332a20u : 0; }
 static const DWORD ASK_CALLS[6] = {0x10278c2u, 0x104117fu, 0x1059c07u, 0x105a24bu, 0x105e4cbu, 0x105e58bu};
 static int __fastcall Asked(DWORD districts, void* edx, const float* at) { const int id = ((int (__fastcall*)(DWORD, void*, const float*))0xda4370u)(districts, edx, at); if (id >= 0 && g_blocks_n) if (const Block* b = BlockOf(id, false); b && b->gone) return -1; return id; }
 static void Ruins(int from) { // from: which of our places, for the log
@@ -114,7 +133,7 @@ static void Collapse(int id, float x, float y) {
         static const float SPOT_[5][2] = {{0.5f, 0.5f}, {0.15f, 0.15f}, {0.85f, 0.15f}, {0.15f, 0.85f}, {0.85f, 0.85f}}; for (auto& e : SPOT_) if (District(g_cell0[0] + (i + e[0]) * g_cell_, g_cell0[1] + (j + e[1]) * g_cell_) == id) { if (!(g_gone_[j * SIDE_ + i] & FALLEN)) down.push_back(j * SIDE_ + i); Gone(j * SIDE_ + i, FALLEN); ++cells; break; }
     }
     if (!down.empty() && g_sinks < 1024) {
-        Sink& q = g_sink[g_sinks]; q = {GetTickCount(), {1e30f, 1e30f, -1e30f, -1e30f}}; for (int c : down) {
+        Sink& q = g_sink[g_sinks]; q = {Exact(), {1e30f, 1e30f, -1e30f, -1e30f}}; for (int c : down) {
             const float u = g_cell0[0] + c % SIDE_ * g_cell_, v = g_cell0[1] + c / SIDE_ * g_cell_, e = g_cell_; if (u - e < q.box[0]) q.box[0] = u - e; if (v - e < q.box[1]) q.box[1] = v - e; if (u + 2 * e > q.box[2]) q.box[2] = u + 2 * e; if (v + 2 * e > q.box[3]) q.box[3] = v + 2 * e;
             for (int j = c / SIDE_ - 1; j <= c / SIDE_ + 1; ++j) for (int i = c % SIDE_ - 1; i <= c % SIDE_ + 1; ++i) if (i >= 0 && j >= 0 && i < SIDE_ && j < SIDE_) { BYTE& f = g_gone_[j * SIDE_ + i]; if (f & NEAR_FALLEN) continue; f |= NEAR_FALLEN; for (int k = 0; k < 9; ++k) if (GroundKey(g_cell0[0] + (i + 0.17f + 0.33f * (k % 3)) * g_cell_, g_cell0[1] + (j + 0.17f + 0.33f * (k / 3)) * g_cell_) & g_bridge_keys) f |= BRIDGE; }
         }
@@ -196,5 +215,5 @@ static void DestructStart() {
     BYTE b[5]; auto calls = [&](DWORD at, DWORD to) { return Rd(at, b, 5) && b[0] == 0xe8 && at + 5 + *(DWORD*)(b + 1) == to; }; bool ok = calls(LINKS_CALL, LINKS_FN); for (DWORD c : ENTER_CALLS) ok = ok && calls(c, MAY_ENTER); DWORD v[5] = {}; ok = ok && Rd(ZONES_VT, v, sizeof v) && v[2] == LINE_FN && v[3] == LINE2_FN && v[4] == POINT_FN;
     ok = ok && Rd(0x19b5ba0u, v, 4) && v[0] == HURT_FN; if (!ok) { Log("destruct off: unexpected game version\r\n"); return; }
     if (!Swap(ZONES_VT + 8, LINE_FN, (void*)&LineOver, "destruct, lines") || !Swap(ZONES_VT + 12, LINE2_FN, (void*)&LineOver2, "destruct, lines 2") || !Swap(ZONES_VT + 16, POINT_FN, (void*)&PointAt, "destruct, points")) return;
-    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); Log("destruct: highlight of fallen blocks %s\r\n", SwapCall(OVER_CALL, OVER_FN, (void*)&Over) && SwapCall(TINT_CALL, TINT_FN, (void*)&Tint) ? "off" : "stays: unexpected game version"); int asks = 0; for (DWORD c : ASK_CALLS) asks += SwapCall(c, 0xda4370u, (void*)&Asked); Log("destruct: the mouse asks at %d places\r\n", asks); static void* const PUT[3] = {(void*)&Put<0>, (void*)&Put<1>, (void*)&Put<2>}; for (auto& q : PUTS) Swap(q.slot + 0x58, PUT_FN[q.fn], PUT[q.fn], q.what); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
+    for (DWORD c : ENTER_CALLS) SwapCall(c, MAY_ENTER, (void*)&MayEnter); Log("destruct: highlight of fallen blocks %s\r\n", SwapCall(OVER_CALL, OVER_FN, (void*)&Over) && SwapCall(TINT_CALL, TINT_FN, (void*)&Tint) ? "off" : "stays: unexpected game version"); int asks = 0; for (DWORD c : ASK_CALLS) asks += SwapCall(c, 0xda4370u, (void*)&Asked); Log("destruct: the mouse asks at %d places\r\n", asks); static void* const PUT[3] = {(void*)&Put<0>, (void*)&Put<1>, (void*)&Put<2>}; Swap(FILE_VT + 0x1c, FILE_LOAD, (void*)&Loaded, "destruct, plants"); for (auto& q : PUTS) Swap(q.slot + 0x58, PUT_FN[q.fn], PUT[q.fn], q.what); g_destruct = SwapCall(LINKS_CALL, LINKS_FN, (void*)&Links); Log("destructible woods and town blocks %s\r\n", g_destruct ? "on" : "off");
 }
