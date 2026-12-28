@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.69.10-test"
+#define PROVIDER "0.69.11-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -110,13 +110,8 @@ static void Room(const char* what, DWORD size) {
     Log("%s%u: address space %d MB free of %d, largest piece %d MB; whole computer: %d MB of memory free, %d MB may still be promised (page file)\r\n", what, size, (int)(m.ullAvailVirtual >> 20), (int)(m.ullTotalVirtual >> 20), largest >> 20, (int)(m.ullAvailPhys >> 20), (int)(m.ullAvailPageFile >> 20));
 }
 static void __cdecl NoRoom(DWORD size) { Room("NO MEMORY for bytes: ", size); ((void (__cdecl*)(DWORD))0x528b20u)(size); }
-static DWORD WINAPI Memory(LPVOID) {
-    LONG was[8] = {}; int good = -1, times = 0; for (Sleep(20000);; Sleep(30000)) {
-        const DWORD clock = *(DWORD*)0x201d318u; int step = -1; if (!clock || !Rd(clock + 0xd0, &step, 4)) continue; static HANDLE heap[256]; const DWORD n = GetProcessHeaps(256, heap), from = GetTickCount(); HANDLE bad = nullptr; for (DWORD i = 0; i < n && i < 256 && !bad; ++i) if (!HeapValidate(heap[i], 0, nullptr)) bad = heap[i];
-        const DWORD took = GetTickCount() - from; ++times; if (times <= 2 || bad || times % 4 == 0) Room("memory at step ", step); (void)took;
-        if (bad) { Log("MEMORY: heap %x is damaged. Last good check at step %d. Since then:", (DWORD)bad, good); for (int i = 0; i < 8; ++i) if (g_mark[i] != was[i]) Log(" %s %d,", MARK[i], g_mark[i] - was[i]); Log("\r\n"); return 0; }
-        good = step; for (int i = 0; i < 8; ++i) was[i] = g_mark[i]; if (took > 400) Sleep(60000);
-    }
+static DWORD WINAPI Memory(LPVOID) { // only counts. No HeapValidate here: a heap can be given back while it is looked at, that crashed (0.69.10), and the whole game waits for memory as long as it looks
+    int times = 0; for (Sleep(20000);; Sleep(120000)) { const DWORD clock = *(DWORD*)0x201d318u; int step = -1; if (!clock || !Rd(clock + 0xd0, &step, 4)) continue; if (++times <= 40) Room("memory at step ", step); }
 }
 static DWORD WINAPI Watch(LPVOID) {
     DWORD since = 0; int said = 0; bool told = false;

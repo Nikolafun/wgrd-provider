@@ -72,14 +72,14 @@ static void OutStep(int now) {
         static int said; if (++said <= 60) Log("destruct: squad %08x leaves block %d, from %d %d to %d %d\r\n", o.unit, o.block, (int)x, (int)y, (int)to[0], (int)to[1]);
     }
 }
-// Only for the log: a plane whose evacuation the game calls finished, and when it is back in the airport (state 3 of its company). And any unit whose place is not a place.
+// Only for the log: a plane whose evacuation the game calls finished, and when it is back in the airport (state 5 of its company). And any unit whose place is not a place.
 static struct Gone_ { DWORD unit; int from; } g_flown[32]; static int g_flowns;
 static void Flown(DWORD unit, int now) { for (int i = 0; i < g_flowns; ++i) if (g_flown[i].unit == unit) return; if (g_flowns < 32) g_flown[g_flowns++] = {unit, now}; }
 static void EvacStep(int now) {
     static DWORD world; static int lost; if (world != *(DWORD*)WORLD) { world = *(DWORD*)WORLD; g_flowns = lost = 0; } const Mods m = All(0xac);
     for (DWORD i = 0; m.at && i < m.count && lost < 10; ++i) if (const DWORD p = m.at[i]) { const float* v = (const float*)(p + 0x30); bool sane = true; for (int k = 0; k < 3; ++k) sane = sane && v[k] > -5e7f && v[k] < 5e7f; if (!sane) { ++lost; Log("LOST: unit %08x stands at %x %x %x, step %d\r\n", *(DWORD*)(p + 8), *(const DWORD*)v, *(const DWORD*)(v + 1), *(const DWORD*)(v + 2), now); } }
     for (int i = 0; i < g_flowns; ++i) {
-        const DWORD u = g_flown[i].unit, c = In(All(0x108), CompanyOf(u)), p = In(m, u); const int age = now - g_flown[i].from; const bool home = c && *(int*)(c + 0x28) == 3; if (!home && age % 300) continue;
+        const DWORD u = g_flown[i].unit, c = In(All(0x108), CompanyOf(u)), p = In(m, u); const int age = now - g_flown[i].from; const bool home = c && *(int*)(c + 0x24) == 5; if (!home && age % 300) continue;
         if (home) Log("evac: plane %08x is in the airport, %d steps after it left\r\n", u, age); else if (age) Log("evac: plane %08x is STILL on its mission after %d steps, state %d %d, at %d %d %d\r\n", u, age, c ? *(int*)(c + 0x24) : -1, c ? *(int*)(c + 0x28) : -1, p ? (int)*(float*)(p + 0x30) : 0, p ? (int)*(float*)(p + 0x34) : 0, p ? (int)*(float*)(p + 0x38) : 0);
         if (home || age >= 1500) g_flown[i--] = g_flown[--g_flowns];
     }

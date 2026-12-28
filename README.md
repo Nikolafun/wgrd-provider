@@ -1,4 +1,4 @@
-# WGRD provider 0.69.10-test
+# WGRD provider 0.69.11-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -74,7 +74,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    bd0b098d1cb73e1d14d108b67078e3b974b14798c0875e4dbb5148757b1016da
+    eee3f3c2fd29d43f97c32152df514f314eee729f8aefef29c6df9625f84b17ed
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -239,7 +239,7 @@ In the deck a card can be pulled to another place in its row (src/drag.h), while
 
 Once a step the game looks which units give up (0xbf6370, called at 0xbdb2a9). It asks for each unit whether it has calmed down (0xbf5f30, called at 0xbf65ec); the answer is always yes now. Fear still makes units shoot worse. Every player needs the DLL.
 
-The look itself has to run. A plane that is sent home gets the same mark as a unit that runs (company + 0x71), only this look takes it away again, and only then the plane is back in the airport. Up to 0.69.9 the whole look was left out: planes stayed on their mission for ever and flew on and on.
+The look itself has to run. A plane that is sent home gets the same mark as a unit that runs (company + 0x71), only this look takes it away again, and only then the plane is back in the airport. Up to 0.69.9 the whole look was left out: planes stayed on their mission for ever.
 
 ### Tab
 
