@@ -1,4 +1,4 @@
-# WGRD provider 0.72.8-test
+# WGRD provider 0.72.9-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -70,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    467306fba5eeffee63678408005dd91af3d79a5680b38d6b54965f4ee0b39df9
+    df801dbfcebfc2566f0c58f7a0f99ca77d6e93177739e8f394da136154ab21f3
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -218,6 +218,10 @@ Everything the simulation remembers in this DLL belongs to one battle. `Battle()
 ### Looking for a desync
 
 Every five seconds `Record` (src/command.cpp) writes the places of all units into `wgrd_sync.bin` next to the game; the file of the start before is `wgrd_sync.previous.bin`. All numbers are 32 bits. A battle begins with `SYNC`, 0, battle, step; then come blocks `STEP`, count, step, sum over all places, and for each unit its network number, x and y (floats). Two players' files show the first step and the unit where their battles part. Nothing is sent, and the files may be deleted.
+
+### Unit card
+
+`src/card.cpp`: rocket artillery (an indirect shell with `Puissance` 40) shows its reload time (`TempsEntreDeuxSalves`) where the game puts the rate of fire, as missiles do. The dispersion of a missile is `DispersionAtMaxRange` in metres.
 
 ### Line of sight
 
