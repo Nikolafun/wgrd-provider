@@ -356,7 +356,7 @@ void WeatherPump() { // while the game reads its keyboard and mouse, between two
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; g_overlay_thread = GetCurrentThreadId(); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); g_overlay_busy = false; }
+static void Overlay(DWORD to) { g_overlay_busy = true; g_overlay_thread = GetCurrentThreadId(); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); SoundDraw(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }

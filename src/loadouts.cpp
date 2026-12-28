@@ -251,7 +251,7 @@ static void SwapRide(int menu, int from, int to) {
 static UINT g_msg; static bool Chosen(Spot& s, int w);
 static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
     MSG* m = (MSG*)l; if (code == HC_ACTION && w == PM_REMOVE) { WeatherPump(); if (*(DWORD*)0x201d31cu) DestructRuins(2); }
-    if (code == HC_ACTION && w == PM_REMOVE && KeyPressed(*m)) m->message = WM_NULL;
+    if (code == HC_ACTION && w == PM_REMOVE && (SoundKey(*m) || KeyPressed(*m))) m->message = WM_NULL;
     if (code == HC_ACTION && w == PM_REMOVE && g_drop_msg && m->message == g_drop_msg && m->hwnd == nullptr) DropCard();
     if (code == HC_ACTION && w == PM_REMOVE && (m->message == WM_MOUSEWHEEL || m->message == WM_LBUTTONDOWN)) { POINT p; if (GetCursorPos(&p) && ScreenToClient(m->hwnd, &p) && (m->message == WM_LBUTTONDOWN ? TurnClick(p) : Turn(p, (short)HIWORD(m->wParam) < 0 ? 1 : -1))) m->message = WM_NULL; }
     if (code == HC_ACTION && w == PM_REMOVE && m->message == g_msg && m->hwnd == nullptr) {

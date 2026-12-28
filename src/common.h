@@ -17,6 +17,7 @@ int NextLine(char*& at, char** word, int most);
 bool Number(const char* word, int& value);            // plain decimal integer
 bool Hex(const char* word, BYTE* out, int bytes);     // exactly 2 * bytes hex digits
 
+bool SoundKey(const MSG& m); void SoundDraw(DWORD to); // the soundpad, see sounds.cpp
 bool MenuStart(); // needs the two films in wgrd_data
 bool MenuDraw(DWORD box); // for every container that is drawn; true: a box of the main menu
 bool LoadoutsStart(); // false: no data file, or it is not valid. Nothing was changed then.

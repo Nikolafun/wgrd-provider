@@ -31,6 +31,7 @@ Files
 | `command.cpp`, `routes.h` | command units, missiles, planned routes, effects |
 | `specs.cpp` | decks from two specs |
 | `menu.cpp`, `check.cpp` | main menu, check of installed files and multiplayer code |
+| `sounds.cpp` | soundpad |
 | `showroom.cpp`, `weather.cpp`, `rain.h` | armory place, time of day, weather |
 
 Tests so far: compiled DLL on emulated game memory, and single player by the mod's owner. Multiplayer was never tested with two PCs.

@@ -1,4 +1,4 @@
-# WGRD provider 0.72.19-test
+# WGRD provider 0.72.20-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -27,6 +27,7 @@ Every mechanic has a folder with a page: what you see, how to use it, which file
 | [Day, night and weather](features/day-night-weather/README.md) | Time passes during a battle, clouds and rain come and go, and towns are lit at night. Picture only. |
 | [Rockets that disappear from the launcher](features/rocket-models/README.md) | Launchers look empty after they have fired. Picture only. |
 | [Units do not run away](features/no-panic/README.md) | Units keep their orders under fire. Fear still makes them shoot worse. |
+| [Soundpad](features/soundpad/README.md) | Plays your own sound files with a few keys. Only you hear them. |
 | [Main menu and armory](features/main-menu/README.md) | A main menu with two sides and a film for each, and units in an open field in the armory. |
 | [Multiplayer and crash help](features/multiplayer-safety/README.md) | What keeps all computers of a battle equal, and what helps to find a mistake. |
 
@@ -61,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    f132babd0c0f5de1b7be08d2ac36a2bed059ea019430d52622b2880c988b42ab
+    be261162b377cec2537c976f999a6acae367d2d2fa402433707dde6377a76f92
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

@@ -161,7 +161,7 @@ bool MenuDraw(DWORD o) { // true: one of our boxes, its layers are set
 }
 void MenuInfo(DWORD o, DWORD to) { // after the last box was drawn
     if (*(const float*)(o + 0x84) * 128 != 4 || !g_on || !g_home || Ago(g_home_at) > 1000) return; DWORD kid[12]; if (Kids(o, kid, 12) != 9) return; const DWORD button = kid[5]; // newest first: 8..0, the first button's pictures are 3..5
-    for (int i = 3; i <= 5; ++i) if ((*(BYTE*)(kid[i] + 0x26) & 9) == 9) { CheckDraw(to, (const float*)(kid[i] + 0x14)); WeatherOptions(); return; } (void)button;
+    for (int i = 3; i <= 5; ++i) if ((*(BYTE*)(kid[i] + 0x26) & 9) == 9) { CheckDraw(to, (const float*)(kid[i] + 0x14)); SoundDraw(to); WeatherOptions(); return; } (void)button;
 }
 bool MenuStart() {
     wchar_t p[MAX_PATH]; for (auto& f : F) if (!Beside(f.file, p) || GetFileAttributesW(p) == INVALID_FILE_ATTRIBUTES) { Log("menu: a film is missing\r\n"); return false; }
