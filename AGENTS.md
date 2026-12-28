@@ -17,6 +17,10 @@ Rules of the code
 - When a feature moves into the extension's API or into plain NDF, delete it here.
 - No game files in this repository: no textures, films, extracted NDF or disassembly listings.
 
+Pages
+- `features/<mechanic>/README.md` tells what a mechanic does, how it is used, which files do it and how it works. Change the page together with the code; a new mechanic gets a folder and a line in the table of README.md.
+- The code stays in `src`. No copies of it in `features`.
+
 Files
 | File | Job |
 | --- | --- |
