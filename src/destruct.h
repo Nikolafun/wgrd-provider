@@ -6,8 +6,8 @@
 #pragma once
 static const DWORD ZONES_VT = 0x19dec00u, LINE_FN = 0xf6e810u, LINE2_FN = 0xf6ed80u, POINT_FN = 0xf6eb50u, DISTRICTS = 0x201eca4u, MAY_ENTER = 0xc7ca00u, LINKS_CALL = 0xbdb2edu, LINKS_FN = 0xc86fb0u, HURT_FN = 0xc9f910u;
 static const DWORD ENTER_CALLS[5] = {0xc87127u, 0xc97e65u, 0xc98d29u, 0xd2738bu, 0xd2a67bu};
-// In quarters of a point of the ammunition's physical damage (155 mm: about 6 points, a 1000 kg bomb some 15). FOR THE TEST a town block falls with one hit; meant for later: 600 * 4.
-static const int WOOD_BEARS = 60 * 4, BLOCK_BEARS = 1; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
+// In quarters of a point of the ammunition's physical damage (155 mm: about 6 points, a 1000 kg bomb some 15). FOR THE TEST a town block and a wood fall with one hit; meant for later: 600 * 4 and 60 * 4.
+static const int WOOD_BEARS = 1, BLOCK_BEARS = 1; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
 static const int SIDE_ = 1024, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2;
 static BYTE g_gone_[SIDE_ * SIDE_], g_worn[SIDE_ * SIDE_]; static bool g_destruct, g_any_gone; static float g_cell0[2], g_cell_, g_gone_box[4]; static DWORD g_wood_keys, g_house_keys, g_bridge_keys, g_drive_keys, g_truth;
 static struct Strike { float x, y, r; int hurt; bool burns; } g_strike[STRIKES]; static int g_strikes, g_blocks_n; static struct Block { int id, worn; bool gone; } g_block[1024];
@@ -200,7 +200,7 @@ static void Destruct() {
         const Strike& h = g_strike[s]; const float r = h.r * (h.burns ? NAPALM_REACH : WOOD_REACH); const int x0 = (int)((h.x - r - g_cell0[0]) / g_cell_), x1 = (int)((h.x + r - g_cell0[0]) / g_cell_), y0 = (int)((h.y - r - g_cell0[1]) / g_cell_), y1 = (int)((h.y + r - g_cell0[1]) / g_cell_); int bald = 0;
         for (int j = y0 < 0 ? 0 : y0; j <= y1 && j < SIDE_; ++j) for (int i = x0 < 0 ? 0 : x0; i <= x1 && i < SIDE_; ++i) {
             const int c = j * SIDE_ + i; if (g_gone_[c] & BALD) continue; const float x = g_cell0[0] + (i + 0.5f) * g_cell_, y = g_cell0[1] + (j + 0.5f) * g_cell_; float d = Root((x - h.x) * (x - h.x) + (y - h.y) * (y - h.y)) - g_cell_ * 0.5f; if (d < 0) d = 0; if (d >= r) continue;
-            const int worn = g_worn[c] + (h.burns ? WOOD_BEARS / 2 : (int)(h.hurt * (1 - d / r))); g_worn[c] = (BYTE)(worn > 255 ? 255 : worn); if (worn < WOOD_BEARS) continue;
+            const int worn = g_worn[c] + (h.burns ? (WOOD_BEARS + 1) / 2 : (int)(h.hurt * (1 - d / r))); g_worn[c] = (BYTE)(worn > 255 ? 255 : worn); if (worn < WOOD_BEARS) continue;
             bool wood = false; static const float SPOT_[5][2] = {{0, 0}, {-0.4f, -0.4f}, {0.4f, -0.4f}, {-0.4f, 0.4f}, {0.4f, 0.4f}}; for (auto& e : SPOT_) if (GroundKey(x + e[0] * g_cell_, y + e[1] * g_cell_) & g_wood_keys) { wood = true; break; }
             if (wood) { Gone(c, BALD); ++bald; }
         }
