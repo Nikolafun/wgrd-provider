@@ -262,7 +262,7 @@ static bool TakeOrders() {
 // Shot down: a missile that is gone although it was neither at its target nor on the ground bursts where it was. The game's own list of explosions
 // (HITS) draws it, with picture and sound (6) and without damage (1). In the air, without a unit that is hit, a missile's explosion is the big
 // one with fire ball and flash. Every computer does this in the same step.
-static const DWORD HITS = 0x203c328u, HIT_FN = 0xcf81f0u, BURST = 0x40000000u, POP = 0x20000000u, BIG = 0x10000000u, SHIP = 0x08000000u, RING = 0x04000000u, BITE = 0x02000000u, BLAST = 77, LOOK_CALL = 0x9b04bdu, LOOK_FN = 0x9a9040u, POWER_CALL = 0xcfb320u, POWER_FN = 0xcfd160u, SOON_CALL = 0xcdf2ecu, SOON_FN = 0xcff3d0u, HIT_CALL = 0xcff663u, DO_HIT = 0xcf8490u, WHERE_CALL = 0xcfb306u, WHERE_FN = 0xcfd4f0u;
+static const DWORD HITS = 0x203c328u, HIT_FN = 0xcf81f0u, BURST = 0x40000000u, POP = 0x20000000u, BIG = 0x10000000u, SHIP = 0x08000000u, RING = 0x04000000u, BITE = 0x02000000u, DUST = 0x01000000u, BLAST = 77, LOOK_CALL = 0x9b04bdu, LOOK_FN = 0x9a9040u, POWER_CALL = 0xcfb320u, POWER_FN = 0xcfd160u, SOON_CALL = 0xcdf2ecu, SOON_FN = 0xcff3d0u, HIT_CALL = 0xcff663u, DO_HIT = 0xcf8490u, WHERE_CALL = 0xcfb306u, WHERE_FN = 0xcfd4f0u;
 static void Owner(Arc* a) {
     const DWORD u = ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&a->id, nullptr); if (!u) return; a->owner = *(DWORD*)(u + 0x28); a->team = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xbb1330u)(*(DWORD*)WORLD, nullptr, *(DWORD*)(u + 0x3c));
 }
@@ -279,7 +279,7 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
     const DWORD ammo = *(DWORD*)hit, team = *(DWORD*)(hit + 0xc), owner = *(DWORD*)(hit + 0x10), how = *(DWORD*)(hit + 0x64); float at[3]; memcpy(at, (const void*)(hit + 0x2c), 12);
     const bool heavy = ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf1) && !*(BYTE*)(ammo + 0xf9) && *(float*)(ammo + 0x54) == 300.0f && *(float*)(ammo + 0xac) >= 10; // a heavy high explosive missile that arrives
     if (heavy) *(DWORD*)(hit + 0x64) = how & ~6u; // its damage alone: the game's own big mushroom does not go with the small bangs below, which bring their sounds along
-    Struck(ammo, at, how);
+    Struck(ammo, at, how, team, owner);
     ((void (__fastcall*)(DWORD, void*, DWORD))DO_HIT)(hits, edx, hit);
     if (ammo && (how & 3) == 3 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9)) { // a missile with submunition that arrives: it opens above the target, and its bomblets go off all over the place. One that is shot down never gets here
         static const float RING_[6][2] = {{1, 0}, {0.5f, 0.87f}, {-0.5f, 0.87f}, {-1, 0}, {-0.5f, -0.87f}, {0.5f, -0.87f}}; const float g0 = Ground(at); static int told; if (++told <= 20) Log("cluster missile: arrived, %d above the ground\r\n", (int)(at[2] - g0));
@@ -287,10 +287,10 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
         for (int k = 0; k < 6; ++k) { float b[3] = {at[0] + 8500 * RING_[k][0], at[1] + 8500 * RING_[k][1], 0}; b[2] = Ground(b) + 5200; Boom(hits, ammo, team, owner, b, 0.15f + 0.12f * k, POP, 2); }
         return;
     }
-    if (heavy) { // many small bangs all over the place, as with bomblets. Pictures and sounds only, its damage stays its own
+    if (heavy) { // many bangs of howitzer shells on the ground all over the place. Pictures and sounds only, its damage stays its own
         static int told; if (++told <= 20) Log("high explosive missile: arrived\r\n"); const float wide = *(float*)(ammo + 0xa8) > 5000 && *(float*)(ammo + 0xa8) < 40000 ? *(float*)(ammo + 0xa8) : 11000;
         static const float WAY[28][2] = {{0.19f, 0}, {-0.24f, 0.22f}, {0.03f, -0.37f}, {0.26f, 0.34f}, {-0.46f, -0.08f}, {0.41f, -0.26f}, {-0.13f, 0.51f}, {-0.26f, -0.48f}, {0.56f, 0.18f}, {-0.57f, 0.24f}, {0.26f, -0.58f}, {0.22f, 0.62f}, {-0.61f, -0.29f}, {0.69f, -0.2f}, {-0.4f, 0.62f}, {-0.13f, -0.74f}, {0.61f, 0.48f}, {-0.79f, 0.08f}, {0.55f, -0.61f}, {0, 0.83f}, {-0.57f, -0.64f}, {0.85f, 0.15f}, {-0.7f, 0.54f}, {0.17f, -0.89f}, {0.48f, 0.79f}, {-0.91f, -0.24f}, {0.81f, -0.46f}, {-0.28f, 0.92f}}; // from the middle outwards, every fourth with its sound
-        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.055f * k + 0.04f * (k * 7 % 5), POP | BITE, k % 4 ? 2 : 6); } return;
+        for (int k = 0; k < 28; ++k) { float b[3] = {at[0] + wide * WAY[k][0], at[1] + wide * WAY[k][1], 0}; b[2] = Ground(b) + 400; Boom(hits, ammo, team, owner, b, 0.055f * k + 0.04f * (k * 7 % 5), DUST | BITE, k % 4 ? 2 : 6); } return;
     }
     if (!ammo || (how & 3) != 3 || *(DWORD*)(ammo + 0xec) != 1 || !*(BYTE*)(ammo + 0xf1) || *(float*)(ammo + 0x54) != 40.0f) return;
     const bool cluster = *(BYTE*)(ammo + 0xf9) != 0; if (!cluster && !(*(float*)(ammo + 0xac) >= 3)) return;
@@ -299,7 +299,7 @@ static void __fastcall DoHit(DWORD hits, void* edx, DWORD hit) {
 }
 static int __cdecl Where(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const int w = ((int (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))WHERE_FN)(hit, b, c, d, e); return *(DWORD*)(hit + 0x50) & (BURST | POP) ? 5 : w; } // 5: in the air
 // How big: the game's own size is that of a small missile (some 5 m), nothing to see from a missile that is shot down 2 km above the ground.
-static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
+static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & DUST) return m & BITE ? 12 : 7; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
 // A weapon with submunition gets the picture of its impact already when it fires, set to the time of flight (6: picture and sound, no damage). A missile
 // may be shot down on the way or fly a route, and it makes its own impact when it arrives: no picture ahead of it.
 static void __fastcall Soon(DWORD hit, void* edx, DWORD how) { const DWORD ammo = *(DWORD*)hit; const bool missile = ammo && *(DWORD*)(ammo + 0xec) == 5; static bool said; if (missile && !said) { said = true; Log("missile: no impact picture ahead of it\r\n"); } ((void (__fastcall*)(DWORD, void*, DWORD))SOON_FN)(hit, edx, missile ? 0 : how); }
@@ -327,7 +327,7 @@ static void Bursts(int now) {
         const float high = a.at[2] - Ground(a.at);
         // a fast one covers 40000 and more in one step: the last place seen says nothing, the way that was left to its target does
         float left = 1e9f; if (!a.now.move) { const float* to = a.now.p; left = Root((to[0] - a.at[0]) * (to[0] - a.at[0]) + (to[1] - a.at[1]) * (to[1] - a.at[1]) + (to[2] - a.at[2]) * (to[2] - a.at[2])); }
-        const bool there = a.d[2] < 0 && !a.dry && left < a.speed * STEP * (a.fall ? 3.5f : 2.5f); if (there && a.fall && a.ammo && !*(BYTE*)(a.ammo + 0xf9)) { float at_[3] = {a.now.p[0], a.now.p[1], 0}; at_[2] = Ground(at_) + 300; Boom(hits, a.ammo, a.team, a.owner, at_, 0, BURST | BIG | SHIP | RING, 6); } // high explosive: a blast to be seen from afar
+        const bool there = a.d[2] < 0 && !a.dry && left < a.speed * STEP * (a.fall ? 3.5f : 2.5f);
         const bool shot = (a.dry || (!there && !a.home && !(high < 15000 && a.d[2] < -0.3f) && high > 2000)) && a.ammo; static int said; if (++said <= 60) Log("missile %08x is gone, %d high: %s\r\n", a.id, (int)high, a.dry ? "out of fuel, bursts" : there ? "arrived" : shot ? "shot down, bursts" : "its own explosion");
         if (shot) Boom(hits, a.ammo, a.team, a.owner, a.at, 0, a.low ? BURST | SHIP | RING : BURST | BIG | SHIP, 6); // a cruise missile bursts like a rocket, a ballistic one like a ship
         a.id = 0;
@@ -489,7 +489,7 @@ static bool __fastcall Pitch(DWORD turret, void*, float time, float angle, DWORD
 // Which explosion? A missile never got the cluster one, even with ammunition that is marked as submunition (IsSubAmmunition).
 static const DWORD BANG_CALLS[2] = {0xcf8cbdu, 0xcfb267u}, BANG_FN = 0xcfd3b0u;
 static int __cdecl Bang(DWORD hit) {
-    if (*(DWORD*)(hit + 0x50) & SHIP) return *(DWORD*)(hit + 0x50) & RING ? BLAST + 2 : BLAST; if (*(DWORD*)(hit + 0x50) & BURST) return 7; if (*(DWORD*)(hit + 0x50) & POP) return 4; const DWORD ammo = *(DWORD*)hit; const int kind = ((int (__cdecl*)(DWORD))BANG_FN)(hit); return kind >= 5 && kind <= 7 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9) ? 4 : kind;
+    if (*(DWORD*)(hit + 0x50) & SHIP) return *(DWORD*)(hit + 0x50) & RING ? BLAST + 2 : BLAST; if (*(DWORD*)(hit + 0x50) & BURST) return 7; if (*(DWORD*)(hit + 0x50) & DUST) return 3; /* a howitzer shell: earth and dust */ if (*(DWORD*)(hit + 0x50) & POP) return 4; const DWORD ammo = *(DWORD*)hit; const int kind = ((int (__cdecl*)(DWORD))BANG_FN)(hit); return kind >= 5 && kind <= 7 && *(DWORD*)(ammo + 0xec) == 5 && *(BYTE*)(ammo + 0xf9) ? 4 : kind;
 }
 static void __fastcall MissileStep(DWORD m, void* edx) {
     TakeMove();

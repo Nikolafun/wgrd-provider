@@ -184,7 +184,7 @@ static void Lamps(DWORD to) {
     static RainPoint point[LAMPS_SHOWN * LAMP_POINTS]; static unsigned number[LAMPS_SHOWN * LAMP_NUMBERS]; static int turn, said; const float share = LampShare(g_hour); const int count = g_lamp_world == *(DWORD*)WORLD ? g_lamps : 0; RECT r; if (share <= 0 || !count || !g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return;
     const DWORD tool = Tool(); LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; if (!tool) return; if (!Seen(v, eye)) { if (++said <= 3) Log("lights: no camera fits\r\n"); return; }
     turn = (turn + 1) % 24; for (int i = turn; i < count; i += 24) { // is a hill in the way? One light in 24 for every picture, so it takes a moment and goes softly
-        Lamp3& l = g_lamp[i]; const float d = v.away[0] * l.p[0] + v.away[1] * l.p[1] + v.away[2] * l.p[2] + v.away[3]; bool open = true; if (d < 3000) continue;
+        Lamp3& l = g_lamp[i]; const float d = v.away[0] * l.p[0] + v.away[1] * l.p[1] + v.away[2] * l.p[2] + v.away[3]; bool open = TownState(l.p[0], l.p[1]) != 2; /* no lights where the houses are gone */ if (d < 3000 && open) continue;
         for (int k = 1; k < 9 && open; ++k) { const float f = k * k / 81.0f * 0.98f + 0.01f, at[3] = {l.p[0] + (eye[0] - l.p[0]) * f, l.p[1] + (eye[1] - l.p[1]) * f, l.p[2] + (eye[2] - l.p[2]) * f}; if (GroundAt(at) > at[2]) open = false; }
         const int s = l.seen + (open ? 90 : -90); l.seen = (unsigned char)(s < 0 ? 0 : s > 255 ? 255 : s);
     }

@@ -10,7 +10,7 @@ static const DWORD ENTER_CALLS[5] = {0xc87127u, 0xc97e65u, 0xc98d29u, 0xd2738bu,
 static const int WOOD_BEARS = 1, BLOCK_BEARS = 1; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
 static const int SIDE_ = 1024, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2, SCORCHED = 16; /* bushes and single trees are gone, picture only */ static const int BUSH_BEARS = WOOD_BEARS < 24 ? WOOD_BEARS : 24;
 static BYTE g_gone_[SIDE_ * SIDE_], g_worn[SIDE_ * SIDE_]; static WORD g_when[SIDE_ * SIDE_]; /* step / 10 of the last blow */ static bool g_destruct, g_any_gone; static float g_cell0[2], g_cell_, g_gone_box[4]; static volatile int g_gone_n; /* grows with each change */ static DWORD g_wood_keys, g_house_keys, g_bridge_keys, g_drive_keys, g_truth;
-static struct Strike { float x, y, r; int hurt; bool burns; } g_strike[STRIKES]; static int g_strikes, g_blocks_n; static struct Block { int id, worn; bool gone; } g_block[1024];
+static struct Strike { float x, y, r; int hurt; bool burns; DWORD ammo, team, owner; } g_strike[STRIKES]; static int g_strikes, g_blocks_n; static struct Block { int id, worn; bool gone; } g_block[1024];
 static DWORD g_paint[SIDE_ * SIDE_ / 4]; static volatile int g_paint_from, g_paint_to;
 static void Truth(bool on) { g_truth = on ? GetCurrentThreadId() : 0; } // the sight tool keeps its map of the untouched ground in a file
 
@@ -65,7 +65,7 @@ static void Ruin(DWORD db, float x, float y, float r, DWORD state) { // 2: destr
 // What stands in a fallen block (houses, sheds, walls) goes down into the ground and is gone. There are several kinds of models, each with a function that puts one of them into the list of the picture:
 // models, simple pictures of models for the far view, landmarks. All get the place in the world (3 rows of 4, the last of each row is the place, the height is added to that of the ground), so for some seconds
 // it gets a lower one and afterwards nothing is put into the list. Plants stay. Only the picture: it runs on the clock of the computer, the simulation knows nothing of it.
-static const DWORD FILE_VT = 0x19da8bcu, FAR_VT = 0x19d9f04u, FILE_LOAD = 0xf41c30u; static const float SINKS_LATE = 1500, SINKS_MS = 9000, SINKS_BY = 74.286f * 30; static const BYTE BRIDGE = 4, NEAR_FALLEN = 8;
+static const DWORD FILE_VT = 0x19da8bcu, FAR_VT = 0x19d9f04u, FILE_LOAD = 0xf41c30u; static const float SINKS_LATE = 300, SINKS_MS = 3300, SINKS_BY = 74.286f * 30; static const BYTE BRIDGE = 4, NEAR_FALLEN = 8;
 static struct Sink { float at; float box[4]; } g_sink[1024]; static volatile int g_sinks; static std::vector<std::vector<int>> g_fresh; static size_t g_fresh_from; // blocks whose ground is still to be opened for the routes
 static float Exact() { /* milliseconds */ static LARGE_INTEGER f, t0; LARGE_INTEGER t; if (!f.QuadPart) { QueryPerformanceFrequency(&f); QueryPerformanceCounter(&t0); } QueryPerformanceCounter(&t); return (float)((double)(t.QuadPart - t0.QuadPart) * 1000 / (double)f.QuadPart); }
 // One picture is drawn in several passes, all of them must see a house at the same height. So the time is taken once for each picture (see Over).
@@ -135,7 +135,7 @@ static void Gone(int i, BYTE how) {
 }
 static DWORD GroundKey(float x, float y) { const DWORD z = *(DWORD*)0x2026e74u; DWORD key = 0; alignas(16) const float at[4] = {x, y, 0, 0}; if (z) ((DWORD (__fastcall*)(DWORD, void*, DWORD*, const float*, DWORD))POINT_FN)(z, nullptr, &key, at, ~0u); return key; }
 // The game lists whole squads (companies) in a block, not single units.
-static void Collapse(int id, float x, float y) {
+static void Dust(const std::vector<int>& down); static void Collapse(int id, float x, float y) {
     Mark(2); std::vector<int> down; int cells = 0, squads = 0; const int cx = (int)((x - g_cell0[0]) / g_cell_), cy = (int)((y - g_cell0[1]) / g_cell_), R_ = 45;
     for (int j = cy - R_; j <= cy + R_; ++j) for (int i = cx - R_; i <= cx + R_; ++i) if (i >= 0 && j >= 0 && i < SIDE_ && j < SIDE_) {
         static const float SPOT_[5][2] = {{0.5f, 0.5f}, {0.15f, 0.15f}, {0.85f, 0.15f}, {0.15f, 0.85f}, {0.85f, 0.85f}}; for (auto& e : SPOT_) if (District(g_cell0[0] + (i + e[0]) * g_cell_, g_cell0[1] + (j + e[1]) * g_cell_) == id) { if (!(g_gone_[j * SIDE_ + i] & FALLEN)) down.push_back(j * SIDE_ + i); Gone(j * SIDE_ + i, FALLEN); ++cells; break; }
@@ -145,7 +145,7 @@ static void Collapse(int id, float x, float y) {
             const float u = g_cell0[0] + c % SIDE_ * g_cell_, v = g_cell0[1] + c / SIDE_ * g_cell_, e = g_cell_; if (u - e < q.box[0]) q.box[0] = u - e; if (v - e < q.box[1]) q.box[1] = v - e; if (u + 2 * e > q.box[2]) q.box[2] = u + 2 * e; if (v + 2 * e > q.box[3]) q.box[3] = v + 2 * e;
             for (int j = c / SIDE_ - 1; j <= c / SIDE_ + 1; ++j) for (int i = c % SIDE_ - 1; i <= c % SIDE_ + 1; ++i) if (i >= 0 && j >= 0 && i < SIDE_ && j < SIDE_) { BYTE& f = g_gone_[j * SIDE_ + i]; if (f & NEAR_FALLEN) continue; f |= NEAR_FALLEN; for (int k = 0; k < 9; ++k) if (GroundKey(g_cell0[0] + (i + 0.17f + 0.33f * (k % 3)) * g_cell_, g_cell0[1] + (j + 0.17f + 0.33f * (k / 3)) * g_cell_) & g_bridge_keys) f |= BRIDGE; }
         }
-        g_sinks = g_sinks + 1; g_fresh.push_back(down);
+        g_sinks = g_sinks + 1; g_fresh.push_back(down); Dust(down);
     }
     const DWORD list = ((DWORD (__fastcall*)(DWORD, void*, int))0xda5d30u)(*(DWORD*)DISTRICTS, nullptr, id); DWORD who[8]; int n = 0; if (list) for (DWORD k = 0; k < *(DWORD*)(list + 0xc) && n < 8; ++k) who[n++] = (*(DWORD**)(list + 8))[k];
     int inside = 0; for (int k = 0; k < n; ++k) for (int e = 0, all = Inside(who[k], 0, nullptr); e < all; ++e, ++inside) if (DWORD u = ~0u; Inside(who[k], e, &u)) if (const DWORD m = Both(0x38, u); m && *(DWORD*)m == 0x19b5b08u) { // half of the full strength, but never the last man
@@ -155,14 +155,20 @@ static void Collapse(int id, float x, float y) {
     for (int k = 0; k < n; ++k) WalkOut(who[k], id, *(int*)(*(DWORD*)CLOCK + 0xd0));
     static int said; if (++said <= 200) Log("destruct: town block %d is down at %d %d, %d fields, %d of %d units in %d squads inside hurt\r\n", id, (int)x, (int)y, cells, squads, inside, n);
 }
+// While the houses go down earth and dust fly up between them: pictures and sounds of the game's own list of explosions, without damage, the same on every computer.
+static const Strike* g_by; static void Dust(const std::vector<int>& down) {
+    const DWORD hits = *(DWORD*)HITS; if (!g_by || !hits) return; static int step, spent; const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); if (now != step) { step = now; spent = 0; } // a carpet of bombs takes many blocks at once: not more than 40 in one step
+    std::vector<int> house; for (int c : down) { const float x = g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, y = g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_; if (GroundKey(x, y) & g_house_keys) house.push_back(c); } const std::vector<int>& from = house.size() > 3 ? house : down; const int n = (int)from.size(), most = n < 12 ? n : 12;
+    for (int k = 0; k < most && spent < 40; ++k, ++spent) { const int c = from[(k * 7 % most) * n / most]; float at[3] = {g_cell0[0] + (c % SIDE_ + 0.5f) * g_cell_, g_cell0[1] + (c / SIDE_ + 0.5f) * g_cell_, 0}; at[2] = Ground(at) + 150; Boom(hits, g_by->ammo, g_by->team, g_by->owner, at, 0.1f + 0.2f * k, DUST, k % 5 ? 2 : 6); }
+}
 // Called for each explosion of the simulation. Only written down here; what follows from it is worked out in Destruct().
-static void Struck(DWORD ammo, const float* at, DWORD how) {
+static void Struck(DWORD ammo, const float* at, DWORD how, DWORD team, DWORD owner) {
     if (!g_destruct || !ammo || !(how & 1) || *(BYTE*)(ammo + 0xf9) || *(int*)(ammo + 0xe8) != 3 || g_strikes >= STRIKES) return; // without submunition, high explosive
     const int kind = *(int*)(ammo + 0xec); const float hurt = *(float*)(ammo + 0xac), wide = *(float*)(ammo + 0xa8); const bool burns = *(DWORD*)(ammo + 0x110) && *(float*)(ammo + 0x114) >= 1 && wide >= 8000;
     if (!burns && !(hurt >= 8 || (hurt >= 3.5f && (kind == 1 || kind == 4 || kind == 5)))) return; if (!(wide >= 2500 && wide < 60000)) return; // tank guns and autocannons do nothing
     // A missile against the ground (Luna, ATACMS, Kh-35) is so fast that the game lets it go off up to one step before it is down, often more than 12 m high: that counts as a hit on the ground too, and its big warhead counts ten times
     const bool rocket = kind == 5 && *(BYTE*)(ammo + 0xf1); const float high = at[2] - Ground(at); if (rocket) { static int told; if (++told <= 60) Log("destruct: missile hits at %d %d, %d high, %d wide\r\n", (int)at[0], (int)at[1], (int)high, (int)wide); }
-    if (high > (rocket ? 25000 : 2500)) return; g_strike[g_strikes++] = {at[0], at[1], wide, burns ? 12 : (int)(hurt * (rocket ? 40 : 4) + 0.5f), burns}; // others in the air: a missile against planes
+    if (high > (rocket ? 25000 : 2500)) return; g_strike[g_strikes++] = {at[0], at[1], wide, burns ? 12 : (int)(hurt * (rocket ? 40 : 4) + 0.5f), burns, ammo, team, owner}; // others in the air: a missile against planes
 }
 static DWORD GroundKind(DWORD all, DWORD key) { // as 0xab06f0, but that one crashes when the map does not know the kind
     DWORD h = (key ^ 0xdeadbeefu) + (key << 4); h ^= h >> 10; h = (h + (h >> 24)) * 0x81u; h ^= h >> 13; DWORD node = 0, v = 0; ((void (__fastcall*)(DWORD, void*, const DWORD*, DWORD, DWORD*))0x4dc2d0u)(all + 0x14, nullptr, &key, h, &node); return node && Rd(node + 4, &v, 4) ? v : 0;
@@ -213,7 +219,7 @@ static void Destruct() {
         }
         static const float RING9[9][2] = {{0, 0}, {1, 0}, {0.7f, 0.7f}, {0, 1}, {-0.7f, 0.7f}, {-1, 0}, {-0.7f, -0.7f}, {0, -1}, {0.7f, -0.7f}}; int met[9], mets = 0; for (int k = 0; k < 9; ++k) {
             const float x = h.x + RING9[k][0] * h.r * BLOCK_REACH, y = h.y + RING9[k][1] * h.r * BLOCK_REACH; const int id = District(x, y); if (id < 0) continue; bool had = false; for (int e = 0; e < mets; ++e) had = had || met[e] == id; if (had) continue; met[mets++] = id;
-            Block* q = BlockOf(id, true); if (!q || q->gone) continue; q->worn += k ? h.hurt / 2 : h.hurt; static int said; if (++said <= 300) Log("destruct: town block %d hit, %d of %d\r\n", id, q->worn, BLOCK_BEARS); if (q->worn >= BLOCK_BEARS) { q->gone = true; Collapse(id, x, y); }
+            Block* q = BlockOf(id, true); if (!q || q->gone) continue; q->worn += k ? h.hurt / 2 : h.hurt; static int said; if (++said <= 300) Log("destruct: town block %d hit, %d of %d\r\n", id, q->worn, BLOCK_BEARS); if (q->worn >= BLOCK_BEARS) { q->gone = true; g_by = &h; Collapse(id, x, y); g_by = nullptr; }
         }
         static int told; if (bald && ++told <= 200) Log("destruct: %d fields of wood gone at %d %d%s\r\n", bald, (int)h.x, (int)h.y, h.burns ? ", burnt" : "");
     }

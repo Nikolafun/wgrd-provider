@@ -1,4 +1,4 @@
-# WGRD provider 0.72.10-test
+# WGRD provider 0.72.11-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -70,7 +70,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    a2a30a12d45067872425c0a178ed519d9df948185321432bf1ea03d6f0c7bb74
+    267f0706f60cb9427f7ea5fdc606095d066e67266f2e581bec064accc87407d0
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -219,9 +219,11 @@ Everything the simulation remembers in this DLL belongs to one battle. `Battle()
 
 Every five seconds `Record` (src/command.cpp) writes the places of all units into `wgrd_sync.bin` next to the game; the file of the start before is `wgrd_sync.previous.bin`. All numbers are 32 bits. A battle begins with `SYNC`, 0, battle, step; then come blocks `STEP`, count, step, sum over all places, and for each unit its network number, x and y (floats). Two players' files show the first step and the unit where their battles part. Nothing is sent, and the files may be deleted.
 
+A block that falls throws up earth and dust between its houses (`Dust`, pictures and sounds only). Lights go out where the houses are gone.
+
 ### Unit card
 
-`src/card.cpp`: artillery (`ProjectileType` 1 with `TirIndirect`: rockets, howitzers, mortars) shows its reload time (`TempsEntreDeuxSalves`) where the game puts the rate of fire, as missiles do. The dispersion of a missile is `DispersionAtMaxRange` in metres.
+`src/card.cpp`: artillery (`ProjectileType` 1 with `TirIndirect`: rockets, howitzers, mortars) shows its reload time (`TempsEntreDeuxSalves`) where the game puts the rate of fire, as missiles do. Its empty rows are left out, instead there are the smallest range (`PorteeMinimale`), the time to aim (`TempsDeVisee`), the salvo (`NbTirParSalves`, `TempsEntreDeuxTirs`) and its price in supplies (`SupplyCost`). The dispersion of a missile is `DispersionAtMaxRange` in metres.
 
 ### Line of sight
 
