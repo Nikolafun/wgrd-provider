@@ -1,4 +1,4 @@
-# WGRD provider 0.68.1-test
+# WGRD provider 0.68.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -45,7 +45,7 @@ Without the extension, or without such objects, the DLL uses tags instead. A uni
 | `3.2.2` | number of options in the three lists, 1 to 8 each (a list with 1 option has no pieces in the picture), at most 64 units together |
 | `2.0.1` | the options of this unit, counted from 0. `old` marks a unit that only counts as a variant in older decks |
 
-Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown.
+Combinations may be missing, but `0.0.0` must exist. A list with only one possible option for the choices above it is not shown, unless that is not its first option: then the row stays as it is, and a pick there changes the lists above.
 Two units with the same options, or different list sizes inside one menu, switch the menu off. The log names it.
 
 The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can
@@ -59,7 +59,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    219514aae11b921152e4ef08d5e11ad90fdc5abe4fead69a85f84176e7647b59
+    6542bac702100d43c5489e584a007ce5079de356b6231114b3fe55588c00cb0b
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -218,7 +218,7 @@ The keys of the tools stand in the game's own list of keys (options, controls), 
 
 ### Cards of a deck
 
-In the deck a card can be pulled to another place in its row (src/drag.h): the DLL changes the order in the list of the open deck and raises its counter, as the game does after a change. A green bar shows the place.
+In the deck a card can be pulled to another place in its row (src/drag.h), while the deck is built and in the overview of the deck: the DLL changes the order in the list of the open deck and raises its counter, as the game does after a change. A green bar shows the place.
 
 ### No rout
 

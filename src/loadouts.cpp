@@ -4,7 +4,7 @@
 //     T-80UM #menu 1 3.2.2 2.0.1
 // = menu 1, three lists with 3, 2 and 2 options, this unit is option 2 / 0 / 1. "old" instead of the options marks a unit
 // that only counts as a variant in older decks. Combinations may be missing: a list with only one possible option for the
-// choices above it is not shown. No unit, name or price is known to this DLL.
+// choices above it is not shown while that is its first option. No unit, name or price is known to this DLL.
 // Changes in the running game: three function pointers, two compare spots, three calls to the list filter and one call to
 // the list builder. With no tagged units in the game all of them behave like the original code.
 #include "common.h"
@@ -229,7 +229,7 @@ static UINT g_msg; static bool Chosen(Spot& s, int w);
 static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
     MSG* m = (MSG*)l; if (code == HC_ACTION && w == PM_REMOVE) WeatherPump();
     if (code == HC_ACTION && w == PM_REMOVE && KeyPressed(*m)) m->message = WM_NULL;
-    if (code == HC_ACTION && w == PM_REMOVE && m->message >= WM_MOUSEMOVE && m->message <= WM_LBUTTONUP) DragCard(*m);
+    if (code == HC_ACTION && w == PM_REMOVE && g_drop_msg && m->message == g_drop_msg && m->hwnd == nullptr) DropCard();
     if (code == HC_ACTION && w == PM_REMOVE && (m->message == WM_MOUSEWHEEL || m->message == WM_LBUTTONDOWN)) { POINT p; if (GetCursorPos(&p) && ScreenToClient(m->hwnd, &p) && (m->message == WM_LBUTTONDOWN ? TurnClick(p) : Turn(p, (short)HIWORD(m->wParam) < 0 ? 1 : -1))) m->message = WM_NULL; }
     if (code == HC_ACTION && w == PM_REMOVE && m->message == g_msg && m->hwnd == nullptr) {
         int menu = (int)m->lParam, k = (int)m->wParam, w = -1; Spot now; DWORD vt;
@@ -335,6 +335,9 @@ static bool Choice(const Menu& e, int k, int list) { // more than one option of 
     }
     return false;
 }
+static bool Shown(const Menu& e, int k, int list) { // a list with a choice; also one that the lists above it hold at something else than its first option, so that the player sees what he got. A pick there changes the lists above
+    return e.list[list].count > 1 && (Option(e, k, list) > 0 || Choice(e, k, list));
+}
 static int Pick(const Menu& e, int k, int list, int option) { // the unit with this option that is closest to unit k, earlier lists first
     int best = -1, most = -1;
     for (int i = 0; i < e.count; ++i) if (e.unit[i] && Option(e, i, list) == option) {
@@ -345,7 +348,7 @@ static int Pick(const Menu& e, int k, int list, int option) { // the unit with t
 }
 // Looks of a clickable place, like the game's own buttons: normal, under the mouse, just pressed.
 static int Place(const Menu& e, int k, double x, double y, int open) { // clickable place at panel position x, y, or -1
-    if (x >= 0 && x < 538 && y >= 24 && y < e.list[1].top - 32) { int row = (int)((y - 24) / 26); return Choice(e, k, row + 1) ? row : -1; }
+    if (x >= 0 && x < 538 && y >= 24 && y < e.list[1].top - 32) { int row = (int)((y - 24) / 26); return Shown(e, k, row + 1) ? row : -1; }
     if (!open || x < 107 || x >= 538 || y < e.list[open].top) return -1;
     int i = (int)((y - e.list[open].top) / 45), at = 3; if (i >= e.list[open].count) return -1;
     for (int l = 1; l < open; ++l) at += e.list[l].count;
@@ -369,7 +372,7 @@ static bool Visible(const View& v, const Menu& e, int i, int k, int open) {
     int place = 3;
     for (int list = 1; list <= 3; place += e.list[list++].count) {
         const List& l = e.list[list]; const int now = Option(e, k, list), n = l.count; if (n < 2) continue;
-        if (i >= l.row && i < l.row + 3 * n) { int look = v.hit == list - 1 ? 2 : v.over == list - 1 || open == list; return (i - l.row) % n == now && (i - l.row) / n == look && Choice(e, k, list); }
+        if (i >= l.row && i < l.row + 3 * n) { int look = v.hit == list - 1 ? 2 : v.over == list - 1 || open == list; return (i - l.row) % n == now && (i - l.row) / n == look && Shown(e, k, list); }
         if (i == l.title) return open == list;
         int j = i - l.title - 1; if (j < 0 || j >= 3 * n) continue;
         const int o = j % n, look = o == now || v.hit == place + o ? 1 : v.over == place + o ? 2 : 0; return open == list && j / n == look;
@@ -378,7 +381,7 @@ static bool Visible(const View& v, const Menu& e, int i, int k, int open) {
 }
 // The names in a picture that several menus of a coalition share, six for each: chosen name of the first and the second option, then each option light and dark.
 static bool Named(const View& v, const Menu& e, int j, int k, int open) {
-    const int now = Option(e, k, 1); if (j < 2) return j == now && v.hit != 0 && Choice(e, k, 1);
+    const int now = Option(e, k, 1); if (j < 2) return j == now && v.hit != 0 && Shown(e, k, 1);
     const int o = (j - 2) / 2; return open == 1 && (o == now || v.hit == 3 + o) == ((j - 2) % 2 == 1);
 }
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
@@ -414,7 +417,7 @@ static bool ClickIn(int w, POINT p, Spot& s) {
     LONG place = Place(e, s.option, x, y, v.open); if (place >= 0) InterlockedExchange(&v.pressed, place + 1);
     if (x >= 0 && x < 538 && y >= 0 && y < e.list[1].top - 32) { // the menu itself, one row per list
         int row = (int)((y - 24) / 26); LONG was = v.open;
-        v.open = y < 24 || row > 2 || !Choice(e, s.option, row + 1) ? 0 : was == row + 1 ? 0 : row + 1; return false;
+        v.open = y < 24 || row > 2 || !Shown(e, s.option, row + 1) ? 0 : was == row + 1 ? 0 : row + 1; return false;
     }
     LONG open = v.open; v.last = 0; v.open = 0;
     if (!open || x < 107 || x >= 538) return false;
