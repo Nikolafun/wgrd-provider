@@ -1,7 +1,7 @@
 // Parachutes, drawn as shaded triangles in screen pixels with the same tool as the rain. No game code in here: the preview draws the same ones.
 // A squad comes down as five soldiers under round canopies, a vehicle as one block with tracks and a turret under a cluster of five. Picture only: where a unit lands is worked out in drop.h.
 #pragma once
-struct ChuteRow { float from[3], to[3], hx, hy; int step; unsigned char big, seed; }; // the door of the plane, the place on the ground, the way of the plane, the step of the jump
+struct ChuteRow { float from[3], to[3], hx, hy; int step, dive; unsigned char big, seed; }; // the door of the plane, the place on the ground, the way of the plane, the step of the jump, the steps of free fall before the canopy opens
 static const int CHUTES = 48, CHUTE_POINTS = 30000, CHUTE_FALL = 60; static const float CHUTE_METRE = 215; // models: 215 units are a metre
 struct ChutePen { RainPoint* p; unsigned* n; int points, numbers; const LampView* v; float light; };
 static bool ChuteAt(const ChutePen& c, const float* a, float* s) {
@@ -42,12 +42,12 @@ static void ChuteBox(ChutePen& c, const float* at, float hx, float hy, float x0,
 }
 static float ChuteWave(float x) { x -= (int)x; return RainWave(x); }
 static void ChuteOne(ChutePen& c, const ChuteRow& r, float steps) { // steps since the jump, with parts
-    const float t = steps / CHUTE_FALL; if (t < 0 || t > 1.09f) return; const float sec = steps * 0.2f, down = t < 1 ? t : 1, M = CHUTE_METRE; static const float WHITE[3] = {226, 222, 204}, GREEN[3] = {150, 152, 112}, CLOTH[3] = {92, 98, 66}, STEEL[3] = {140, 146, 106}, DARK[3] = {74, 74, 64};
-    float open = (sec - 0.9f) / 1.3f; if (open < 0) open = 0; if (open > 1) open = 1; open = open * open * (3 - 2 * open); const float gone = t > 1 ? (t - 1) / 0.09f : 0, alpha = gone > 0.3f ? (1 - gone) / 0.7f : 1; float early = sec / 2.2f; if (early > 1) early = 1; const float slide = early * (2 - early); // thrown forward first, then straight down
+    const float all = steps * 0.2f; steps -= r.dive; const bool free_ = steps < 0; if (all < 0) return; const float t = free_ ? 0 : steps / CHUTE_FALL; if (t > 1.09f) return; const float sec = free_ ? 0 : steps * 0.2f, down = t < 1 ? t : 1, high = r.from[2], opens = r.dive ? r.to[2] + 15000 : high, M = CHUTE_METRE; static const float WHITE[3] = {226, 222, 204}, GREEN[3] = {150, 152, 112}, CLOTH[3] = {92, 98, 66}, STEEL[3] = {140, 146, 106}, DARK[3] = {74, 74, 64};
+    float open = (sec - 0.9f) / 1.3f; if (open < 0) open = 0; if (open > 1) open = 1; open = open * open * (3 - 2 * open); const float gone = t > 1 ? (t - 1) / 0.09f : 0, alpha = gone > 0.3f ? (1 - gone) / 0.7f : 1; float early = all / 2.2f; if (early > 1) early = 1; const float slide = early * (2 - early); // thrown forward first, then straight down
     const int men = r.big ? 1 : 5; for (int i = 0; i < men; ++i) {
-        const float odd = ((r.seed * 37 + i * 91) % 64) / 64.0f, sway = ChuteWave(sec * 0.21f + odd) * (1 - gone), sway2 = ChuteWave(sec * 0.17f + odd * 3); float late = men > 1 ? i * 0.35f : 0; const float s2 = sec - late; if (s2 < 0) continue;
+        const float odd = ((r.seed * 37 + i * 91) % 64) / 64.0f, sway = ChuteWave(all * 0.21f + odd) * (1 - gone), sway2 = ChuteWave(all * 0.17f + odd * 3); float late = men > 1 ? i * 0.35f : 0; if (all - late < 0) continue;
         const float a = (odd + i) * 1.2566f, ring = men > 1 ? (i ? 11.0f : 0) * M * slide : 0, ox = CHUTE_RING[(i * 5 + r.seed) % 12][0] * ring, oy = CHUTE_RING[(i * 5 + r.seed) % 12][1] * ring; (void)a;
-        const float ground = r.to[2], z = r.from[2] - (r.from[2] - ground) * down; const float load[3] = {r.from[0] + (r.to[0] - r.from[0]) * slide + ox + sway * 0.7f * M, r.from[1] + (r.to[1] - r.from[1]) * slide + oy + sway2 * 0.7f * M, (z < ground ? ground : z) + (men > 1 ? (odd * 9 * (1 - down)) * M : 0)};
+        const float ground = r.to[2], z = free_ ? high - (high - opens) * all / (r.dive * 0.2f) : opens - (opens - ground) * down; const float load[3] = {r.from[0] + (r.to[0] - r.from[0]) * slide + ox + sway * 0.7f * M, r.from[1] + (r.to[1] - r.from[1]) * slide + oy + sway2 * 0.7f * M, (z < ground ? ground : z) + (men > 1 ? (odd * 9 * (1 - down)) * M : 0)};
         const float sink = 1 - gone; // on the ground the canopy falls together
         if (r.big) {
             static const float P[5][2] = {{0, 0}, {1, 0.1f}, {-0.2f, 1}, {-1, -0.1f}, {0.2f, -1}}; const float hang[3] = {load[0], load[1], load[2] + 2.9f * M}; const float radius = (1.2f + 5.0f * open) * M;
@@ -62,6 +62,6 @@ static void ChuteOne(ChutePen& c, const ChuteRow& r, float steps) { // steps sin
     }
 }
 static int ChuteBuild(const ChuteRow* row, int rows, const LampView& v, float now, float light, RainPoint* p, unsigned* n, int& numbers) { // now: step of the battle, with parts. Returns the points
-    ChutePen c = {p, n, 0, 0, &v, light}; int order[CHUTES]; float d[CHUTES]; int k = 0; for (int i = 0; i < rows && k < CHUTES; ++i) { const float a = now - row[i].step; if (a < 0 || a > CHUTE_FALL * 1.09f) continue; d[i] = v.away[0] * row[i].to[0] + v.away[1] * row[i].to[1] + v.away[2] * row[i].to[2] + v.away[3]; order[k++] = i; }
+    ChutePen c = {p, n, 0, 0, &v, light}; int order[CHUTES]; float d[CHUTES]; int k = 0; for (int i = 0; i < rows && k < CHUTES; ++i) { const float a = now - row[i].step; if (a < 0 || a > row[i].dive + CHUTE_FALL * 1.09f) continue; d[i] = v.away[0] * row[i].to[0] + v.away[1] * row[i].to[1] + v.away[2] * row[i].to[2] + v.away[3]; order[k++] = i; }
     for (int i = 1; i < k; ++i) for (int j = i; j && d[order[j]] > d[order[j - 1]]; --j) { const int q = order[j]; order[j] = order[j - 1]; order[j - 1] = q; } for (int i = 0; i < k; ++i) ChuteOne(c, row[order[i]], now - row[order[i]].step); numbers = c.numbers; return c.points;
 }

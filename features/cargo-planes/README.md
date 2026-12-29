@@ -9,6 +9,7 @@ Transport planes that take off, land on fields or roads, and carry several units
 - They roll, circle and land instead of hovering.
 - The label shows what is inside.
 - An arrow shows the landing direction.
+- They fly high unless the altitude button brings them down.
 - Airborne squads and light vehicles jump out of a flying plane with parachutes. Their cards have a small parachute.
 
 ## How to use it
@@ -74,7 +75,7 @@ A number behind a `plane` line is the room of that plane; without it `slots` cou
 
 ### Paradrop
 
-`drop <unit> <unit> ...` in cargo.txt names who may jump. The order travels like the one for unloading, with another number in its second point (`JUMP`), and no order to land follows it. The plane goes low and slow over the place, and one unit
-leaves every 0.4 s, vehicles first. For the game a unit that has jumped stays inside for 60 steps (12 s); then the game's own two functions for unloading put it on its place. If the plane is lost before, it comes out at once.
+`drop <unit> <unit> ...` in cargo.txt names who may jump. The order travels like the one for unloading, with another number in its second point (`JUMP`), and no order to land follows it. The plane slows down over the place, high or low, and one unit
+leaves every 0.4 s, vehicles first. From high up they fall free first and the parachutes open 200 m above the ground. For the game a unit that has jumped stays inside for 60 steps (12 s) and the free fall; then the game's own two functions for unloading put it on its place. If the plane is lost before, it comes out at once.
 A squad inside a vehicle gets a parachute of its own and lands next to it. What may not jump stays inside until the plane lands.
 The parachutes are drawn as triangles over the landscape, from the list of jumps; nothing goes back into the battle. Tested with the game's own functions on emulated memory.

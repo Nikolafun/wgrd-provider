@@ -34,8 +34,11 @@ static DWORD Unit(DWORD id) { return ((DWORD (__fastcall*)(DWORD*, void*))0xb006
 static DWORD Player(DWORD unit) { return ((DWORD (__fastcall*)(DWORD, void*))0xb00700u)(unit + 0x24, nullptr); }
 static int Side(DWORD player) { return player ? ((int (__fastcall*)(DWORD, void*))0xb79a10u)(player, nullptr) : -1; }
 static float Ground(const float* at) { return ((float (__fastcall*)(DWORD, void*, const float*, DWORD))0xbb0ec0u)(*(DWORD*)WORLD, nullptr, at, 0); }
+static bool Armed(DWORD unit) { // has it a weapon at all? A command vehicle without one raises nobody and holds no zone while it drives
+    const DWORD n = *(DWORD*)(unit + 0x30) & 0x7ffffff, *list = *(const DWORD**)(unit + 0x34); for (DWORD k = 0; list && k < n && k < 128; ++k) if (const DWORD m = list[2 * k + 1]; m && *(DWORD*)m == 0x19bf3a8u) return true; return false;
+}
 static bool Named(DWORD unit) { // is this one of the units from the mod's NDF data, or from the data file (AliasName, plain text)?
-    DWORD d = *(DWORD*)(unit + 0xdc); if (!d || *(DWORD*)d != UNIT_VT) return false; for (int i = 0; i < g_units; ++i) if (g_unit[i] == d) return true; DWORD s = *(DWORD*)(d + 0x68); if (!s) return false;
+    if (!Armed(unit)) return false; DWORD d = *(DWORD*)(unit + 0xdc); if (!d || *(DWORD*)d != UNIT_VT) return false; for (int i = 0; i < g_units; ++i) if (g_unit[i] == d) return true; DWORD s = *(DWORD*)(d + 0x68); if (!s) return false;
     DWORD n = *(DWORD*)(s + 0x1c); const wchar_t* t = *(DWORD*)(s + 0x20) >= 8 ? *(const wchar_t**)(s + 0xc) : (const wchar_t*)(s + 0xc);
     for (int i = 0; i < g_names; ++i) { DWORD k = 0; while (k < n && g_name[i][k] && t[k] == (wchar_t)g_name[i][k]) ++k; if (!g_name[i][k] && (k == n || t[k] == L' ')) return true; } return false;
 }

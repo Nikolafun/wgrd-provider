@@ -283,7 +283,7 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
         const Course* c = Find(end[0], end[1]); const bool other = p.nx != end[0] || p.ny != end[1];
         if (other || (c && c->stamp > p.stamp)) { // new target: how would the plane land there? Worked out on every computer, shown only to the player who asked.
             Plane q = p; float lx = end[0] - x, ly = end[1] - y, l = Root(lx * lx + ly * ly); if (l > 1) { q.hx = lx / l; q.hy = ly / l; } q.tx = p.nx = end[0]; q.ty = p.ny = end[1]; PickLanding(q, o, end[0] - q.hx * REACHED, end[1] - q.hy * REACHED); p.vx = q.dx; p.vy = q.dy;
-            p.chosen = c && (c->dx || c->dy); p.stamp = g_stamp; p.landing = c && !c->drop && *(int*)(*(DWORD*)CLOCK + 0xd0) - c->at < 150; p.drop = c && c->drop; p.jumping = false; if (p.drop) p.high = false; if (p.chosen) { p.vx = c->dx; p.vy = c->dy; Say(p, o, "direction chosen by the player"); }
+            p.chosen = c && (c->dx || c->dy); p.stamp = g_stamp; p.landing = c && !c->drop && *(int*)(*(DWORD*)CLOCK + 0xd0) - c->at < 150; p.drop = c && c->drop; p.jumping = false; if (p.chosen) { p.vx = c->dx; p.vy = c->dy; Say(p, o, "direction chosen by the player"); }
         }
         if (p.drop) { // paradrop: low and slowly over the place
             const float wx = end[0] - x, wy = end[1] - y; t->done = 0; p.circling = p.goal = false; if (Jump_(p, x, y, At(o, 0x17c), end)) { Steer(p, o, p.hx, p.hy, false, TURN); Fly(p, o, SLOW, 0, false, 0.25f); return; }
@@ -444,7 +444,7 @@ static void NewBattle(); static Plane* Get(DWORD o, bool& fresh) {
     for (auto& p : P) { if (p.o == o && p.unit == unit && now >= p.seen && now - p.seen < 20 && Abs(At(o, 0x174) - p.at[0]) + Abs(At(o, 0x178) - p.at[1]) + Abs(At(o, 0x17c) - p.at[2]) < 3000) { p.seen = now; return &p; } if (p.o == o) p.o = 0; }
     for (auto& p : P) if (!p.o || p.seen > now || now - p.seen > 100) { spare = &p; break; }
     memset(spare, 0, sizeof *spare); spare->o = o; spare->unit = unit; spare->seen = now; fresh = true;
-    spare->fresh = !known; return spare; // fresh: it has just come into the battle
+    spare->fresh = !known; spare->high = true; return spare; // fresh: it has just come into the battle
 }
 typedef void (__fastcall *StepFn)(DWORD o, void* edx);
 static DWORD g_step; // the movement step without our planes: the game's function, or the one the extension put in its place

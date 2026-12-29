@@ -3,7 +3,7 @@
 // Who has jumped stays inside for the game until its parachute (a picture only) is down, FALL steps later. Then the game's own code for unloading puts it there. If the plane is lost before,
 // it comes out at once. A squad never jumps inside its vehicle: it gets its own parachute, right after the vehicle, and walks to it on the ground.
 // Simulation step only, with the same values on every computer. The order itself carries the wish to jump (JUMP instead of MARK, see Exec), so nothing is asked from the interface here.
-static const int FALL_ = 60, NEXT_ = 2; static const float THROWN = 3000; // 12 s from 200 m, 0.4 s between two
+static const int FALL_ = 60, NEXT_ = 2; static const float THROWN = 3000, OPEN_AT = 15000, DIVE = 1500; // from higher up they fall free down to 200 m, 1500 in each step, and only then the parachutes open // 12 s from 200 m, 0.4 s between two
 static struct Fall { DWORD load, name, in; /* a company, what carries it (a unit) */ int at; float x, y; } g_fall[64]; static int g_falls;
 static bool Falling(DWORD company) { for (int i = 0; i < g_falls; ++i) if (g_fall[i].load == company) return true; return false; }
 static bool Jumper(DWORD id) { // may it jump? All that is inside it has to jump, too
@@ -37,7 +37,7 @@ static void Rescue(DWORD id) { // its plane is lost: who is outside already come
 }
 static void Out(DWORD unit, DWORD in, const float* at, float hx, float hy, int now, int late) { // one parachute
     if (g_falls >= 64) return; const DWORD c = CompanyOf(unit), u = UnitAt(unit); if (c == ~0u || !u) return; const bool foot = ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1; const float far_ = THROWN - 6000.0f * late; float p[3] = {at[0] + hx * far_, at[1] + hy * far_, at[2]};
-    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, !foot); if (++g_said <= 500) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
+    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float over = p[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_fall[g_falls - 1].at += dive; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, !foot, dive); if (++g_said <= 500) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
     DWORD l[8]; for (int i = 0, n = Loads(unit, l, 8); i < n; ++i) Out(l[i], unit, p, hx, hy, now, late + 1 + i); // the squad of the vehicle, behind it
 }
 // The run over the place. True as long as the plane has to fly straight on.

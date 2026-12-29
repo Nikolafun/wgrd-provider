@@ -362,7 +362,7 @@ static ChuteRow g_chute[CHUTES]; static volatile LONG g_chutes; static DWORD g_c
 static void Canopies(DWORD to) {
     const LONG count = g_chutes; if (!count || g_chute_world != *(DWORD*)WORLD) return; const int step = *(int*)(*(DWORD*)CLOCK + 0xd0); static int was, said; static DWORD since; static float each = 200; const DWORD now = GetTickCount();
     if (step != was) { if (step == was + 1 && now - since < 1000) each += ((now - since) - each) * 0.2f; was = step; since = now; } float part = (now - since) / (each < 20 ? 20 : each); if (part > 1) part = 1; // between two steps of the battle; stands still in a pause
-    bool any = false; ChuteRow row[CHUTES]; memcpy(row, g_chute, sizeof row); const int rows = count < CHUTES ? count : CHUTES; for (int i = 0; i < rows; ++i) any = any || (step >= row[i].step && step - row[i].step <= CHUTE_FALL + 8); if (!any) return;
+    bool any = false; ChuteRow row[CHUTES]; memcpy(row, g_chute, sizeof row); const int rows = count < CHUTES ? count : CHUTES; for (int i = 0; i < rows; ++i) any = any || (step >= row[i].step && step - row[i].step <= CHUTE_FALL + row[i].dive + 8); if (!any) return;
     RECT r; if (!g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) { if (++said <= 3) Log("parachutes: no camera fits\r\n"); return; }
     const float day = g_hour < 5 || g_hour > 21 ? 0 : g_hour < 7 ? (g_hour - 5) / 2 : g_hour > 19 ? (21 - g_hour) / 2 : 1; static RainPoint point[CHUTE_POINTS]; static unsigned number[CHUTE_POINTS * 3]; int numbers; static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a);
     const int points = ChuteBuild(row, rows, v, step + part - 1, (0.3f + 0.7f * day) * (1 - 0.2f * g_cloud), point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers); QueryPerformanceCounter(&b);
@@ -384,8 +384,8 @@ static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect
 void RainDraw(DWORD to) { // the older way, with the name labels: only if the one above does not draw
     if (!Ready() || !to || !g_fresh || GetTickCount() - g_overlay_at < 1000) return; static int said; if (++said == 1) Log("overlay: with the name labels\r\n"); g_fresh = false; Overlay(to);
 }
-void Chute(const float* from, const float* to, float hx, float hy, bool big) { // simulation thread
-    if (g_chute_world != *(DWORD*)WORLD) { g_chutes = 0; g_chute_world = *(DWORD*)WORLD; } const LONG n = g_chutes; ChuteRow& c = g_chute[n % CHUTES]; c.step = 0x7fffffff; memcpy(c.from, from, 12); memcpy(c.to, to, 12); c.hx = hx; c.hy = hy; c.big = big; c.seed = (unsigned char)(n * 7 + 3); MemoryBarrier(); c.step = *(int*)(*(DWORD*)CLOCK + 0xd0); InterlockedIncrement(&g_chutes);
+void Chute(const float* from, const float* to, float hx, float hy, bool big, int dive) { // simulation thread
+    if (g_chute_world != *(DWORD*)WORLD) { g_chutes = 0; g_chute_world = *(DWORD*)WORLD; } const LONG n = g_chutes; ChuteRow& c = g_chute[n % CHUTES]; c.step = 0x7fffffff; memcpy(c.from, from, 12); memcpy(c.to, to, 12); c.hx = hx; c.hy = hy; c.big = big; c.dive = dive; c.seed = (unsigned char)(n * 7 + 3); MemoryBarrier(); c.step = *(int*)(*(DWORD*)CLOCK + 0xd0); InterlockedIncrement(&g_chutes);
 }
 DWORD FindObject(const char* path) { return Find(path); }
 // The two switches in the game's own options menu, "Rain" and "Day and night". The mod's NDF data holds the menu entries and their values ($/GameOptionsInterface/WeatherRain and

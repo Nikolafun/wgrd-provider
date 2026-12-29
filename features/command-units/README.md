@@ -42,3 +42,5 @@ while they drive inside it: their "active" mark is set only during the game's ow
 use simulation values only. The areas of these units of the
 player's team are shown as turning circles and raised units get two small turning arrows and a small smiley
 next to their name label (drawn from the game's own filled rectangles, no picture file); that part only draws.
+
+A command unit without any weapon is left out: it raises nobody and holds no zone while it drives.

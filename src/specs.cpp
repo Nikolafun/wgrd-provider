@@ -437,13 +437,13 @@ static int NameAt(DWORD key_at, char* to, int most) { using namespace specs;
 }
 int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
 // Flags of alliances. For an alliance of the mod's own the toolkit only takes the flag of a nation. The game asks for the picture at three places; here such an alliance gets its own one, a_<code>.png (121 x 36) or
-// a_<code>_flag.png (80 x 48), from the folder of the nation's flag. The picture object is made the way the game makes it: its own maker, the path at 0x1c, then its "loaded" step.
+// a_<code>_flag.png (80 x 48), from the folders of the flags (the game keeps a path as a tree of names, not as text). The picture object is made the way the game makes it: its own maker, the path at 0x1c, then its "loaded" step.
 static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH"};
-static const DWORD PICTURE_VT = 0x196bd74u; static bool PathOf(DWORD picture, char* to, int most) { DWORD v, n, text; to[0] = 0; if (!Rd(picture, &v, 4) || v != PICTURE_VT || !Rd(picture + 0x1c, &n, 4) || !n) return false; DWORD s[6]; if (!Rd(n + 0xc, s, sizeof s) || !s[4] || s[4] >= (DWORD)most) return false; text = s[5] >= 16 ? s[0] : n + 0xc; if (!Rd(text, to, (int)s[4])) return false; to[s[4]] = 0; return true; }
+
 static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {
     using namespace specs; static struct { bool tried; DWORD picture; } made[32][2]; const char* c = coalition ? UNION(&coalition) : nullptr; int k = -1; for (int i = 0; c && i < (int)(sizeof OWN / sizeof *OWN); ++i) if (!strcmp(c, OWN[i])) k = i; if (k < 0 || !usual) return usual;
     auto& m = made[k][wide]; if (!m.tried) {
-        m.tried = true; char path[260]; if (!PathOf(usual, path, 200)) { Log("flags: the path of the usual one is not where it should be\r\n"); return usual; } char* cut = path; for (char* q = path; *q; ++q) if (*q == '/' || *q == '\\') cut = q + 1; char low[16]; int n = 0; for (; c[n] && n < 15; ++n) low[n] = c[n] >= 'A' && c[n] <= 'Z' ? c[n] + 32 : c[n]; low[n] = 0; wsprintfA(cut, wide ? "a_%s.png" : "a_%s_flag.png", low);
+        m.tried = true; char path[128]; char low[16]; int n = 0; for (; c[n] && n < 15; ++n) low[n] = c[n] >= 'A' && c[n] <= 'Z' ? c[n] + 32 : c[n]; low[n] = 0; wsprintfA(path, wide ? "GameData:/Assets/2D/Interface/Common/Flags/Long/a_%s.png" : "GameData:/Assets/2D/Interface/Common/Flags/Normal/a_%s_flag.png", low);
         const DWORD o = ((DWORD (__cdecl*)())0x7ca900u)(); if (!o) return usual; ((void (__fastcall*)(DWORD, void*, const char*))0x4f6c10u)(o + 0x1c, nullptr, path); ((void (__fastcall*)(DWORD, void*, DWORD))0x7ca5d0u)(o, nullptr, 0); m.picture = o; Log("flags: %s\r\n", path);
     } return m.picture ? m.picture : usual;
 }
