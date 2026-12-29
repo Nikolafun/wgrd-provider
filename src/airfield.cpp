@@ -75,11 +75,11 @@ static void OnGround(const Flight& f, Pose* p) {
 }
 
 // Planes that the game is already moving. A plane that is not in this list has just entered the battle.
-static struct Seen { DWORD plane, seen; float x, y; } K[256];
+static struct Seen { DWORD plane, unit, seen; float x, y; } K[256]; // the unit too: a new plane may get the memory of one that is gone, on this computer alone
 static Seen* Look(DWORD plane, bool& known) {
     int spare = 0; known = false;
-    for (int i = 0; i < 256; ++i) { if (K[i].plane == plane) { known = g_steps - K[i].seen < 4000; return &K[i]; } if (g_steps - K[i].seen > g_steps - K[spare].seen) spare = i; }
-    K[spare].plane = plane; return &K[spare];
+    for (int i = 0; i < 256; ++i) { if (K[i].plane == plane) { const DWORD unit = *(DWORD*)(plane + 8); known = K[i].unit == unit && g_steps - K[i].seen < 4000; K[i].unit = unit; return &K[i]; } if (g_steps - K[i].seen > g_steps - K[spare].seen) spare = i; }
+    K[spare].plane = plane; K[spare].unit = *(DWORD*)(plane + 8); return &K[spare];
 }
 static bool Flying(DWORD o) { DWORD s = *(DWORD*)(o + 0x164); return s >= 3 && s <= 5; }
 static bool Enter(DWORD o, const char* how) {

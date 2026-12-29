@@ -15,12 +15,12 @@ static bool Belongs(DWORD unit, DWORD player) { return Owner(unit) == player || 
 static int Standing(Runway* to) { // all bases that stand. The interface asks too, so it gets a list of its own
     int n = 0; if (!Bases()) return 0; const Mods places = All(0xac), health = All(0x38);
     for (DWORD i = 0; places.at && i < places.count && n < 16; ++i) {
-        const DWORD m = places.at[i], id = m ? *(DWORD*)(m + 8) : ~0u, u = m ? UnitAt(id) : 0; if (!u) continue; bool is = false; for (int k = 0; k < g_bases; ++k) is |= g_base[k] && *(DWORD*)(u + 0xdc) == g_base[k]; if (!is) continue;
+        const DWORD m = places.at[i], id = m ? *(DWORD*)(m + 8) : ~0u, u = m ? UnitAt(id) : 0; if (!u || NetName(id) < 0xc0000000u) continue; /* one that is only shown while it is placed is no base */ bool is = false; for (int k = 0; k < g_bases; ++k) is |= g_base[k] && *(DWORD*)(u + 0xdc) == g_base[k]; if (!is) continue;
         const DWORD h = In(health, id); if (h && *(float*)(h + 0x194) > 0 && *(float*)(h + 0x194) <= *(float*)(h + 0x19c)) continue;
         const float* f = (const float*)m; Runway& r = to[n++]; r.unit = id; r.x = f[12]; r.y = f[13]; r.z = f[14]; r.dx = f[28]; r.dy = f[29]; const float l = Root(r.dx * r.dx + r.dy * r.dy); if (l > 0.01f && l < 1e6f) { r.dx /= l; r.dy /= l; } else { r.dx = 1; r.dy = 0; } // place, direction
         static DWORD said[32]; static int told; bool known = told >= 32; for (int k = 0; k < told; ++k) known |= said[k] == id; if (!known) { said[told++] = id; Log("airbase: unit %08x at %d,%d height %d, direction %d,%d\r\n", id, (int)r.x, (int)r.y, (int)r.z, (int)(r.dx * 1000), (int)(r.dy * 1000)); }
     }
-    return n;
+    for (int i = 1; i < n; ++i) for (int k = i; k && NetName(to[k].unit) < NetName(to[k - 1].unit); --k) { const Runway t = to[k]; to[k] = to[k - 1]; to[k - 1] = t; } return n; // the game's list has another order on every computer
 }
 static void Runways() { g_runways = Standing(g_runway); } // in every step of a plane
 static int Team(DWORD player) { return player ? ((int (__fastcall*)(DWORD, void*))0xb79a10u)(player, nullptr) : -1; }
@@ -40,7 +40,7 @@ static void AtBase(Plane& p, DWORD o) { // a new plane: on the start of the runw
     static const float PARK[7][2] = {{-17000, 0}, {-9000, 15500}, {-9000, -15500}, {10000, 15500}, {10000, -15500}, {29000, 15500}, {29000, -15500}};
     for (int i = 0; i < 55; ++i) {
         const int c = (i - 7) % 16; const float far_ = 44000 + 14000.0f * ((i - 7) / 16), a = i < 7 ? PARK[i][0] : DIR[c][0] * far_, s = i < 7 ? PARK[i][1] : DIR[c][1] * far_, x = r.x + a * r.dx - s * r.dy, y = r.y + a * r.dy + s * r.dx; if (!OnMap(x, y) || (i && !FreeGround(o, x, y))) continue;
-        bool taken = false; for (const auto& q : P) if (Here(q) && &q != &p && (q.mode == GROUND || q.mode == ROLL)) { const float ex = At(q.o, 0x174) - x, ey = At(q.o, 0x178) - y; if (ex * ex + ey * ey < 14000.0f * 14000.0f) taken = true; } if (taken) continue;
+        bool taken = false; for (const auto& q : P) if (Here(q) && Real(q) && &q != &p) { const Plane::Before b = Was(q); if (b.fresh || (b.mode != GROUND && b.mode != ROLL)) continue; const float ex = b.x - x, ey = b.y - y; if (ex * ex + ey * ey < 14000.0f * 14000.0f) taken = true; } if (taken) continue;
         const float way = i ? -1.0f : 1.0f; p.hx = way * r.dx; p.hy = way * r.dy; p.mode = GROUND; p.speed = p.pitch = p.bank = 0; p.hold = 25; Write(o, p, x, y, Floor(x, y) + At(o, 0x1c4)); Say(p, o, "starts at the airbase"); return;
     }
 }

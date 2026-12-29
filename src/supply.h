@@ -21,7 +21,8 @@ static void SetSupply(DWORD m, float amount) { DWORD info[7]; memcpy(info, (cons
 static DWORD OwnerOf(DWORD id) { const DWORD u = UnitAt(id); return u ? ((DWORD (__fastcall*)(DWORD, void*))0xb00700u)(u + 0x24, nullptr) : 0; }
 static struct Giver { DWORD unit; int seen, still; float x, y; } g_giver[64];
 static void Siphon(int now) { // trucks next to a plane
-    const Mods places = All(0xac), supplies = All(SUPPLY); for (const auto& p : P) {
+    const Mods places = All(0xac), supplies = All(SUPPLY); int turn[64], planes = 0; for (int i = 0; i < 64; ++i) if (P[i].o && Real(P[i])) { int k = planes++; while (k && P[turn[k - 1]].name > P[i].name) { turn[k] = turn[k - 1]; --k; } turn[k] = i; } // two planes at one truck: the same one first on every computer
+    for (int i = 0; i < planes; ++i) { const Plane& p = P[turn[i]];
         if (!Here(p) || p.mode != GROUND || SupplyOf(p.unit)) continue; /* a plane with supplies of its own gives, it does not take */ const DWORD at = In(places, p.unit), owner = at ? OwnerOf(p.unit) : 0; if (!owner) continue; const float px = *(float*)(at + 0x30), py = *(float*)(at + 0x34);
         DWORD best = 0, best_name = ~0u; for (DWORD i = 0; supplies.at && i < supplies.count; ++i) { // the one with the lowest number in the network, so that all computers take the same
             const DWORD m = supplies.at[i]; if (!m || *(DWORD*)m != SUPPLY_VT) continue; const DWORD id = *(DWORD*)(m + 8); if (const DWORD real = NetName(id); real && real < 0xc0000000u) continue; /* only shown while it is placed, on this computer alone */ const DWORD a = In(places, id), u = UnitAt(id), kind = u ? *(DWORD*)(u + 0xdc) : 0; const float cap = *(float*)(m + 0x14), has = *(float*)(m + 0x18);

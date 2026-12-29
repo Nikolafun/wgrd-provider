@@ -20,7 +20,7 @@ static const float DT = 0.2f, CUT = -0.3f, UNIT = 215.0f, TURN = 0.14f, FINAL_SL
 enum Mode { GROUND, ROLL, CLIMB, FLY, CIRCUIT, APPROACH, ROLLOUT };
 static const char* const NAME[] = {"on the ground", "takeoff", "climbing", "flying", "landing circuit", "approach", "touch-down"};
 static const int TRAIL = 40; struct Trail { int n; float p[TRAIL][2]; }; // places of a way along a road
-struct Plane { DWORD o, unit; int seen; bool air; Mode mode; float hx, hy, speed, pitch, bank, dx, dy, tx, ty, side, brake, ax, ay; bool circling, away, high; int tries, step; float at[3]; float ex, ey, gx, gy; bool goal, chosen; float nx, ny, vx, vy; DWORD stamp; bool landing; int hold; bool road, fresh, base, may; float run, full, taxi; Trail trail; bool drop, jumping; int next; };
+struct Plane { DWORD o, unit; int seen; bool air; Mode mode; float hx, hy, speed, pitch, bank, dx, dy, tx, ty, side, brake, ax, ay; bool circling, away, high; int tries, step; float at[3]; float ex, ey, gx, gy; bool goal, chosen; float nx, ny, vx, vy; DWORD stamp; bool landing; int hold; bool road, fresh, base, may; float run, full, taxi; Trail trail; bool drop, jumping; int next; DWORD name; int born, may_at; struct Before { int step; Mode mode; bool base, may, fresh; float x, y; } before; };
 static Plane P[64]; static bool Here(const Plane& q) { const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); return q.o && now >= q.seen && now - q.seen < 3; } /* it moved in this step or the last one. The memory of a plane that is gone holds something else on every computer */ static float g_height, g_high, g_wheels; static int g_said;
 
 static float Root(float v) { return v > 0 ? __builtin_sqrtf(v) : 0; }
@@ -43,6 +43,10 @@ static const float DIR[16][2] = {{1,0},{0.92387953f,0.38268343f},{0.70710678f,0.
 // --- the game
 static float& At(DWORD o, int offset) { return *(float*)(o + offset); }
 static float Ground(float x, float y) { float at[3] = {x, y, 0}; return ((float (__fastcall*)(DWORD, void*, const float*, DWORD))GROUND_FN)(*(DWORD*)WORLD, nullptr, at, 0); }
+static DWORD NetName(DWORD id); static bool Real(const Plane& q) { return q.name >= 0xc0000000u; } // not one that is only shown while a player places it, on his computer alone
+// The planes are moved one after the other, and which one comes first differs from computer to computer. So what one plane sees of another is always how that one was before this step, whether it has moved in it or not.
+static Plane::Before Now_(const Plane& q) { return {*(int*)(*(DWORD*)CLOCK + 0xd0), q.mode, q.base, q.may && q.may_at < *(int*)(*(DWORD*)CLOCK + 0xd0), q.fresh && q.born < *(int*)(*(DWORD*)CLOCK + 0xd0), At(q.o, 0x174), At(q.o, 0x178)}; }
+static Plane::Before Was(const Plane& q) { return q.before.step == *(int*)(*(DWORD*)CLOCK + 0xd0) ? q.before : Now_(q); }
 static bool FreeGround(DWORD o, float x, float y) { float at[3] = {x, y, 0}; return ((bool (__fastcall*)(DWORD, void*, const float*, DWORD))FREE_FN)(o + 0x1e8, nullptr, at, 3); } // no wood, house or water for this unit
 static bool OnMap(float x, float y) { const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4); return x > m[0] && y > m[1] && x < m[2] && y < m[3]; }
 static bool IsCargo(DWORD o) { DWORD u = ((DWORD (__cdecl*)(DWORD))UNIT_FN)(o + 8), d = u ? *(DWORD*)(u + 4) : 0; if (!d) return false; float off = *(float*)(d + 0x18) - g_height; return off > -0.5f && off < 0.5f; }
@@ -82,7 +86,8 @@ static void Steer(Plane& p, const float* way) { // the nose follows the road, bu
 }
 static int MyRunway(DWORD o, float x, float y); // a runway of the same player close by, or -1
 static bool RunwayBusy(const Plane& p, DWORD o, float x, float y) { // another plane is on its way to the take-off there
-    const int k = MyRunway(o, x, y); if (k < 0) return false; for (const auto& q : P) if (Here(q) && &q != &p && q.mode == ROLL && q.base) { float a, s; Along(g_runway[k], At(q.o, 0x174), At(q.o, 0x178), a, s); if (Abs(a) < 70000 && Abs(s) < 50000) return true; } return false;
+    const int k = MyRunway(o, x, y); if (k < 0) return false; if (p.may_at >= *(int*)(*(DWORD*)CLOCK + 0xd0)) return true; /* one step later, so that all who want to go now are known */
+    for (const auto& q : P) if (Here(q) && Real(q) && &q != &p) { const Plane::Before b = Was(q); if (!(b.mode == ROLL && b.base) && !(b.mode == GROUND && b.may && q.name < p.name)) continue; float a, s; Along(g_runway[k], b.x, b.y, a, s); if (Abs(a) < 70000 && Abs(s) < 50000) return true; } return false; // of several that wait the one with the lowest number in the network goes first
 }
 static void PickTakeoff(Plane& p, DWORD o, float x, float y) {
     const int k = MyRunway(o, x, y); p.base = k >= 0 && RunwayTrail(g_runway[k], x, y, p.trail, p.taxi); if (p.base) { p.road = true; Align(p); p.side = 0; return; }
@@ -217,9 +222,9 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
     const bool early = goal && state == 11 && p.landing && t->speed != 0 && p.nx == end[0] && p.ny == end[1], land = goal && (state == 8 || early); if (early) t->done = 0;
     if (t && !goal && state != 11) t->done = 1; // "stop here" and "turn on the spot": nothing a plane could do
     if (p.mode == GROUND) {
-        if (land && Abs(end[0] - x) < 6000 && Abs(end[1] - y) < 6000) { t->done = 1; Wheels(p, o, x, y); return; } // already there
+        if (land && Abs(end[0] - x) < 6000 && Abs(end[1] - y) < 6000) { t->done = 1; p.may = false; Wheels(p, o, x, y); return; } // already there
         if (!goal && p.hold > 0) { --p.hold; Wheels(p, o, x, y); return; } // the order to land or unload comes in a moment
-        if (!p.may && Allowed(p.unit)) { p.may = true; Say(p, o, "may take off"); }
+        if (!p.may && Allowed(p.unit)) { p.may = true; p.may_at = *(int*)(*(DWORD*)CLOCK + 0xd0); Say(p, o, "may take off"); }
         if (!p.may) { if (t) t->done = 1; p.nx = p.ny = -1e9f; Wheels(p, o, x, y); return; }
         if (RunwayBusy(p, o, x, y)) { Wheels(p, o, x, y); return; }
         p.may = false;
@@ -443,15 +448,15 @@ static void Buttons() {
 }
 
 static bool Mine(int state) { return state == 3 || state == 6 || state == 7 || state == 8 || state == 10 || state == 11; } // in the air and in control
-static int g_met[4096]; // when a plane with this unit number was last moved. Only numbers: an address differs from computer to computer and may not decide anything
+static struct { DWORD unit; int at; } g_met[4096]; // when a plane with this unit number was last moved. Only numbers: an address differs from computer to computer and may not decide anything
 static void NewBattle(); static Plane* Get(DWORD o, bool& fresh) {
     int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD unit = *(DWORD*)(o + 8); Plane* spare = &P[0]; fresh = false;
     NewBattle(); // nothing from the armory or an earlier battle may remain, or two computers could differ
-    int& met = g_met[unit & 4095]; const bool known = met && now + 1 - met <= 50; met = now + 1;
+    auto& met = g_met[unit & 4095]; const bool known = met.at && met.unit == unit && now + 1 - met.at <= 50; met = {unit, now + 1};
     for (auto& p : P) { if (p.o == o && p.unit == unit && now >= p.seen && now - p.seen < 20 && Abs(At(o, 0x174) - p.at[0]) + Abs(At(o, 0x178) - p.at[1]) + Abs(At(o, 0x17c) - p.at[2]) < 3000) { p.seen = now; return &p; } if (p.o == o) p.o = 0; }
     for (auto& p : P) if (!p.o || p.seen > now || now - p.seen > 100) { spare = &p; break; }
     memset(spare, 0, sizeof *spare); spare->o = o; spare->unit = unit; spare->seen = now; fresh = true;
-    spare->fresh = !known; spare->high = true; return spare; // fresh: it has just come into the battle
+    spare->fresh = !known; spare->high = true; spare->born = now; spare->before.step = -1; return spare; // fresh: it has just come into the battle
 }
 typedef void (__fastcall *StepFn)(DWORD o, void* edx);
 static DWORD g_step; // the movement step without our planes: the game's function, or the one the extension put in its place
@@ -463,9 +468,11 @@ static void One(DWORD o, void* edx, Plane& p, bool fresh) {
         bool down = !Mine(state) || z - Ground(x, y) < At(o, 0x1c4) + 300; p.mode = down ? GROUND : FLY; p.speed = down ? 0 : SLOW; Say(p, o, "new"); if (g_said <= 500) Log("  state %d wheels %d\r\n", state, (int)At(o, 0x1c4));
     }
     Runways();
-    if (p.fresh && *(int*)(*(DWORD*)CLOCK + 0xd0) > 0) { p.fresh = false; AtBase(p, o); } // not while the players still place their units
+    if (p.fresh && *(int*)(*(DWORD*)CLOCK + 0xd0) > 0 && p.before.fresh) { // one in each step, the one with the lowest number in the network first: each takes the first place that is free
+        bool first = true; for (const auto& q : P) if (Here(q) && Real(q) && &q != &p && q.name < p.name && Was(q).fresh) first = false; if (first) { p.fresh = false; AtBase(p, o); }
+    } // not while the players still place their units
     if (!Mine(state)) { // on the ground, starting its engines, or shot down: the game's own code
-        if (state == 2 || state == 9) { p.mode = GROUND; p.speed = 0; }
+        if (state == 2 || state == 9) { p.mode = GROUND; p.speed = 0; } p.may = false; /* it does something else now: nobody has to wait for it */
         ((StepFn)g_step)(o, edx); if (state == 2 && Abs(At(o, 0x17c) - Ground(x, y) - At(o, 0x1c4)) > 40) Wheels(p, o, At(o, 0x174), At(o, 0x178)); if (Mine(state) && p.mode == GROUND) { At(o, 0x174) = x; At(o, 0x178) = y; At(o, 0x17c) = z; } return;
     }
     // The altitude order leaves the unit at level 3, "just above the ground". Our plane is not there: put it back to 4, "flying".
@@ -477,7 +484,7 @@ static void One(DWORD o, void* edx, Plane& p, bool fresh) {
 }
 static void __fastcall Step(DWORD o, void* edx) {
     if (!IsCargo(o)) { ((StepFn)g_step)(o, edx); return; }
-    bool fresh; Plane& p = *Get(o, fresh); One(o, edx, p, fresh);
+    bool fresh; Plane& p = *Get(o, fresh); p.name = NetName(p.unit); p.before = Now_(p); One(o, edx, p, fresh);
     const bool air = Mine(*(int*)(o + 0x160)) && p.mode != GROUND && At(o, 0x17c) - Ground(At(o, 0x174), At(o, 0x178)) > At(o, 0x1c4) + 600; // a flying plane is a plane for all weapons, on the ground it is what the game says
     if (air != p.air) { p.air = air; const DWORD place = ((DWORD (__cdecl*)(DWORD))UNIT_FN)(o + 8); const int kind = air ? 5 : ((int (__cdecl*)(DWORD))0xb9d2c0u)(o + 8); if (place) ((void (__fastcall*)(DWORD, void*, const int*))0xb53a90u)(place, nullptr, &kind); if (g_said <= 500) Log("CARGO %08x %s\r\n", o, air ? "is a target for plane weapons" : "is a target as before"); }
     if (g_buttons) Publish(o, Mine(*(int*)(o + 0x160)) && p.mode != GROUND); for (int i = 0; i < 3; ++i) p.at[i] = At(o, 0x174 + 4 * i); // a new unit in the same memory is somewhere else
@@ -514,7 +521,7 @@ static bool Chain() {
 static bool CanJump(DWORD unit) { DWORD one; return Ready_(unit, &one, 1) > 0 || CanCrate(unit); }
 #include "base.h"
 #include "deploy.h"
-static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = g_spots = 0; g_runways = 0; g_falls = 0; g_crates = g_newborns = 0; memset(g_crate_kind, 0, sizeof g_crate_kind); memset(g_stock, 0, sizeof g_stock); memset(g_giver, 0, sizeof g_giver); }
+static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = g_spots = 0; g_runways = 0; g_falls = 0; g_crates = g_newborns = 0; memset(g_crate_kind, 0, sizeof g_crate_kind); memset(g_stock, 0, sizeof g_stock); memset(g_giver, 0, sizeof g_giver); memset(g_wishes, 0, sizeof g_wishes); g_outs = 0; g_drive_at = 0; }
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
 //             wheels <how far the wheels reach below the middle of the model>
 //             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four bases, 40 planes); a number behind a plane is its own room
