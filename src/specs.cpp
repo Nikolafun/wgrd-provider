@@ -437,21 +437,22 @@ static int NameAt(DWORD key_at, char* to, int most) { using namespace specs;
 }
 int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
 // Flags of alliances. For an alliance of the mod's own the toolkit only takes the flag of a nation. The game asks for the picture at three places; here such an alliance gets its own one, a_<code>.png (121 x 36) or
-// a_<code>_flag.png (80 x 48), from the folders of the flags (the game keeps a path as a tree of names, not as text). The picture object is made the way the game makes it: its own maker, the path at 0x1c, then its "loaded" step.
+// a_<code>_flag.png (80 x 48), from the folders of the flags. The picture objects AllyFlag_<CODE>_L and _N stand in the NDF data of the mod: one made here at run time stayed empty in the game.
 static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH"};
 
 static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {
-    using namespace specs; static struct { bool tried; DWORD picture; } made[32][2]; const char* c = coalition ? UNION(&coalition) : nullptr; int k = -1; for (int i = 0; c && i < (int)(sizeof OWN / sizeof *OWN); ++i) if (!strcmp(c, OWN[i])) k = i; if (k < 0 || !usual) return usual;
-    auto& m = made[k][wide]; if (!m.tried) {
-        m.tried = true; char path[128]; char low[16]; int n = 0; for (; c[n] && n < 15; ++n) low[n] = c[n] >= 'A' && c[n] <= 'Z' ? c[n] + 32 : c[n]; low[n] = 0; wsprintfA(path, wide ? "GameData:/Assets/2D/Interface/Common/Flags/Long/a_%s.png" : "GameData:/Assets/2D/Interface/Common/Flags/Normal/a_%s_flag.png", low);
-        const DWORD o = ((DWORD (__cdecl*)())0x7ca900u)(); if (!o) return usual; ((void (__fastcall*)(DWORD, void*, const char*))0x4f6c10u)(o + 0x1c, nullptr, path); ((void (__fastcall*)(DWORD, void*, DWORD))0x7ca5d0u)(o, nullptr, 0); m.picture = o; Log("flags: %s\r\n", path);
+    using namespace specs; static struct { DWORD world, picture; } made[32][2]; const char* c = coalition ? UNION(&coalition) : nullptr; int k = -1; for (int i = 0; c && i < (int)(sizeof OWN / sizeof *OWN); ++i) if (!strcmp(c, OWN[i])) k = i; if (k < 0 || !usual) return usual;
+    // Asked again only when the usual flag is another object, that is when the game has read its data anew. The object must be of the same kind as the usual flag.
+    auto& m = made[k][wide]; if (m.world != usual) {
+        m.world = usual; m.picture = 0; static const char* const PLACE[] = {"$/UI/Components/", "$/UserInterface/", "$/"}; char path[96]; DWORD kind = 0, is = 0; Rd(usual, &kind, 4);
+        for (const char* p : PLACE) { wsprintfA(path, "%sAllyFlag_%s_%s", p, c, wide ? "L" : "N"); const DWORD o = FindObject(path); if (o && Rd(o, &is, 4) && is == kind) { m.picture = o; break; } }
+        static int said; if (++said <= 60) Log(m.picture ? "flags: %s\r\n" : "flags: %s is not in the mod, the usual one stays\r\n", path);
     } return m.picture ? m.picture : usual;
 }
 static DWORD __fastcall WideFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x1189fe0u)(self, nullptr, c), (WORD)c, true); }
 static DWORD __fastcall SmallFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x118a030u)(self, nullptr, c), (WORD)c, false); }
 void FlagsStart() {
-    const struct { DWORD at, was; void* now; } C[] = {{0x12ccf71u, 0x1189fe0u, (void*)&WideFlag}, {0x12ccf7fu, 0x118a030u, (void*)&SmallFlag}, {0x1262badu, 0x118a030u, (void*)&SmallFlag}}; const BYTE maker[3] = {0x55, 0x8b, 0xec};
-    BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: %x is no longer the call of the game\r\n", c.at); return; } static const DWORD FN[] = {0x7ca900u, 0x4f6c10u, 0x7ca5d0u}; for (DWORD at : FN) if (!Rd(at, b, 3) || (memcmp(b, maker, 3) && b[0] != 0xe9)) { Log("flags off: %x begins with %02x %02x %02x\r\n", at, b[0], b[1], b[2]); return; } // e9: another extension stands in front of the function, it can be called all the same
+    const struct { DWORD at, was; void* now; } C[] = {{0x12ccf71u, 0x1189fe0u, (void*)&WideFlag}, {0x12ccf7fu, 0x118a030u, (void*)&SmallFlag}, {0x1262badu, 0x118a030u, (void*)&SmallFlag}}; BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: %x is no longer the call of the game\r\n", c.at); return; }
     for (auto& c : C) { DWORD old; if (!VirtualProtect((void*)c.at, 5, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)(c.at + 1) = (DWORD)c.now - (c.at + 5); VirtualProtect((void*)c.at, 5, old, &old); } FlushInstructionCache(GetCurrentProcess(), nullptr, 0); Log("flags of alliances on\r\n");
 }
 // The alliance of a deck, 1 and up, and which of its nations a country is (-1: none).
