@@ -240,7 +240,7 @@ static bool OpenDeck(Deck& d) {
 }
 // Not every loadout comes with every veterancy (MaxDeployableAmount: five numbers, 0 = not offered). The card keeps its veterancy if it can, else the nearest one, the lower one first.
 static DWORD Rank(DWORD unit, DWORD rank) {
-    DWORD list = 0, n = 0; int v[5]; if (!Rd(unit + 0xe8, &list, 4) || !Rd(unit + 0xec, &n, 4) || n != 5 || !list || !Rd(list, v, 20) || rank > 4 || v[rank] > 0) return rank;
+    DWORD list = 0, n = 0; int v[5]; if (!Rd(unit + 0xf0, &list, 4) || !Rd(unit + 0xf4, &n, 4) || n != 5 || !list || !Rd(list, v, 20) || rank > 4 || v[rank] > 0) return rank;
     for (int by = 1; by < 5; ++by) { if ((int)rank - by >= 0 && v[rank - by] > 0) return rank - by; if (rank + by < 5 && v[rank + by] > 0) return rank + by; } return rank;
 }
 // Puts the picked loadout into the deck when the card limit is used up. With a free card nothing in the deck changes:
@@ -445,14 +445,14 @@ static bool Named(const View& v, const Menu& e, int j, int k, int open) {
 static void PairDraw(DWORD to, const View& v, const Menu& e, int k, int open) {
     if (v.unit <= 0) return; const float u = v.unit, X = v.left, Y = v.top; const DWORD ROW = 0xe407090f, LIST = 0xea030b07, HOVER = 0xe12c4231, WHITE = 0xffffffff, LINE = 0x6e4a6650, LIME = 0x7fff75, GREEN = 0x9fd099, ORANGE = 0xffa845, DARK = 0, BROWN = 0xbe6000;
     auto box = [&](float x0, float y0, float x1, float y1, DWORD c) { Bar(to, X + x0 * u, Y + y0 * u, X + x1 * u, Y + y1 * u, c); }; auto frame = [&](float x0, float y0, float x1, float y1, float w, DWORD c) { box(x0, y0, x1, y0 + w, c); box(x0, y1 - w, x1, y1, c); box(x0, y0 + w, x0 + w, y1 - w, c); box(x1 - w, y0 + w, x1, y1 - w, c); };
-    auto say = [&](float x, float y, const char* t, float high, int side, DWORD c, float room = 0) { Type(to, X + x * u, Y + y * u, t, high * u, side, c, room * u); }; auto land = [&](int i) { WORD c = 0; Rd(e.unit[i] + 0x88, &c, 2); return Plain(CountryOf(c)); }; char name[64], t[64];
+    auto say = [&](float x, float y, const char* t, float high, int side, DWORD c, float room = 0) { Type(to, X + x * u, Y + y * u, t, high * u, side, c, room * u); }; auto land = [&](int i) { WORD c = 0; Rd(e.unit[i] + 0x88, &c, 2); return Plain(CountryOf(c)); }; char name[64], t[64], base[64];
     const bool hot = v.over == 0 || open == 1 || v.hit == 0; const DWORD back = v.hit == 0 ? WHITE : hot ? HOVER : ROW; box(0, 24, 538, 50, back); if (hot && v.hit != 0) frame(0, 24, 538, 50, 1.5f, WHITE);
     Called(e.unit[k], name, sizeof name); wsprintfA(t, "%d", Price(e.unit[k])); say(10, 37, land(k), 15, 0, v.hit == 0 ? DARK : GREEN, 150); say(482, 37, name, 16, 1, v.hit == 0 ? DARK : LIME, 300); say(528, 37, t, 16, 1, v.hit == 0 ? BROWN : ORANGE);
     if (open != 1) return; const float top = (float)e.list[1].top; box(107, top - 28, 538, top, 0xf0122217); frame(107, top - 28, 538, top, 1, LINE); say(322, top - 14, "Tank", 18, 2, GREEN);
     for (int i = 0; i < e.count; ++i) {
         const float y = top + 45 * i; const bool on = i == k || v.hit == 3 + i, over = !on && v.over == 3 + i; box(107, y, 538, y + 45, on ? WHITE : over ? HOVER : LIST); if (over) frame(107, y, 538, y + 45, 1.5f, WHITE); else frame(107, y, 538, y + 45, .5f, LINE);
         Called(e.unit[i], name, sizeof name); say(122, y + 15, name, 18, 0, on ? DARK : LIME, 330); wsprintfA(t, "%d", Price(e.unit[i])); say(525, y + 22, t, 20, 1, on ? BROWN : ORANGE);
-        const BYTE* part = g_part[&e - M - PAIR0]; int first = i; while (first && part[first - 1] == part[i]) --first; const int more = Price(e.unit[i]) - Price(e.unit[first]); if (i == first) lstrcpyA(t, land(i)); else if (more) wsprintfA(t, "%s, other equipment (%s%d)", land(i), more > 0 ? "+" : "", more); else wsprintfA(t, "%s, other paint", land(i)); say(122, y + 33, t, 14, 0, on ? 0x3c4632 : GREEN, 330);
+        const BYTE* part = g_part[&e - M - PAIR0]; int first = i; while (first && part[first - 1] == part[i]) --first; const int more = Price(e.unit[i]) - Price(e.unit[first]); Called(e.unit[first], base, sizeof base); if (i == first || strcmp(base, name)) lstrcpyA(t, land(i)); else if (more) wsprintfA(t, "%s, other equipment (%s%d)", land(i), more > 0 ? "+" : "", more); else wsprintfA(t, "%s, other paint", land(i)); say(122, y + 33, t, 14, 0, on ? 0x3c4632 : GREEN, 330);
     }
 }
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {

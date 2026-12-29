@@ -7,8 +7,8 @@ A deck can have two specs at once, more nations can join, and cards can be pulle
 ## What you see
 
 - "Create a deck" asks for unspecialized or specced and shows two lists.
-- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. While one picks, the two flags slide to the left and the next one comes in from the right; an alliance of three shows its third nation by itself. The coalitions of a whole side are gone.
-- Tanks of partner nations that cost about the same share one card in a deck of an alliance (a PT-91 with the Finnish T-72 of that class). In a deck of one nation every tank has its own card.
+- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. While one picks, the two flags slide to the left and the next one comes in from the right. An alliance of three is offered as such, or its third nation behind a plus; none is added by itself. The coalitions of a whole side are gone.
+- Tanks of partner nations that cost about the same share one card in a deck of an alliance (a PT-91 with a T-72B of 1989). In a deck of one nation every tank has its own card.
 - A unit can be marked "specced only".
 
 ## How to use it
@@ -42,7 +42,7 @@ The flag pictures of the mod are placed at run time: before the game draws a pic
 
 ### Shared cards of an alliance
 
-[`src/pairs.h`](../../src/pairs.h) finds the pairs when such a deck is opened, from nation (+0x88), kind (+0xa8, 9: tanks) and price (+0xd4) of the units: up to ten points apart (five for cheap tanks, five more within one family), at most one of each nation, light tanks only with light ones. The menu is drawn with filled rectangles; the letters come from a font through GDI and are kept as rectangles. The two tanks keep their own numbers of cards. Only the deck screen uses it, nothing of it reaches the battle.
+[`src/pairs.h`](../../src/pairs.h) finds the pairs when such a deck is opened, from nation (+0x88), kind (+0xa8, 9: tanks) and price (+0xdc) of the units: the same class (under 50, to 80, to 130, to 155, from 160 on), up to ten points apart (five for cheap tanks, five more within one family), at most one of each nation, light tanks only with light ones. The menu is drawn with filled rectangles; the letters come from a font through GDI and are kept as rectangles. The two tanks keep their own numbers of cards. Only the deck screen uses it, nothing of it reaches the battle.
 
 ### Moving cards
 

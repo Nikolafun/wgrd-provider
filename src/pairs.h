@@ -1,5 +1,5 @@
-// Tanks of an alliance. In a deck of one nation every tank has its own card. In a deck of an alliance the tanks of the partner nations that cost about the same (up to ten points apart, five for the cheap ones, five more for tanks of one family) share one card:
-// a PT-91 with the Finnish T-72 of that class, a Ch'onma-ho V with a T-72B. Nothing is prepared for it in the mod: the pairs are found here when such a deck is opened, from nation, kind and price of the units, and the menu is drawn with the
+// Tanks of an alliance. In a deck of one nation every tank has its own card. In a deck of an alliance the tanks of the partner nations that cost about the same (the same class, that is under 50, 50 to 80, 85 to 130, 135 to 155, or from 160 on, and up to ten points apart, five for the cheap ones, five more for tanks of one family) share one card:
+// a PT-91 with a T-72B of 1989, a Ch'onma-ho V with a T-72B. Nothing is prepared for it in the mod: the pairs are found here when such a deck is opened, from nation, kind and price of the units, and the menu is drawn with the
 // game's own filled rectangles instead of pictures. The tanks stay different units: each one keeps its own number of cards. Included by loadouts.cpp.
 static void Called(DWORD u, char* to, int most);
 static int Kind(DWORD u) { // tanks of one family go together first; light tanks only with light ones
@@ -9,10 +9,11 @@ static int Kind(DWORD u) { // tanks of one family go together first; light tanks
 }
 static const int PAIR0 = 1024, PAIRS = 64, WIDE = 8; static int g_allied, g_pairs; static BYTE g_part[PAIRS][WIDE]; // part: which options are versions of one vehicle and share its cards
 static bool Tank(DWORD u) { DWORD v[2]; return u && Rd(u, v, 4) && v[0] == UNIT_VT && Rd(u + 0xa8, v, 4) && v[0] == 9; }
-static int Price(DWORD u) { DWORD v[2]; int p; return Rd(u + 0xd4, v, 8) && v[1] == 5 && v[0] && Rd(v[0], &p, 4) && p > 0 && p < 2000 ? p : 0; }
+static int Price(DWORD u) { DWORD v[2]; int p; return Rd(u + 0xdc, v, 8) && v[1] == 5 && v[0] && Rd(v[0], &p, 4) && p > 0 && p < 2000 ? p : 0; }
 static int Nation(DWORD u) { WORD c; return Rd(u + 0x88, &c, 2) ? AllianceMember(g_allied, c) : -1; }
 static bool OnePart(DWORD a, DWORD b); // both units share their cards
-struct Card_ { DWORD unit; int menu, nation, price, kind; bool used; };
+struct Card_ { DWORD unit; int menu, nation, price, kind; bool used; int cost[WIDE], costs; }; // cost: of all its versions
+static int Band(int price) { return (price >= 50) + (price >= 85) + (price >= 135) + (price >= 160); } // light, medium, heavy and so on: tanks of different bands never share a card
 static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
     g_pairs = 0; if (!g_allied) return; static Card_ c[512]; int n = 0;
     for (DWORD i = 0; i < total && n < 512; ++i) {
@@ -20,14 +21,16 @@ static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
         bool skip = false; for (int k = 0; k < g_gones; ++k) skip = skip || g_gone[k] == u;
         for (int a = 0; a < g_twins && !skip; ++a) if (g_twin[a].unit == u) for (int b = 0; b < g_twins && !skip; ++b) skip = b != a && g_twin[b].group == g_twin[a].group && Nation(g_twin[b].unit) >= 0; // the same vehicle in both nations is one card already
         int menu = -1; for (int m = 0; m < PAIR0 && !skip && menu < 0; ++m) if (fresh[m].count) for (int k = 0; k < fresh[m].count; ++k) if (fresh[m].unit[k] == u) { menu = m; skip = bad[m] || k != 0; for (int q = 0; q < fresh[m].count; ++q) skip = skip || (fresh[m].unit[q] && (!Tank(fresh[m].unit[q]) || Nation(fresh[m].unit[q]) != nation)); break; }
-        if (!skip) c[n++] = {u, menu, nation, price, Kind(u), false};
+        if (!skip) { Card_& q = c[n++]; q = {u, menu, nation, price, Kind(u), false, {price}, 1}; for (int k = 0; menu >= 0 && k < fresh[menu].count; ++k) if (const int p = Price(fresh[menu].unit[k])) if (q.costs < WIDE) q.cost[q.costs++] = p; }
     }
     auto near_ = [&](int a, int b) { // how well two tanks fit, less is better; -1: not at all
-        const int d = c[a].price > c[b].price ? c[a].price - c[b].price : c[b].price - c[a].price; const bool cheap = c[a].price < 50 && c[b].price < 50, same = c[a].kind && c[a].kind == c[b].kind; if ((c[a].kind < 0) != (c[b].kind < 0)) return -1; return d <= (cheap ? 5 : 10) + (same ? 5 : 0) ? d + (same ? 0 : 8) : -1; };
+        const bool same = c[a].kind && c[a].kind == c[b].kind; int best = -1; if ((c[a].kind < 0) != (c[b].kind < 0)) return -1;
+        for (int i = 0; i < c[a].costs; ++i) for (int k = 0; k < c[b].costs; ++k) { const int x = c[a].cost[i], y = c[b].cost[k], d = x > y ? x - y : y - x; if (Band(x) == Band(y) && d <= (x < 50 ? 5 : 10) + (same ? 5 : 0) && (best < 0 || d < best)) best = d; }
+        return best < 0 ? -1 : best + (same ? 0 : 16); };
     for (; g_pairs < PAIRS;) {
-        int best = 99, top = 0, x = -1, y = -1; for (int a = 0; a < n; ++a) if (!c[a].used) for (int b = a + 1; b < n; ++b) if (!c[b].used && c[a].nation != c[b].nation) { const int d = near_(a, b), p = c[a].price + c[b].price; if (d >= 0 && (d < best || (d == best && p > top))) { best = d; top = p; x = a; y = b; } }
+        int best = 999, top = 0, x = -1, y = -1; for (int a = 0; a < n; ++a) if (!c[a].used) for (int b = a + 1; b < n; ++b) if (!c[b].used && c[a].nation != c[b].nation) { const int d = near_(a, b), p = c[a].price + c[b].price; if (d >= 0 && (d < best || (d == best && p > top))) { best = d; top = p; x = a; y = b; } }
         if (x < 0) break; int part[4] = {x, y}, parts = 2; if (c[y].nation < c[x].nation) { part[0] = y; part[1] = x; }
-        for (int a = 0, d = 99; a < n; ++a) if (!c[a].used && a != x && a != y && c[a].nation != c[x].nation && c[a].nation != c[y].nation && near_(a, x) >= 0 && near_(a, y) >= 0 && near_(a, x) + near_(a, y) < d) { d = near_(a, x) + near_(a, y); part[2] = a; parts = 3; } // an alliance of three
+        for (int a = 0, d = 999; a < n; ++a) if (!c[a].used && a != x && a != y && c[a].nation != c[x].nation && c[a].nation != c[y].nation && near_(a, x) >= 0 && near_(a, y) >= 0 && near_(a, x) + near_(a, y) < d) { d = near_(a, x) + near_(a, y); part[2] = a; parts = 3; } // an alliance of three
         DWORD unit[WIDE]; int k = 0; bool fits = true; BYTE* of = g_part[g_pairs];
         for (int p = 0; p < parts; ++p) { const Card_& q = c[part[p]]; if (q.menu < 0) { if (k < WIDE) { of[k] = (BYTE)p; unit[k++] = q.unit; } else fits = false; } else for (int i = 0; i < fresh[q.menu].count; ++i) if (fresh[q.menu].unit[i]) { if (k < WIDE) { of[k] = (BYTE)p; unit[k++] = fresh[q.menu].unit[i]; } else fits = false; } }
         for (int p = 0; p < parts; ++p) c[part[p]].used = true; if (!fits) continue;
@@ -35,6 +38,7 @@ static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
         Menu& e = fresh[PAIR0 + g_pairs++]; memset(&e, 0, sizeof e); e.count = k; e.list[1].count = k; e.list[2].count = e.list[3].count = 1; for (int i = 0; i < k; ++i) e.unit[i] = unit[i];
     }
     Log("loadouts: %d tanks of alliance %d, %d shared cards\r\n", n, g_allied, g_pairs);
+    static int told; if (n && ++told <= 3) for (int m = PAIR0; m < PAIR0 + g_pairs; ++m) { Log("loadouts: card %d:", m); for (int k = 0; k < fresh[m].count; ++k) { char t[64]; Called(fresh[m].unit[k], t, sizeof t); Log(" %s %d,", t, Price(fresh[m].unit[k])); } Log("\r\n"); }
 }
 // ---- letters: a font of Windows, or the one that lies beside the game, turned into filled rectangles once for each text and size
 struct Ink { short x0, y0, x1, y1; BYTE dark; }; struct Text_ { char text[28]; int high, wide, n; DWORD used; Ink ink[1400]; }; static Text_* g_text; static const int TEXTS = 40;
