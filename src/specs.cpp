@@ -178,53 +178,77 @@ static void Partners(DWORD w) { // the second list of the nation row
     if (!at) g_ally = 0; PICK(g_partner, nullptr, at); LOCK(g_partner, nullptr, !any); HEAR(g_partner, nullptr, g_listen + 3);
 }
 // The panel with the flags. It is a container of the mod's own interface data (400 x 150, position 901.25, 77.5), so the game draws it; one more of it is made with the game's own
-// function for the nation row. It has two big places, nation and partner, and turns into a grid while the player chooses: 7 x 3 cells for the first side, 5 x 2 for the second. A nation has the same cell
-// as nation and as partner. Pieces, in this order: background; the nations at the first place (FLAGS 0 to 22); plus; nations and alliances of three at the second place (FLAGS 0 to 26); the same in the
-// grid, with the two cells "no partner" behind the nations; the light on a place under the mouse: first, second, the cells of each side.
+// function for the nation row. Only its pictures are used, not their places: before every draw this file says where each picture lies and how big it is (Lay), so any number of flags is as big as the room
+// allows and no nation needs a picture for a grid. Closed, it shows the nation, its partner and, if an alliance of three has room for one more, a plus or the third nation. While the player chooses, the
+// flags on offer fill the room between the row of the side and the row of the type. Pieces, in this order: background; the nations (FLAGS 0 to 22, not used); plus; nations and alliances (FLAGS 0 to 26);
+// smaller ones for an earlier grid, of which only "no partner" is used; the light under the mouse.
 static const char* const FLAGS[27] = {"US", "UK", "FR", "RFA", "CAN", "DAN", "SWE", "NOR", "ANZ", "JAP", "ROK", "HOL", "ISR", "SA", "ITA", "URSS", "RDA", "POL", "FIN", "YUG", "TCH", "CHI", "NK", "CMW", "SCAND", "PACIFIC", "NSWP"};
-static const int NATO = 15, LANDS = 23, ALLFLAGS = 27, FIRST = 1, PLUS = FIRST + LANDS, SECOND = PLUS + 1, CHOICE = SECOND + ALLFLAGS, ALONE = CHOICE + LANDS, THREES = ALONE + 2, LIGHT = THREES + ALLFLAGS - LANDS, LIGHTS = LIGHT + 2, FLAG_PIECES = LIGHTS + 21 + 10;
-static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u;
-static DWORD g_plan, g_plan_kind; static int g_open, g_press = -1; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 the two places, 1 choosing the nation, 2 the partner
+static const int LANDS = 23, ALLFLAGS = 27, PLUS = 1 + LANDS, BIG = PLUS + 1, ALONE = BIG + ALLFLAGS + LANDS + 1, LIGHT = ALONE + 1 + ALLFLAGS - LANDS, FLAG_PIECES = LIGHT + 2 + 21 + 10;
+static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u, PLACE_FN = 0x10c4250u; // PLACE_FN: the game's own "work out where this picture lies"
+enum { NOTHING, OPEN_NATION, OPEN_PARTNER, THIRD, TAKE_NATION, TAKE_PARTNER, TAKE_NONE };
+struct Item { int piece, act, flag; float x, y, w, h; }; // in units of the panel; flag: place in FLAGS
+static DWORD g_plan, g_plan_kind; static int g_open, g_with = -1; static Item g_press; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 what is chosen, 1 choosing the nation, 2 the partner; with: the partner that was picked, of three nations
 static int FlagAt(const char* code) { for (int i = 0; code && i < ALLFLAGS; ++i) if (!strcmp(code, FLAGS[i])) return i; return -1; }
 static DWORD IdOf(const char* code) { for (DWORD i = 1; i < 32; ++i) { const char* c = CountryCode(i); if (!c) return 0; if (!strcmp(c, code)) return i; } return 0; }
+static int Nations(const Ally& a) { int n = 1; for (const char* m = a.members; *m; ++m) n += *m == ' '; return n; }
+static int AllyOf(const char* x, const char* y, int nations) { for (int i = 0; x && y && i < ALLIED; ++i) if (Nations(ALLIES[i]) == nations && Member(ALLIES[i], x) && Member(ALLIES[i], y)) return i + 1; return 0; } // place in ALLIES + 1, in whatever order the two were picked
+static int Join(const char* x, const char* y) { const int two = AllyOf(x, y, 2); return two ? two : AllyOf(x, y, 3); } // some nations only go together as three
 static bool Allied(const char* code) { for (const Ally& a : ALLIES) if (Member(a, code)) return true; return false; }
-static int InCell(int cell) { // what lies in a cell of the grid: place in FLAGS, -1 no partner, -2 nothing
-    if (g_side == 0) return cell < 15 ? cell : cell == 15 ? -1 : cell < 19 ? LANDS + cell - 16 : -2; return cell < 8 ? NATO + cell : cell == 8 ? -1 : cell == 9 ? ALLFLAGS - 1 : -2;
+static int Other(int ally, const char* x, int with) { for (int f = 0; ally && f < LANDS; ++f) if (f != with && strcmp(FLAGS[f], x) && Member(ALLIES[ally - 1], FLAGS[f])) return f; return -1; } // the member that is neither
+static int With(const char* code) { if (!g_ally || !code) return -1; if (g_with >= 0 && g_with < LANDS && strcmp(FLAGS[g_with], code) && Member(ALLIES[g_ally - 1], FLAGS[g_with])) return g_with; return Other((int)g_ally, code, -1); }
+static const float LEFT = -150, RIGHT = 400, TOP = -30, BOTTOM = 190; // the room for the choice: the label of the row ends at the left, the rows above and below keep their place
+static int Lay(const char* code, Item* to) { // what is there now, and where. The same for the picture and for the click
+    int n = 0; if (g_side > 1 || !code) return 0;
+    if (!g_open) {
+        const int now = FlagAt(code), with = With(code), trio = with < 0 ? 0 : AllyOf(code, FLAGS[with], 3); if (now < 0 || now >= LANDS) return 0; const int places = trio ? 3 : 2; const float w = places == 3 ? (RIGHT - LEFT - 6) / 3 - 6 : 190, h = w * 150 / 190, y = (150 - h) / 2;
+        auto put = [&](int piece, int act, int flag) { to[n] = {piece, act, flag, places == 3 ? LEFT + 6 + n * (w + 6) : 3 + n * 204.0f, y, w, h}; ++n; };
+        put(BIG + now, OPEN_NATION, now); if (with >= 0) put(BIG + with, OPEN_PARTNER, with); else if (Allied(code)) put(PLUS, OPEN_PARTNER, -1);
+        if (trio) { const int f = Other(trio, code, with); if ((int)g_ally == trio && f >= 0) put(BIG + f, THIRD, f); else put(PLUS, THIRD, f); }
+        return n;
+    }
+    for (int f = 0; f < LANDS; ++f) if (g_open == 1 ? SideOf(FLAGS[f]) == (int)g_side && IdOf(FLAGS[f]) != 0 : strcmp(FLAGS[f], code) && Join(code, FLAGS[f])) { to[n] = {BIG + f, g_open == 1 ? TAKE_NATION : TAKE_PARTNER, f}; ++n; }
+    if (g_open == 2) { to[n] = {ALONE, TAKE_NONE, -1}; ++n; } if (!n) return 0;
+    float best = 0; int row = 1; for (int c = 1; c <= n; ++c) { const int r = (n + c - 1) / c; float w = (RIGHT - LEFT) / c; const float high = (BOTTOM - TOP) / r * 190 / 150; if (w > high) w = high; if (w > 190) w = 190; if (w > best + 0.01f) { best = w; row = c; } } // so many in a row that they are biggest
+    const int rows = (n + row - 1) / row; const float w = best, h = w * 150 / 190, y0 = (TOP + BOTTOM - rows * h) / 2, middle = row * w <= RIGHT ? RIGHT / 2 : (LEFT + RIGHT) / 2;
+    for (int i = 0; i < n; ++i) { const int r = i / row, in = r == rows - 1 ? n - r * row : row; to[i].x = middle - in * w / 2 + (i % row) * w; to[i].y = y0 + r * h; to[i].w = w; to[i].h = h; } return n;
 }
-static int AllyWith(const char* code, int flag) { for (int i = 0; code && flag >= 0 && i < ALLIED; ++i) if (Member(ALLIES[i], code) && !strcmp(Partner(ALLIES[i], code), FLAGS[flag])) return i + 1; return 0; } // place in ALLIES + 1, in whatever order the two were picked
-static int PlaceAt(double x, double y) { // 0, 1: the big places; from 2 on: the cells; -1: none
-    if (y < 0 || y >= 150) return -1; if (!g_open) return x >= 3 && x < 193 ? 0 : x >= 207 && x < 397 ? 1 : -1; if (g_side) return x >= 0 && x < 400 ? 2 + (int)(y / 75) * 5 + (int)(x / 80) : -1; return x >= 1 && x < 400 ? 2 + (int)(y / 50) * 7 + (int)((x - 1) / 57) : -1;
+static void PutAt(DWORD picture, float x, float y, float w, float h) { // the game keeps where a picture is drawn (+0x30) and where it is cut off (+0x40), both as left, top, right, bottom of the screen
+    if (!(*(BYTE*)(picture + 0x26) & 8)) ((void (__fastcall*)(DWORD))PLACE_FN)(picture); // else the game would do it later and undo this
+    float* const r = (float*)(picture + 0x30); r[0] = r[4] = g_left + x * g_unit; r[1] = r[5] = g_top + y * g_unit; r[2] = r[6] = r[0] + w * g_unit; r[3] = r[7] = r[1] + h * g_unit;
 }
-static bool Offered(int place, const char* code) { // can this place be pressed now?
-    if (place == 0) return true; if (place == 1) return Allied(code); if (g_side > 1) return false; const int f = InCell(place - 2); if (g_open == 1) return f >= 0 && f < LANDS && IdOf(FLAGS[f]) != 0; return f == -1 || AllyWith(code, f) != 0;
-}
-static void Flags(DWORD o) { // with every picture of the window
+static void Flags(DWORD o) { // with every picture of the window, before the game draws it
     static DWORD kid[FLAG_PIECES + 1]; int n = 0; for (DWORD c = At(o + 0x58); c && c != o + 0x54 && n <= FLAG_PIECES; c = At(c + 4)) kid[n++] = c - 8;
     static bool said; if (!said) { said = true; Log("specs: flags drawn, %d pieces of %d\r\n", n, FLAG_PIECES); } if (n != FLAG_PIECES) return; // the pictures of another version of the mod
-    const DWORD back = kid[n - 1]; if ((*(BYTE*)(o + 0x26) & 8) && (*(BYTE*)(back + 0x26) & 8)) { const float* b = (const float*)(back + 0x14); const float u = (b[2] - b[0]) / 400; if (u > 0.2f && u < 6) { g_left = b[0]; g_top = b[1]; g_unit = u; } }
-    const char* code = CountryCode(CHOSEN(At(g_window + 0xbc))); const int now = FlagAt(code); int over = -1; bool inside = false;
+    if (!(*(BYTE*)(o + 0x26) & 8)) ((void (__fastcall*)(DWORD))PLACE_FN)(o); const DWORD back = kid[n - 1]; if (!(*(BYTE*)(back + 0x26) & 8)) ((void (__fastcall*)(DWORD))PLACE_FN)(back);
+    { const float* b = (const float*)(back + 0x14); const float u = (b[2] - b[0]) / 400; if (u > 0.2f && u < 6) { g_left = b[0]; g_top = b[1]; g_unit = u; } }
+    for (int i = 0; i < n; ++i) *(volatile BYTE*)(kid[i] + 0x26) &= 0xfe; if (!(g_unit > 0)) return;
+    const char* code = CountryCode(CHOSEN(At(g_window + 0xbc))); Item item[32]; const int items = Lay(code, item); int over = -1; bool inside = false;
     HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid);
-    if (g_unit > 0 && pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p)) { over = PlaceAt((p.x - g_left) / g_unit, (p.y - g_top) / g_unit); inside = over >= 0; if (inside && !Offered(over, code)) over = -1; }
-    const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
-    if (down && !g_down) { if (over >= 0) { g_press = over; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside && g_open) { g_open = 0; *(BYTE*)(g_window + 0xf8) = 1; } } g_down = down;
-    bool on[FLAG_PIECES] = {true};
-    if (!g_open) {
-        if (now >= 0 && now < LANDS) on[FIRST + now] = true;
-        if (g_ally) { const int w = FlagAt(Partner(ALLIES[g_ally - 1], code)); if (w >= 0) on[SECOND + w] = true; } else if (Allied(code)) on[PLUS] = true; // no second place for a nation without partners
-        if (over >= 0) on[LIGHT + over] = true;
-    } else if (g_side < 2) {
-        const int cells = g_side ? 10 : 21; for (int i = 0; i < cells; ++i) if (Offered(2 + i, code)) { const int f = InCell(i); on[f == -1 ? ALONE + (int)g_side : f < LANDS ? CHOICE + f : THREES + f - LANDS] = true; }
-        if (over >= 2 && over - 2 < cells) on[LIGHTS + (g_side ? 21 : 0) + over - 2] = true;
+    if (pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p)) {
+        const float x = (p.x - g_left) / g_unit, y = (p.y - g_top) / g_unit; inside = g_open ? x >= LEFT && x < RIGHT && y >= TOP && y < BOTTOM : x >= 0 && x < RIGHT && y >= 0 && y < 150;
+        for (int i = 0; i < items; ++i) if (x >= item[i].x && x < item[i].x + item[i].w && y >= item[i].y && y < item[i].y + item[i].h) over = i;
     }
-    for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (on[i]) *f |= 1; else *f &= 0xfe; }
+    const bool down = (GetAsyncKeyState(GetSystemMetrics(SM_SWAPBUTTON) ? VK_RBUTTON : VK_LBUTTON) & 0x8000) != 0;
+    if (down && !g_down) { if (over >= 0) { g_press = item[over]; g_press_at = GetTickCount(); g_press_side = CHOSEN(At(g_window + 0xa0)); } else if (!inside && g_open) { g_open = 0; *(BYTE*)(g_window + 0xf8) = 1; } } g_down = down;
+    // Flags that stay slide to their new place in about a fifth of a second; what is new is there at once.
+    static struct { float at[4]; bool on; } was[FLAG_PIECES]; static DWORD before; const DWORD now = GetTickCount(); const float part = now - before > 400 ? 1 : (now - before) / 70.0f; const float k = part > 1 ? 1 : part; before = now; bool shown[FLAG_PIECES] = {};
+    auto show = [&](int piece, float x, float y, float w, float hh, bool slide) {
+        const float to[4] = {x, y, w, hh}; auto& q = was[piece]; for (int i = 0; i < 4; ++i) q.at[i] = q.on && slide ? q.at[i] + (to[i] - q.at[i]) * k : to[i];
+        const DWORD picture = kid[n - 1 - piece]; PutAt(picture, q.at[0], q.at[1], q.at[2], q.at[3]); *(volatile BYTE*)(picture + 0x26) |= 1; shown[piece] = true;
+    };
+    if (g_open) show(0, LEFT, TOP, RIGHT - LEFT, BOTTOM - TOP, false); else { float from = 0; for (int i = 0; i < items; ++i) if (item[i].x - 3 < from) from = item[i].x - 3; show(0, from, 0, RIGHT - from, 150, false); }
+    static bool plus; plus = false; for (int i = 0; i < items; ++i) { const Item& t = item[i]; if (t.piece == ALONE) { const float w = t.h * 80 / 75; show(ALONE, t.x + (t.w - w) / 2, t.y, w, t.h, false); } else if (t.piece == PLUS) { if (plus) continue; plus = true; show(PLUS, t.x, t.y, t.w, t.h, false); } else show(t.piece, t.x, t.y, t.w, t.h, true); }
+    if (over >= 0) show(LIGHT, item[over].x, item[over].y, item[over].w, item[over].h, false);
+    for (int i = 0; i < FLAG_PIECES; ++i) was[i].on = shown[i];
 }
 static void Press(DWORD w) { // a moment after the click: a click on the open list of the sides, which hangs over the flags, is not one on a flag
-    if (g_press < 0 || GetTickCount() - g_press_at < 90) return; const int place = g_press; g_press = -1; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
-    const char* code = CountryCode(CHOSEN(At(w + 0xbc))); if (!Offered(place, code)) return;
-    if (place < 2) { if (!g_open) { g_open = place + 1; *(BYTE*)(w + 0xf8) = 1; } return; }
-    const int f = InCell(place - 2); if (g_open == 1) { const DWORD id = IdOf(FLAGS[f]); if (id) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
-    else if (g_open == 2) g_ally = f < 0 ? 0 : AllyWith(code, f);
-    g_open = 0; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d, nation %s, alliance %s\r\n", place, CountryCode(CHOSEN(At(w + 0xbc))), g_ally ? ALLIES[g_ally - 1].coalition : "none");
+    if (!g_press.act || GetTickCount() - g_press_at < 90) return; const Item t = g_press; g_press.act = NOTHING; if (CHOSEN(At(w + 0xa0)) != g_press_side || g_press_side != g_side) { g_open = 0; return; }
+    const char* code = CountryCode(CHOSEN(At(w + 0xbc))); Item item[32]; const int n = Lay(code, item); bool still = false; for (int i = 0; i < n; ++i) if (item[i].act == t.act && item[i].flag == t.flag) still = true; if (!still) return;
+    int open = 0; if (t.act == OPEN_NATION) open = 1; else if (t.act == OPEN_PARTNER) open = 2;
+    else if (t.act == TAKE_NATION) { if (const DWORD id = IdOf(FLAGS[t.flag])) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
+    else if (t.act == TAKE_PARTNER) { g_with = t.flag; g_ally = Join(code, FLAGS[t.flag]); } else if (t.act == TAKE_NONE) { g_with = -1; g_ally = 0; }
+    else if (t.act == THIRD) { const int with = With(code); if (with >= 0) { const int two = AllyOf(code, FLAGS[with], 2), three = AllyOf(code, FLAGS[with], 3); g_with = with; if ((int)g_ally != three) g_ally = three; else if (two) g_ally = two; else open = 2; } } // in, and out again if the two can go without it
+    g_open = open; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d of kind %d, nation %s, alliance %s\r\n", t.flag, t.act, CountryCode(CHOSEN(At(w + 0xbc))), g_ally ? ALLIES[g_ally - 1].coalition : "none");
 }
 static DWORD Panel(DWORD list) { // one more of the panel, for the window
     DWORD kind = 0, make = 0; if (!g_plan || !Rd(g_plan, &kind, 4) || kind != g_plan_kind || !Rd(kind + 0x28, &make, 4) || make != MAKE_FN) { Log("specs: no flags in the mod, the lists stay\r\n"); return 0; }
@@ -243,7 +267,7 @@ static void Fill(DWORD w) {
         for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == 2 && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
         PICK(list[k], nullptr, at); LOCK(list[k], nullptr, !g_mode); HEAR(list[k], nullptr, g_listen + 1 + k);
     }
-    if (g_ally || g_open == 2) { Show(At(w + 0xc0), 0); const int a = (int)g_ally; char key[16] = "L_"; if (a > 0 && a <= ALLIED) lstrcpynA(key + 2, ALLIES[a - 1].coalition, 12); Show(At(w + 0xc4), a > 0 && a <= ALLIED ? Name(key) : 0); } // what a partner costs, instead of the nation's own bonus
+    if (g_ally || g_open) { Show(At(w + 0xc0), 0); const int a = g_open ? 0 : (int)g_ally; char key[16] = "L_"; if (a > 0 && a <= ALLIED) lstrcpynA(key + 2, ALLIES[a - 1].coalition, 12); Show(At(w + 0xc4), a > 0 && a <= ALLIED ? Name(key) : 0); } // what a partner costs, instead of the nation's own bonus
     const PairRow* q = Chosen(); const Rule* rule = q ? RuleOf(T(q->type)) : nullptr; Show(At(w + 0xd4), g_mode ? 0 : Name("DS_FREE")); Show(At(w + 0xd8), 0);
     if (rule) { Text good, bad; TEXT_NONE(&good); TEXT_NONE(&bad); TELL((DWORD)rule, &good, &bad); SHOW(At(w + 0xe8), nullptr, &good); TEXT_FREE(&good); TEXT_FREE(&bad); }
     else Show(At(w + 0xe8), 0);
@@ -271,7 +295,7 @@ static void __fastcall Put(DWORD row, void*, DWORD list) {
 static int g_rows_built;
 static void __fastcall PutNation(DWORD row, void*, DWORD list) {
     if (g_rows && g_window && g_rows_built++ == 0) {
-        if (const DWORD o = Panel(list)) { *(float*)(FRAME(list + 0x68) + 0x10) = 0; PUT(row, nullptr, list); *(BYTE*)(list + 0x26) &= 0xfe; PUT(row, nullptr, o); g_panel = o; g_open = 0; g_press = -1; g_down = true; g_unit = 0; return; }
+        if (const DWORD o = Panel(list)) { *(float*)(FRAME(list + 0x68) + 0x10) = 0; PUT(row, nullptr, list); *(BYTE*)(list + 0x26) &= 0xfe; PUT(row, nullptr, o); g_panel = o; g_open = 0; g_press.act = NOTHING; g_with = -1; g_down = true; g_unit = 0; return; }
         DWORD f = FRAME(list + 0x68); const float whole = *(float*)(f + 0x10); if (whole != 400) { PUT(row, nullptr, list); return; } *(float*)(f + 0x10) = 224; PUT(row, nullptr, list);
         void* m = NEW(1, 0x244, 1, At(0x1d6b084)); if (!m) return; const DWORD two = LIST(m, nullptr, 0, 0, At(list + 0xc0), At(g_window + 0xb0)); f = FRAME(two + 0x68); At(f + 0x20) = At(f + 0x24) = 0; *(float*)(f + 0x10) = 170;
         PUT(row, nullptr, two); g_partner = two; return;
@@ -386,8 +410,8 @@ int DeckCoalition(DWORD deck) {
 }
 bool SpecsStart() { return SpecTypes() && specs::On(); }
 
-int ShellName(DWORD shell, char* to, int most) { using namespace specs; // interface thread. The text's place in its dictionary comes from the game; the letters are read where they lie: number of texts, then key, place and length of each, then the letters
-    struct Known { Token key; char name[20]; }; static Known known[256]; Token key; to[0] = 0; if (!shell || most < 20 || !Rd(shell + 0x30, &key, 8) || !key) return 0; Known& k = known[(DWORD)(key ^ key >> 17 ^ key >> 31) & 255];
+static int NameAt(DWORD key_at, char* to, int most) { using namespace specs; // interface thread. The text's place in its dictionary comes from the game; the letters are read where they lie: number of texts, then key, place and length of each, then the letters
+    struct Known { Token key; char name[20]; }; static Known known[256]; Token key; to[0] = 0; if (most < 20 || !Rd(key_at, &key, 8) || !key) return 0; Known& k = known[(DWORD)(key ^ key >> 17 ^ key >> 31) & 255];
     if (k.key != key) {
         Mark(3); k.key = key; k.name[0] = 0; Text t; TEXT_OF(&t, nullptr, *(Token*)0x2013538, key); const DWORD at = t.at[1]; TEXT_FREE(&t); DWORD all = At(0x2013634), book = 0, part = 0, file, obj, vt, table, count, line[4], place = (at & 0xffffff) - 1;
         if (at & 0xffffff) if (Rd(all + 0x88 + 4 * (at >> 24), &book, 4) && book) for (int i = 0; i < 2; ++i) { // the mod's or the game's first book, then the other one, counted on
@@ -395,7 +419,15 @@ int ShellName(DWORD shell, char* to, int most) { using namespace specs; // inter
             if (!Rd(table + 8 + 16 * place, line, 16) || *(Token*)line != key || !line[3] || line[3] > 400) break; int n = 0; bool sign = false; wchar_t c;
             for (DWORD q = 0; q < line[3] && n < 19 && Rd(table + line[2] + 2 * q, &c, 2) && c; ++q) { if (c == '#') sign = true; else if (c == ' ') sign = false; if (sign || c > 126 || (c == ' ' && (!n || k.name[n - 1] == ' '))) continue; k.name[n++] = (char)(c >= 'a' && c <= 'z' ? c - 32 : c); }
             while (n && k.name[n - 1] == ' ') --n; k.name[n] = 0; break; }
-        static int said; if (++said <= 40) Log("weapon name: \"%s\" (%x)\r\n", k.name, at);
+        static int said; if (++said <= 40) Log("name: \"%s\" (%x)\r\n", k.name, at);
     }
     lstrcpyA(to, k.name); return lstrlenA(to);
 }
+int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
+// The alliance of a deck, 1 and up, and which of its nations a country is (-1: none).
+int DeckAlliance(DWORD deck) { using namespace specs; Choice c; if (!deck || !Rd(deck + 8, &c, sizeof c) || !c.coalition || !g_rows) return 0; const char* u = UNION(&c.coalition); return u ? AllianceAt(u) + 1 : 0; }
+int AllianceMember(int alliance, WORD country) {
+    using namespace specs; if (alliance < 1 || alliance > ALLIED) return -1; const char *code = CODE(&country), *m = ALLIES[alliance - 1].members; if (!code || !*code) return -1; const int n = lstrlenA(code);
+    for (int i = 0; *m; ++i) { const char* e = strchr(m, ' '); if ((e ? e - m : lstrlenA(m)) == n && !strncmp(m, code, n)) return i; if (!e) break; m = e + 1; } return -1;
+}
+const char* CountryOf(WORD country) { return specs::CODE(&country); }

@@ -7,7 +7,8 @@ A deck can have two specs at once, more nations can join, and cards can be pulle
 ## What you see
 
 - "Create a deck" asks for unspecialized or specced and shows two lists.
-- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. The coalitions of a whole side are gone.
+- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. While one picks, the two flags slide to the left and the next one comes in from the right; an alliance of three shows its third nation by itself. The coalitions of a whole side are gone.
+- Tanks of partner nations that cost about the same share one card in a deck of an alliance (a PT-91 with the Finnish T-72 of that class). In a deck of one nation every tank has its own card.
 - A unit can be marked "specced only".
 
 ## How to use it
@@ -19,6 +20,7 @@ Create a deck. To move a card, pull it with the mouse; a green bar shows its new
 | File | Job |
 | --- | --- |
 | [`src/specs.cpp`](../../src/specs.cpp) | specs, coalitions, deck codes |
+| [`src/pairs.h`](../../src/pairs.h) | tanks of an alliance on one card |
 | [`src/drag.h`](../../src/drag.h) | moving cards |
 | [`src/schema.cpp`](../../src/schema.cpp) | the data classes for the mod |
 
@@ -33,6 +35,14 @@ One `TDeckSpecDescriptor` per spec and side in the mod's NDF data: `Side` (0 USA
 - The ATACMS missile keeps a line of waypoints (up to 12). The extension sends every order as "replace", so an order given with Shift gets its place moved by less than a metre onto a mark; all computers read the mark. Detour on the game's order function 0xb361b0, only for calls that come from outside the game's exe.
 - "Create a deck" shows UNSPEC / SPECCED and two spec lists. "All" is gone from the nation list. Create needs two specs.
 - Decks without a spec take their icon and points from the naval deck type's rules.
+
+### Flags
+
+The flag pictures of the mod are placed at run time: before the game draws a picture, its rectangle on the screen (+0x30) and its clip rectangle (+0x40) are overwritten. So one picture serves for every place and size and no layout is needed for a new alliance.
+
+### Shared cards of an alliance
+
+[`src/pairs.h`](../../src/pairs.h) finds the pairs when such a deck is opened, from nation (+0x88), kind (+0xa8, 9: tanks) and price (+0xd4) of the units: up to ten points apart (five for cheap tanks, five more within one family), at most one of each nation, light tanks only with light ones. The menu is drawn with filled rectangles; the letters come from a font through GDI and are kept as rectangles. The two tanks keep their own numbers of cards. Only the deck screen uses it, nothing of it reaches the battle.
 
 ### Moving cards
 

@@ -4,7 +4,7 @@
 //     T-80UM #menu 1 3.2.2 2.0.1
 // = menu 1, three lists with 3, 2 and 2 options, this unit is option 2 / 0 / 1. "old" instead of the options marks a unit
 // that only counts as a variant in older decks. Combinations may be missing: a list with only one possible option for the
-// choices above it is not shown while that is its first option. No unit, name or price is known to this DLL.
+// choices above it is not shown while that is its first option. No unit is known to this DLL; names of families stand only in pairs.h.
 // Changes in the running game: three function pointers, two compare spots, four calls of the list and one call to
 // the list builder. With no tagged units in the game all of them behave like the original code.
 #include "common.h"
@@ -12,11 +12,11 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 1024, PANELS = 640, MOST = 128, PIECES = 600; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static const int MENUS = 1088, /* from 1024 on: made here, see pairs.h */ PANELS = 640, MOST = 128, PIECES = 600; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
 static int g_joint; static bool g_shared[MENUS]; static int Rank(int menu) { int n = 0; for (int m = menu & ~63; m < menu; ++m) n += g_shared[m]; return n; } // which of the coalition's menus with one picture this is: its names are the pieces 6 * rank behind the picture's own ones
 // The mod's number of a menu: bits 0 to 7 and 12 to 13 the menu, bits 8 to 11 the coalition.
 static int MenuOf(int n) { return n < 0 ? -1 : (n & 255) | (n >> 12) << 8; } static int JointOf(int n) { return n < 0 ? 0 : n >> 8 & 15; }
-static int PanelOf(int menu) { if (menu >= 512) return menu - 128; /* 384 to 639 left of the unit */ if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
+static int PanelOf(int menu) { if (menu >= 1024) return 112; /* only its frame is used */ if (menu >= 512) return menu - 128; /* 384 to 639 left of the unit */ if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
@@ -31,8 +31,9 @@ static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_versi
 static int g_joint_built; static DWORD g_gone[256]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
 // The same vehicle in two nations. An entry with Menu = 0x100000, First = number of the vehicle and Second = its place among the nations that have it. Where a list could show several of them, a deck of allied nations, only the first one is listed.
 struct Twin { DWORD unit; int group, rank; }; static const int TWINS = 1024, TWIN = 0x100000; static Twin g_twin[TWINS]; static int g_twins;
+static bool Tank(DWORD u);
 static bool Entry(int i, LoadoutRow& r, const bool* out) {
-    if (!LoadoutEntry(i, r)) return false; const int joint = JointOf(r.menu); if (joint != 0 && joint != g_joint) return false; r.menu = MenuOf(r.menu); return r.menu >= 0 && r.menu < MENUS && (joint || !out[r.menu]);
+    if (!LoadoutEntry(i, r)) return false; const int joint = JointOf(r.menu); if (joint != 0 && (joint != g_joint || Tank(r.unit))) return false; /* tanks of an alliance: pairs.h */ r.menu = MenuOf(r.menu); return r.menu >= 0 && r.menu < MENUS && (joint || !out[r.menu]);
 }
 static bool Tag(DWORD u, char* out, int size) { // the alias text of a unit, as plain characters
     DWORD s = *(DWORD*)(u + 0x68), n, cap; if (!s || !Rd(s + 0x1c, &n, 4) || !Rd(s + 0x20, &cap, 4) || !n || n >= (DWORD)size) return false;
@@ -44,14 +45,15 @@ static bool Three(const char*& t, int* v) { // "3.2.2 "
     for (int i = 0; i < 3; ++i) { if (*t < '0' || *t > '9') return false; v[i] = *t++ - '0'; if (i < 2 && *t++ != '.') return false; }
     while (*t == ' ') ++t; return true;
 }
+#include "pairs.h"
 // Builds the menus once per unit table. Runs on the game's thread, before anything asks for a variant.
 static void Refresh() {
-    DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
-    DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version && g_joint == g_joint_built)) return;
-    g_table = list; g_total = total; g_version = version; g_joint_built = g_joint; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
+    static int built;     DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
+    DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version && g_joint == g_joint_built && g_allied == built)) return;
+    g_table = list; g_total = total; g_version = version; g_joint_built = g_joint; built = g_allied; static Menu fresh[MENUS]; memset(fresh, 0, sizeof fresh); int tagged = 0; bool bad[MENUS] = {};
     // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
     static int size[MENUS][3]; memset(size, 0, sizeof size); LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
-    if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && JointOf(r.menu) == g_joint && MenuOf(r.menu) < MENUS) { const DWORD unit = r.unit; g_shared[MenuOf(r.menu)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS) out[MenuOf(r.menu)] = true; }
+    if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && JointOf(r.menu) == g_joint && MenuOf(r.menu) < MENUS) { const DWORD unit = r.unit; g_shared[MenuOf(r.menu)] = true; if (Tank(unit)) continue; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS) out[MenuOf(r.menu)] = true; }
     g_twins = 0; for (int i = 0; i < rows && g_twins < TWINS; ++i) if (LoadoutEntry(i, r) && r.menu == TWIN) g_twin[g_twins++] = {r.unit, r.at[0], r.at[1]};
     g_gones = 0; if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS && out[MenuOf(r.menu)]) {
         const DWORD unit = r.unit; bool kept = false; for (int k = 0; k < rows && !kept; ++k) kept = LoadoutEntry(k, r) && JointOf(r.menu) == g_joint && r.unit == unit; if (!kept && g_gones < 256) g_gone[g_gones++] = unit; }
@@ -79,6 +81,7 @@ static void Refresh() {
         if (!Three(t, at) || at[0] >= dim[0] || at[1] >= dim[1] || at[2] >= dim[2]) { bad[m] = true; continue; }
         DWORD& slot = e.unit[at[0] + dim[0] * (at[1] + dim[1] * at[2])]; if (slot) bad[m] = true; slot = u;
     }
+    FindPairs(fresh, bad, list, total);
     memset(g_slot, 0, sizeof g_slot); g_slots = 0;
     for (int m = 0; m < MENUS; ++m) {
         Menu& e = fresh[m]; if (!e.count) { M[m].ok = false; continue; }
@@ -97,6 +100,7 @@ static bool Find(DWORD u, Spot& s) {
     for (DWORD k = u >> 4;; ++k) { const Slot& t = g_slot[k % SLOTS]; if (!t.unit) return false; if (t.unit == u) { s = t.at; return true; } } // the table is never full
 }
 static int MenuOf(DWORD u) { Spot s; return Find(u, s) ? s.menu : -1; }
+static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu && (s.menu < PAIR0 || (s.option < WIDE && t.option < WIDE && g_part[s.menu - PAIR0][s.option] == g_part[s.menu - PAIR0][t.option])); }
 
 // Replaces the game's "does this deck card contain this unit" test, which it uses only to count cards against
 // the unit's card limit. All units of one menu count as the same unit, so they share one limit.
@@ -104,7 +108,7 @@ static const DWORD SAME_FN = 0xbcc220u;
 static bool __fastcall SameUnit(const DWORD* card, void*, DWORD unit) {
     if (!unit) return false;
     if (card[0] == unit || card[1] == unit || card[2] == unit) return true;
-    Refresh(); int m = MenuOf(unit); return m >= 0 && (m == MenuOf(card[0]) || m == MenuOf(card[1]) || m == MenuOf(card[2]));
+    Refresh(); int m = MenuOf(unit); return m >= 0 && (OnePart(unit, card[0]) || OnePart(unit, card[1]) || OnePart(unit, card[2]));
 }
 
 static bool ShareLimit() {
@@ -244,7 +248,7 @@ static DWORD Rank(DWORD unit, DWORD rank) {
 static void SwapCard(int menu, int from, int to) {
     Deck d; if (!OpenDeck(d) || *(BYTE*)(d.manager + 0x14)) return; // 0x14: deck cannot be edited
     int used = 0, hit = -1; bool exact = false; const Menu& e = M[menu];
-    for (int i = 0; i < d.count; ++i) if (MenuOf(d.card[i].unit) == menu) { ++used; if (!exact) { hit = i; exact = from >= 0 && d.card[i].unit == e.unit[from]; } }
+    for (int i = 0; i < d.count; ++i) if (OnePart(d.card[i].unit, e.unit[to])) { ++used; if (!exact) { hit = i; exact = from >= 0 && d.card[i].unit == e.unit[from]; } }
     if (hit < 0 || used < (int)*(DWORD*)(e.unit[to] + 0x90)) { Log("deck: %d card(s), not changed\r\n", used); return; }
     d.card[hit].unit = e.unit[to]; const DWORD rank = Rank(e.unit[to], d.card[hit].rank); const bool other = rank != d.card[hit].rank; d.card[hit].rank = rank; ++*(DWORD*)(d.manager + 0x10); Log("deck: card %d changed%s\r\n", hit, other ? ", with another veterancy" : "");
 }
@@ -253,7 +257,7 @@ static void SwapRide(int menu, int from, int to) {
     Deck d; if (!OpenDeck(d) || *(BYTE*)(d.manager + 0x14)) return;
     const Menu& e = M[menu]; const DWORD unit = Selected(); const int mine = MenuOf(unit); int units = 0, rides = 0, hit = -1; if (from < 0 || !unit) return;
     for (int i = 0; i < d.count; ++i) {
-        const Card& c = d.card[i]; if (c.unit == unit || (mine >= 0 && MenuOf(c.unit) == mine)) ++units;
+        const Card& c = d.card[i]; if (c.unit == unit || (mine >= 0 && OnePart(c.unit, unit))) ++units;
         if (MenuOf(c.transport[0]) == menu) { ++rides; if (c.unit == unit && c.transport[0] == e.unit[from]) hit = i; }
     }
     if (hit < 0 || (units < (int)*(DWORD*)(unit + 0x90) && rides < (int)*(DWORD*)(e.unit[to] + 0x90))) { Log("deck: %d and %d card(s), not changed\r\n", units, rides); return; }
@@ -328,7 +332,7 @@ static void Wake() { // the panels of the chosen unit and of its transport come 
 }
 static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
     static DWORD seen[MENUS][3]; DWORD screen = (DWORD)self + PART; bool first = screen != g_screen || !g_drawn || GetTickCount() - g_drawn > 1000;
-    g_screen = screen; g_viewer = false; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); { Deck of; const int joint = OpenDeck(of) ? DeckCoalition(*(DWORD*)(of.manager + 4)) : 0; if (joint != g_joint) { g_joint = joint; g_rebuild = true; first = true; Log("loadouts: menus of coalition %d\r\n", joint); } } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
+    g_screen = screen; g_viewer = false; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); { Deck of; const bool deck_ = OpenDeck(of); const int joint = deck_ ? DeckCoalition(*(DWORD*)(of.manager + 4)) : 0, allied = deck_ ? DeckAlliance(*(DWORD*)(of.manager + 4)) : 0; if (joint != g_joint || allied != g_allied) { g_joint = joint; g_allied = allied; g_rebuild = true; first = true; Log("loadouts: menus of coalition %d\r\n", joint); } } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
     Deck d; static DWORD deck; bool open = OpenDeck(d); if (open && d.manager != deck) { deck = d.manager; first = true; }
     if (open) {
         static struct { DWORD now[3]; int last; } C[MENUS]; for (auto& c : C) c = {{0, 0, d.manager}, -1}; // how many cards of each menu, and which ones
@@ -347,7 +351,7 @@ static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
 
 // The armory. Its row of alliances at the top is not shown: the armory goes nation by nation, and each unit of an alliance is a unit of one of its nations. The game keeps the row and what is chosen in it, so its filter works as before.
 static DWORD __fastcall ViewHook(void* self, void* edx, DWORD context) {
-    const DWORD at = (DWORD)self; g_screen = at + VIEW_PART; g_viewer = true; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); if (g_joint) { g_joint = 0; g_rebuild = true; } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
+    const DWORD at = (DWORD)self; g_screen = at + VIEW_PART; g_viewer = true; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); if (g_joint || g_allied) { g_joint = g_allied = 0; g_rebuild = true; } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
     { DWORD row = 0; if (Rd(at + 0xc4, &row, 4) && row) { BYTE* f = (BYTE*)(row + 0x26); if (*f & 1) *f &= 0xfe; } }
     if (g_rebuild && g_view_rebuild) { g_rebuild = false; g_ours = true; *(BYTE*)(at + 0x13a) = 1; }
     const DWORD r = ((DrawFn)VIEW_FN)(self, edx, context); g_ours = false;
@@ -437,6 +441,20 @@ static bool Named(const View& v, const Menu& e, int j, int k, int open) {
     const int now = Option(e, k, 1); if (j < 2) return j == now && v.hit != 0 && Shown(e, k, 1);
     const int o = (j - 2) / 2; return open == 1 && (o == now || v.hit == 3 + o) == ((j - 2) % 2 == 1);
 }
+// The menu of a shared card of an alliance: the same look and the same places as in the pictures, drawn here.
+static void PairDraw(DWORD to, const View& v, const Menu& e, int k, int open) {
+    if (v.unit <= 0) return; const float u = v.unit, X = v.left, Y = v.top; const DWORD ROW = 0xe407090f, LIST = 0xea030b07, HOVER = 0xe12c4231, WHITE = 0xffffffff, LINE = 0x6e4a6650, LIME = 0x7fff75, GREEN = 0x9fd099, ORANGE = 0xffa845, DARK = 0, BROWN = 0xbe6000;
+    auto box = [&](float x0, float y0, float x1, float y1, DWORD c) { Bar(to, X + x0 * u, Y + y0 * u, X + x1 * u, Y + y1 * u, c); }; auto frame = [&](float x0, float y0, float x1, float y1, float w, DWORD c) { box(x0, y0, x1, y0 + w, c); box(x0, y1 - w, x1, y1, c); box(x0, y0 + w, x0 + w, y1 - w, c); box(x1 - w, y0 + w, x1, y1 - w, c); };
+    auto say = [&](float x, float y, const char* t, float high, int side, DWORD c, float room = 0) { Type(to, X + x * u, Y + y * u, t, high * u, side, c, room * u); }; auto land = [&](int i) { WORD c = 0; Rd(e.unit[i] + 0x88, &c, 2); return Plain(CountryOf(c)); }; char name[64], t[64];
+    const bool hot = v.over == 0 || open == 1 || v.hit == 0; const DWORD back = v.hit == 0 ? WHITE : hot ? HOVER : ROW; box(0, 24, 538, 50, back); if (hot && v.hit != 0) frame(0, 24, 538, 50, 1.5f, WHITE);
+    Called(e.unit[k], name, sizeof name); wsprintfA(t, "%d", Price(e.unit[k])); say(10, 37, land(k), 15, 0, v.hit == 0 ? DARK : GREEN, 150); say(482, 37, name, 16, 1, v.hit == 0 ? DARK : LIME, 300); say(528, 37, t, 16, 1, v.hit == 0 ? BROWN : ORANGE);
+    if (open != 1) return; const float top = (float)e.list[1].top; box(107, top - 28, 538, top, 0xf0122217); frame(107, top - 28, 538, top, 1, LINE); say(322, top - 14, "Tank", 18, 2, GREEN);
+    for (int i = 0; i < e.count; ++i) {
+        const float y = top + 45 * i; const bool on = i == k || v.hit == 3 + i, over = !on && v.over == 3 + i; box(107, y, 538, y + 45, on ? WHITE : over ? HOVER : LIST); if (over) frame(107, y, 538, y + 45, 1.5f, WHITE); else frame(107, y, 538, y + 45, .5f, LINE);
+        Called(e.unit[i], name, sizeof name); say(122, y + 15, name, 18, 0, on ? DARK : LIME, 330); wsprintfA(t, "%d", Price(e.unit[i])); say(525, y + 22, t, 20, 1, on ? BROWN : ORANGE);
+        const BYTE* part = g_part[&e - M - PAIR0]; int first = i; while (first && part[first - 1] == part[i]) --first; const int more = Price(e.unit[i]) - Price(e.unit[first]); if (i == first) lstrcpyA(t, land(i)); else if (more) wsprintfA(t, "%s, other equipment (%s%d)", land(i), more > 0 ? "+" : "", more); else wsprintfA(t, "%s, other paint", land(i)); say(122, y + 33, t, 14, 0, on ? 0x3c4632 : GREEN, 330);
+    }
+}
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
     RainDraw(context);
     if (MenuDraw((DWORD)self)) { const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuInfo((DWORD)self, context); return r; }
@@ -450,7 +468,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         Known(m, o); // a panel that is not asked for is taken out: the game would arrange its many pictures again after each click
         if (!any) { v.open = 0; v.shown = -1; } if (!any || PanelOf(s.menu) != m) { *(BYTE*)(o + 0x26) &= 0xfe; return 0; }
         if (w && g_view[0].open) { Spot t; if (Chosen(t, 0)) { v.open = 0; return 0; } } // the open list of the unit covers this place
-        const Menu& e = M[s.menu]; const bool named = m >= 112 && m < 128; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
+        const Menu& e = M[s.menu]; const bool drawn = s.menu >= PAIR0, named = !drawn && m >= 112 && m < 128; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (drawn ? n < 1 : named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
         bool reset = v.shown != s.menu; if (reset) { v.shown = s.menu; v.open = 0; v.last = 0; }
         if (*(BYTE*)(o + 0x26) & 8) { // layout done
             const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[2] - bg[0]) / 538.0f;
@@ -460,6 +478,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         int open = v.open; if (!open && v.last && GetTickCount() - v.closed < 160) open = v.last; // a picked list stays for the flash
         Track(v, e, s.option, open, reset);
         for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (i < e.pieces ? Visible(v, e, i, s.option, open) : named && i >= names && i < names + 6 && Named(v, e, i - names, s.option, open)) *f |= 1; else *f &= 0xfe; } // newest piece is first in the list
+        if (drawn) { for (int i = 1; i < n; ++i) *(volatile BYTE*)(kid[n - 1 - i] + 0x26) &= 0xfe; const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); PairDraw(context, v, e, s.option, open); return r; }
     }
     return ((DrawFn)DRAW_FN)(self, edx, context);
 }
