@@ -119,7 +119,7 @@ struct Goal { float p[3]; DWORD unit, mode; bool move; };
 static const float MARK = 256, MARK_X = 77, MARK_Y = 179;
 static float Down(float v) { int i = (int)v; return (float)(i > v ? i - 1 : i); }
 static bool Marked(const float* p) { const float x = p[0] - Down(p[0] / MARK) * MARK - MARK_X, y = p[1] - Down(p[1] / MARK) * MARK - MARK_Y; return x > -2 && x < 2 && y > -2 && y < 2; }
-struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float was[2]; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, slope, reach, base; }; static Arc A[64];
+struct Arc { Goal now, line[12]; int n; float raw[2]; DWORD id; int seen; int born; float was[2]; float d[3], want, speed, bend; bool boost, fresh; bool planned, up, steep, fall, low, live, away, dry; float fuel, gone; float first[2]; DWORD first_unit; float curve; Goal last; Way way; int which, next, late; DWORD ammo, team, owner; float at[3]; bool home; float level, from, dip, slope, reach, base, top; }; static Arc A[64];
 static float Root(float v) { __asm__("sqrtss %1, %0" : "=x"(v) : "x"(v)); return v; }
 static DWORD Of(DWORD kind, DWORD id) { return Of(Active(kind), id); }
 // It is heavy: it leaves the launcher slowly, needs some seconds to its full speed, starts and ends a turn gradually and turns at most TURN
@@ -338,7 +338,8 @@ static DWORD __fastcall Look(DWORD table, void* edx, DWORD values) { // which en
     if (InterlockedCompareExchange(&made, 1, 0) == 0) { mine[0] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast"); mine[1] = Blast(ship, "$/GFX/Everything/FX_ZZ_Shipblast_Small"); mine[2] = Blast(ship, "$/GFX/Everything/FX_ZZ_Collapse"); InterlockedExchange(&made, 2); Log("effects: blast %s, small blast %s, collapse %s\r\n", mine[0] ? "ready" : "not in the mod", mine[1] ? "ready" : "not in the mod", mine[2] ? "ready" : "not in the mod: repack"); }
     return made == 2 ? mine[kind == BLAST + 2 ? 1 : kind == BLAST + 1 ? 2 : 0] : 0;
 }
-static bool Ballistic(DWORD id) { for (const auto& a : A) if (a.id == id && a.fall) return true; return false; }
+static const float EASY = 50000; // an old, slow rocket (Maxspeed below this) is fair game for every weapon with a range against missiles
+static bool Ballistic(DWORD id) { for (const auto& a : A) if (a.id == id && a.fall) return !(a.top > 0 && a.top < EASY); return false; } // one that only a long missile can catch
 static void Bursts(int now) {
     const DWORD hits = *(DWORD*)HITS; const Arr p = Active(PLACE); if (!hits) return;
     for (auto& a : A) {
@@ -410,7 +411,7 @@ static bool Fly(DWORD h) { // true: the place for this step is set
     if (fresh) { a->first[0] = *(float*)(m + 0x28); a->first[1] = *(float*)(m + 0x2c); a->first_unit = *(DWORD*)(m + 0x1c); }
     float* d = a->d; if (a->live && !fresh) Burn(a, m, p, false); if (a->planned && !fresh && a->live) Taken(a, m); if (a->dry) a->fresh = false; else if (a->planned) { Follow(a, m, p, fresh, top); if (fresh && a->live) Burn(a, m, p, true); } else if (fresh) Next(a, m, 1e9f, 1, top, true); else { const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], q = Root(u * u + v * v); a->fresh = Next(a, m, q, u * d[0] + v * d[1], top, false); }
     if (a->fall || a->low) {
-        Straight(a, p, fresh, (const float*)(h + 0x1a0), top); const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], w = a->now.p[2] - p[2], D = Root(u * u + v * v + w * w); float go = a->speed * STEP; if (!a->now.move && go > D) { go = D + 1500; if (D > 1) { a->d[0] = u / D; a->d[1] = v / D; a->d[2] = w / D; } }
+        a->top = top; Straight(a, p, fresh, (const float*)(h + 0x1a0), top); const float u = a->now.p[0] - p[0], v = a->now.p[1] - p[1], w = a->now.p[2] - p[2], D = Root(u * u + v * v + w * w); float go = a->speed * STEP; if (!a->now.move && go > D) { go = D + 1500; if (D > 1) { a->d[0] = u / D; a->d[1] = v / D; a->d[2] = w / D; } }
         float *set = (float*)(h + 0x188), *nose = (float*)(h + 0x1a0); for (int i = 0; i < 3; ++i) { set[i] = p[i] + a->d[i] * go; nose[i] = a->d[i]; if (i < 2) a->was[i] = a->at[i]; a->at[i] = set[i]; } a->seen = now; a->home = !a->now.move && D < go * 1.5f + 3000;
         *(float*)(h + 0x1d8) = a->speed; *(float*)(h + 0x1e0) = 0; return true;
     }
@@ -483,7 +484,7 @@ static int __fastcall UnitKind(DWORD self, void* edx, DWORD* id) { return Right(
 static void __fastcall SetKind(DWORD place, void* edx, const int* kind) { const int k = Right((DWORD*)(place + 8), *kind); ((void (__fastcall*)(DWORD, void*, const int*))0xb53a90u)(place, edx, &k); } // every change of height ends here
 // A missile that is a unit has to be detected before anybody may shoot at it, unlike the game's own missiles. This is where a weapon asks for that.
 // Which weapon may shoot at which missile? A ballistic missile (fall) falls far too fast for a gun or a short missile: only missiles with MISSILES_ONLY or more range
-// against missiles (PorteeMaximaleProjectile) get a chance. Cruise missiles are fair game for every weapon that has such a range, also the radar guns.
+// against missiles (PorteeMaximaleProjectile) get a chance. Cruise missiles and slow old rockets (Maxspeed below EASY) are fair game for every weapon that has such a range, also the radar guns.
 static bool Ballistic(DWORD id); static const float LONG_ARM = 230000;
 extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo) {
     const int level = ((int (__fastcall*)(DWORD, void*, DWORD))0xba5810u)(state, nullptr, team); const DWORD unit = *(DWORD*)(state + 0x10); if (!unit) return level; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20));

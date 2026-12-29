@@ -1,4 +1,4 @@
-# WGRD provider 0.77.1-test
+# WGRD provider 0.77.2-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -62,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    017e68f8b833b8879c2e43b6b7b8a6d807ddd762a2f68559e6e1fb7d1d9ea595
+    aa56b17362808745ed8249327338cdda3447e90a69553e1cfdca0f70a5935009
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
