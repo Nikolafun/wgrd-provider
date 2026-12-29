@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.73.0-test"
+#define PROVIDER "0.73.1-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -134,11 +134,29 @@ static LONG CALLBACK Crash(EXCEPTION_POINTERS* e) {
     static DWORD stack[0x600]; SIZE_T got = 0; for (SIZE_T n = sizeof stack; n >= 256 && !got; n /= 2) if (Rd(c->Esp, stack, n)) got = n; Callers(stack, (int)(got / 4), 40);
     Log("\r\n"); g_crash = 0; return EXCEPTION_CONTINUE_SEARCH;
 }
+// The game keeps everything that is drawn in a tree of boxes. A thing that does not fit gets a bigger root, twice the size, again and again until it fits. A box that is not a number never fits: the game
+// then makes roots until all memory is gone (some seconds of standstill, then its own error window). Seen in 0.69.7 and, after this check was taken out in 0.70.0, again in 0.72.15 when four planes unloaded.
+// So the box is looked at first, and the log names the thing it belongs to. 0x7f7770: the box is two times four numbers, low and high corner; 0x7f5bd0: the same for the first thing in an empty tree.
+// Only the picture: nothing in the simulation reads these boxes, so the computers of a multiplayer game may differ here.
+static const DWORD PLACE_IN_TREE = 0x7f7770u, PLACE_IN_CALL = 0x7f6a4du, FIRST_IN_TREE = 0x7f5bd0u, FIRST_IN_CALL = 0x7f69abu; static bool Sane(float v) { return v > -1e9f && v < 1e9f; } // false for what is not a number, too
+static bool ClassOf(DWORD o, char (&name)[64]) { DWORD vt = 0, col = 0, td = 0; if ((o & 3) || o < 0x10000 || !Rd(o, &vt, 4) || vt < 0x1880000u || vt > 0x1d00000u || !Rd(vt - 4, &col, 4) || !Rd(col + 12, &td, 4) || !Rd(td + 8, name, 63)) return false; name[63] = 0; return name[0] == '.' && name[1] == '?' && name[2] == 'A'; }
+static void Things(const DWORD* s, int words) { // the kinds of objects on the stack, and what the first of them point to
+    static DWORD seen[24]; int n = 0; char name[64]; auto one = [&](DWORD o, const char* before) { for (int k = 0; k < n; ++k) if (seen[k] == o) return false; if (n >= 24 || !ClassOf(o, name)) return false; seen[n++] = o; Log("%s%s %x", before, name + 4, o); return true; };
+    for (int i = 0; i < words && n < 10; ++i) one(s[i], i ? ", " : " "); const int first = n; for (int k = 0; k < first && k < 4; ++k) { DWORD in[64]; if (!Rd(seen[k], in, sizeof in)) continue; for (int i = 1; i < 64; ++i) one(in[i], k || i ? "; " : ""); }
+}
+static void Repair(float* box) {
+    bool good = true; for (int i = 0; i < 3; ++i) good = good && Sane(box[i]) && Sane(box[4 + i]) && box[i] <= box[4 + i]; if (good) return;
+    static LONG said, busy; if (said < 12 && !InterlockedExchange(&busy, 1)) { InterlockedIncrement(&said); DWORD v[8]; memcpy(v, box, 32); static DWORD stack[0x200]; SIZE_T got = 0; for (SIZE_T n = sizeof stack; n >= 256 && !got; n /= 2) if (Rd((DWORD)&v, stack, n)) got = n;
+        Log("BROKEN BOX %x %x %x to %x %x %x, step %d, from", v[0], v[1], v[2], v[4], v[5], v[6], *(DWORD*)0x201d318u ? *(int*)(*(DWORD*)0x201d318u + 0xd0) : -1); Callers(stack, (int)(got / 4), 40); Log("\r\n  things:"); Things(stack, (int)(got / 4)); Log("\r\n"); InterlockedExchange(&busy, 0); }
+    for (int i = 0; i < 3; ++i) { float low = box[i], high = box[4 + i]; if (!Sane(low)) low = Sane(high) ? high : 0; if (!Sane(high) || high < low) high = low; box[i] = low; box[4 + i] = high + 1; } box[3] = box[7] = 1;
+}
+static DWORD __fastcall InTree(DWORD tree, void* edx, float* box, DWORD b, DWORD grow, DWORD from) { Repair(box); return ((DWORD (__fastcall*)(DWORD, void*, float*, DWORD, DWORD, DWORD))PLACE_IN_TREE)(tree, edx, box, b, grow, from); }
+static DWORD __fastcall FirstInTree(DWORD tree, void* edx, float* box) { Repair(box); return ((DWORD (__fastcall*)(DWORD, void*, float*))FIRST_IN_TREE)(tree, edx, box); }
 extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runtime) {
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     { wchar_t old[MAX_PATH]; if (Beside(L"wgrd_provider.previous.log", old)) MoveFileExW(p, old, MOVEFILE_REPLACE_EXISTING); }
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); Log("no-memory reports %s\r\n", SwapCall(0x52af9au, 0x528b20u, (void*)&NoRoom) ? "on" : "off"); if (const HANDLE h = CreateThread(nullptr, 0, Memory, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); AfarStart(); CardStart(); CheckStart();
+    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); { const bool one = SwapCall(PLACE_IN_CALL, PLACE_IN_TREE, (void*)&InTree), two = SwapCall(FIRST_IN_CALL, FIRST_IN_TREE, (void*)&FirstInTree); Log("broken boxes %s\r\n", one && two ? "caught" : "not caught: unexpected game version"); } Log("no-memory reports %s\r\n", SwapCall(0x52af9au, 0x528b20u, (void*)&NoRoom) ? "on" : "off"); if (const HANDLE h = CreateThread(nullptr, 0, Memory, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = SpecsStart(), m = MenuStart(), t = WeatherStart(); AfarStart(); CardStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }
