@@ -33,9 +33,13 @@ Rule for all of this: a decision may depend on steps, simulation values and the 
 
 Everything the simulation remembers in this DLL belongs to one battle. `Battle()` (src/main.cpp) counts battles by the world and the step number; each part compares the count with the one it saw last and forgets all when it changed (`NewBattle`, `RoutesNew`, `PacesNew`). Otherwise a computer that has played before comes to other results than one that was just started: a helicopter with the number of a cargo plane of the battle before, for example, counted as a plane for all weapons. For the same reason there are no short cuts like "nobody has used this yet", and hooks that are put in late are put in at the first step of a battle.
 
+### Units that only one computer has
+
+While a player places a unit, the interface shows it on the map as a whole unit with all its modules, on this computer alone. Real units have a network number from 0xc0000000 on, these a small one. Whatever changes the battle must leave them out (`Ghost` in src/command.cpp). Up to 0.94 a command unit that was only being placed raised the real units around it on one computer.
+
 ### Looking for a desync
 
-Every five seconds `Record` (src/command.cpp) writes the places of all units into `wgrd_sync.bin` next to the game; the file of the start before is `wgrd_sync.previous.bin`. All numbers are 32 bits. A battle begins with `SYNC`, 0, battle, step; then come blocks `STEP`, count, step, sum over all places, and for each unit its network number, x and y (floats). Two players' files show the first step and the unit where their battles part. Nothing is sent, and the files may be deleted.
+Every five seconds `Record` (src/command.cpp) writes the places of all units into `wgrd_sync.bin` next to the game; the file of the start before is `wgrd_sync.previous.bin`. All numbers are 32 bits. A battle begins with `SYNC`, 0, battle, step; then come blocks `STEP`, count, step, sum over all places, and for each unit its network number, x and y (floats). Since 0.95 there is also a block in every step: `TTEP`, step, units, sum of the places, sum of the damage, followed by five numbers for each thing that happened: `BORN` (number, kind of movement, x, y), `HURT` (number, damage, step, malus of the veterancy) and `GONE` (number, step). Two players' files show the first step and the unit where their battles part. Nothing is sent, and the files may be deleted.
 
 ### When the game freezes
 

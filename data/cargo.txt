@@ -166,3 +166,4 @@ drop ANZ_SASR ANZ_NZSAS ANZ_Commando ANZ_90_Commando Fallskjermjeger Fallskjermj
 drop Fallskarmsjagarna ROK_BlackBerets ROK_UDT Fernspaher DKWS_Kommando_RFA
 drop Spadochroniarze_90 Komandosi Niebieskie_Berety Formoza Vysadkaru Vysadkaru_90 Vysadkaru_7P Specialni_90
 drop Padobranci Padobranci_90 Senke Kommando_Aufklarer Kampfschwimmer DKWS_FJB40_RECO_RDA
+drop BRDM_2_Strela_1 BRDM_2_Strela_1M

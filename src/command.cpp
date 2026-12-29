@@ -31,6 +31,9 @@ static Arr Idle(DWORD kind) { // the other list of the same call: modules of uni
 static float Now() { return ((float (__cdecl*)())0xbb04d0u)(); } // time of the battle in seconds
 static DWORD Of(const Arr& a, DWORD id) { return a.at && (id & 0xffff) < a.count ? a.at[id & 0xffff] : 0; }
 static DWORD Unit(DWORD id) { return ((DWORD (__fastcall*)(DWORD*, void*))0xb00690u)(&id, nullptr); }
+// While the player places a unit, or gives an order, the interface shows it on the map: these are whole units with all modules, but only this computer has them. In the network a real unit has a number from 0xc0000000 on,
+// such a picture of one a small number. The simulation must never look at them: up to 0.94 a command unit that was only being placed raised the real units around it, and could hold a zone, on one computer alone (desync of 29 Dec).
+static bool Ghost(DWORD id) { const DWORD e = ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&id, nullptr), name = e ? *(DWORD*)(e + 0x1c) : 0; return name && name < 0xc0000000u; }
 static DWORD Player(DWORD unit) { return ((DWORD (__fastcall*)(DWORD, void*))0xb00700u)(unit + 0x24, nullptr); }
 static int Side(DWORD player) { return player ? ((int (__fastcall*)(DWORD, void*))0xb79a10u)(player, nullptr) : -1; }
 static float Ground(const float* at) { return ((float (__fastcall*)(DWORD, void*, const float*, DWORD))0xbb0ec0u)(*(DWORD*)WORLD, nullptr, at, 0); }
@@ -67,13 +70,13 @@ static void Labels() {
 static void Veterancy(int mine) {
     static Leader L[256]; int leaders = 0; const Arr c = Active(COMMANDER), p = Active(PLACE), x = Active(EXPERIENCE);
     for (DWORD i = 0; i < c.count && leaders < 256; ++i) {
-        DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at || !Named(unit)) continue; // only units with the command upgrade: the same list as for zones
+        DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at || !Named(unit) || Ghost(*(DWORD*)(m + 8))) continue; // only units with the command upgrade: the same list as for zones
         L[leaders].x = *(float*)(at + 0x30); L[leaders].y = *(float*)(at + 0x34); L[leaders].side = Side(Player(unit)); L[leaders].id = *(DWORD*)(m + 8); if (L[leaders].side >= 0) ++leaders;
     }
     for (int k = 0; g_ring && k < leaders && g_new < 16; ++k) if (L[k].side == mine) N[g_new++] = {L[k].id, true, L[k].x, L[k].y, 0};
     int now_on = 0, changed = 0;
     for (DWORD i = 0; i < x.count && i < 65536; ++i) {
-        DWORD e = x.at[i]; if (!e) continue; DWORD id = *(DWORD*)(e + 8), unit = Unit(id), at = Of(p, id); if (!unit || !at) continue;
+        DWORD e = x.at[i]; if (!e) continue; DWORD id = *(DWORD*)(e + 8), unit = Unit(id), at = Of(p, id); if (!unit || !at || Ghost(id)) continue;
         // The game can build this module anew (units that get in and out, split units), with the old malus or without it. A
         // malus below zero never comes from the game itself, so it always means: raised already.
         int& malus = *(int*)(e + 0x14); bool on = malus < 0 || (T[i].id == id && T[i].on && T[i].malus == malus); if (malus < -1) malus = -1;
@@ -155,7 +158,7 @@ static bool Next(Arc* a, DWORD m, float rest, float ahead, float top, bool fresh
 // A missile from a launcher with planned routes: which route is it? (the nearest launcher of the same player; the missile starts in its tubes)
 static bool Board(Arc* a, const float* p) {
     if (!g_rack_kinds) return false; const Arr all = Active(PLACE); const DWORD mine = Unit(a->id), owner = mine ? Player(mine) : 0; DWORD best = 0; float close = 20000.0f * 20000.0f;
-    for (DWORD i = 0; i < all.count; ++i) { const DWORD at = all.at[i], unit = at ? Unit(*(DWORD*)(at + 8)) : 0; if (!RackUnit(unit) || Player(unit) != owner) continue; const float x = *(float*)(at + 0x30) - p[0], y = *(float*)(at + 0x34) - p[1], q = x * x + y * y; if (q < close) { close = q; best = *(DWORD*)(at + 8); } }
+    for (DWORD i = 0; i < all.count; ++i) { const DWORD at = all.at[i], unit = at ? Unit(*(DWORD*)(at + 8)) : 0; if (!RackUnit(unit) || Player(unit) != owner || Ghost(*(DWORD*)(at + 8))) continue; const float x = *(float*)(at + 0x30) - p[0], y = *(float*)(at + 0x34) - p[1], q = x * x + y * y; if (q < close) { close = q; best = *(DWORD*)(at + 8); } }
     if (!best) return false; const DWORD home = Unit(best); a->fall = !PointsOf(home); a->live = LiveOf(home); a->low = !a->fall; a->level = PointsOf(home) == -2 ? 170000.0f : 0; /* also from a truck: it climbs out of the tube and then flies low */ Rack* r = RackOf(best, false); if (r && r->count && r->taken < r->quota) { a->which = r->mine[r->taken]; a->way = r->way[a->which]; r->last = *(int*)(*(DWORD*)CLOCK + 0xd0); ++r->taken; }
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
@@ -542,13 +545,23 @@ static void __fastcall MissileStep(DWORD m, void* edx) {
 }
 
 // --- weather and fire. Pictures only.
-static DWORD Dice() { const Arr p = Active(PLACE); DWORD h = 5381; for (DWORD i = 0; i < p.count; ++i) if (p.at[i]) { const DWORD* v = (const DWORD*)(p.at[i] + 0x30); DWORD q = (v[0] * 2654435761u) ^ (v[1] * 40503u); q ^= q >> 15; h += q * 0x2c1b3c6du; } return h; } // a sum: the order of the units is another one on every computer
+static DWORD Dice() { const Arr p = Active(PLACE); DWORD h = 5381; const DWORD c = *(DWORD*)CLOCK, m = c ? *(DWORD*)(c + 0x38) : 0; if (!m || ((int (__fastcall*)(DWORD, void*))0xaa21c0u)(m, nullptr) != 2) return h; /* deployment: a computer does not have the units of the others where they will be */ for (DWORD i = 0; i < p.count; ++i) if (p.at[i] && !Ghost(*(DWORD*)(p.at[i] + 8))) { const DWORD* v = (const DWORD*)(p.at[i] + 0x30); DWORD q = (v[0] * 2654435761u) ^ (v[1] * 40503u); q ^= q >> 15; h += q * 0x2c1b3c6du; } return h; } // a sum: the order of the units is another one on every computer
 // For the search of a desync: every five seconds the places of all units, by their number in the network, go into wgrd_sync.bin next to the game. The files of two players show the step and the unit where their battles part.
+// Since 0.95 also in every step: STEP {step, units, sum of the places, sum of the damage}, and what happened: BORN {number, kind, x, y}, HURT {number, damage, step, malus}, GONE {number, step}. So the files show the first shot that differs.
 static void Record(int now) {
-    static HANDLE f = INVALID_HANDLE_VALUE; static bool tried; static int battle, written; static struct { DWORD name; float x, y; } v[1024]; if (now % 25) return; const int b = Battle(); if (!tried) { tried = true; wchar_t p[MAX_PATH], q[MAX_PATH]; if (Beside(L"wgrd_sync.bin", p) && Beside(L"wgrd_sync.previous.bin", q)) { MoveFileExW(p, q, MOVEFILE_REPLACE_EXISTING); f = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr); } }
-    if (f == INVALID_HANDLE_VALUE || written > 30000000) return; DWORD done; if (b != battle) { battle = b; const DWORD h[4] = {0x434e5953, 0, (DWORD)b, (DWORD)now}; WriteFile(f, h, sizeof h, &done, nullptr); }
-    const Arr p = Active(PLACE); DWORD n = 0; for (DWORD i = 0; i < p.count && n < 1024; ++i) if (p.at[i]) { v[n].name = Named2(*(DWORD*)(p.at[i] + 8)); memcpy(&v[n++].x, (const void*)(p.at[i] + 0x30), 8); }
-    if (!n) return; const DWORD h[4] = {0x50455453, n, (DWORD)now, Dice()}; WriteFile(f, h, sizeof h, &done, nullptr); WriteFile(f, v, n * 12, &done, nullptr); written += 16 + n * 12;
+    static HANDLE f = INVALID_HANDLE_VALUE; static bool tried; static int battle, written; static struct { DWORD name; float x, y; } v[1024]; static struct { DWORD name, id; float hurt; int malus, seen; } was[4096]; const int b = Battle(); DWORD done;
+    if (!tried) { tried = true; wchar_t p[MAX_PATH], q[MAX_PATH]; if (Beside(L"wgrd_sync.bin", p) && Beside(L"wgrd_sync.previous.bin", q)) { MoveFileExW(p, q, MOVEFILE_REPLACE_EXISTING); f = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr); } }
+    if (f == INVALID_HANDLE_VALUE || written > 60000000) return; if (b != battle) { battle = b; memset(was, 0, sizeof was); const DWORD h[4] = {0x434e5953, 0, (DWORD)b, (DWORD)now}; WriteFile(f, h, sizeof h, &done, nullptr); }
+    const Arr p = Active(PLACE), hp = Active(0x38), xp = Active(EXPERIENCE); static DWORD out[8192]; DWORD o = 5, n = 0, sum = 0, harm = 0, units = 0; auto put = [&](DWORD tag, DWORD a, DWORD q, DWORD c, DWORD d) { if (o + 5 <= 8192) { out[o++] = tag; out[o++] = a; out[o++] = q; out[o++] = c; out[o++] = d; } };
+    for (DWORD i = 0; i < p.count; ++i) if (p.at[i]) {
+        const DWORD id = *(DWORD*)(p.at[i] + 8), name = Named2(id); if (now % 25 == 0 && n < 1024) { v[n].name = name; memcpy(&v[n++].x, (const void*)(p.at[i] + 0x30), 8); } if (name < 0xc0000000u) continue;
+        const DWORD *at = (const DWORD*)(p.at[i] + 0x30), h = Of(hp, id), e = Of(xp, id), u = Unit(id), kind = u ? *(DWORD*)(u + 0xdc) : 0; const float hurt = h ? *(float*)(h + 0x19c) : 0; const int malus = e ? *(int*)(e + 0x14) : 0; DWORD q = (at[0] * 2654435761u) ^ (at[1] * 40503u) ^ name, k; memcpy(&k, &hurt, 4);
+        q ^= q >> 15; sum += q * 0x2c1b3c6du; k = (k ^ name) * 2654435761u; harm += k ^ k >> 13; ++units; auto& w = was[i % 4096]; if (w.name != name) { put(0x4e524f42, name, kind ? *(DWORD*)(kind + 0xa8) : 0, at[0], at[1]); w = {name, id, 0, 0, now}; }
+        if (hurt != w.hurt || malus != w.malus) { memcpy(&k, &hurt, 4); put(0x54525548, name, k, (DWORD)now, (DWORD)malus); w.hurt = hurt; w.malus = malus; } w.seen = now;
+    }
+    for (auto& w : was) if (w.name && w.seen != now) { put(0x454e4f47, w.name, (DWORD)now, 0, 0); w.name = 0; }
+    out[0] = 0x50455453 + 1; out[1] = (DWORD)now; out[2] = units; out[3] = sum; out[4] = harm; WriteFile(f, out, o * 4, &done, nullptr); written += o * 4; if (!n) return;
+    const DWORD h[4] = {0x50455453, n, (DWORD)now, 0}; WriteFile(f, h, sizeof h, &done, nullptr); WriteFile(f, v, n * 12, &done, nullptr); written += 16 + n * 12;
 }
 // A vehicle, helicopter or plane that is nearly destroyed gets the fire that the game shows on burning wrecks. The effect lasts two minutes, so it is lit again.
 struct Drawn { DWORD label, at; }; static Drawn W[512]; // labels that were drawn lately: an enemy without one is not seen, and its fire must not give it away
@@ -629,7 +642,7 @@ static void __cdecl Zones() {
     struct { DWORD m, at, zone; } S[64]; int n = 0; DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0xab0120u)(*(DWORD*)CLOCK, nullptr); const Arr c = Active(COMMANDER), p = Active(PLACE);
     for (DWORD i = 0; i < c.count; ++i) {
         DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at) continue;
-        if (*(BYTE*)(m + 0x10) || n >= 64 || !manager || *(DWORD*)(manager + 4) != 2 || !Named(unit)) continue; // it stands: the game counts it anyway
+        if (*(BYTE*)(m + 0x10) || n >= 64 || !manager || *(DWORD*)(manager + 4) != 2 || !Named(unit) || Ghost(*(DWORD*)(m + 8))) continue; // it stands: the game counts it anyway
         DWORD zone = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xc17390u)(manager, nullptr, at + 0x30); if (!zone) continue; // between the zones
         S[n].m = m; S[n].at = at; S[n].zone = *(DWORD*)(at + 0xdc); *(BYTE*)(m + 0x10) = 1; *(DWORD*)(at + 0xdc) = *(DWORD*)(zone + 4); ++n;
         static DWORD seen_m, seen_z = ~0u; if ((seen_m != m || seen_z != *(DWORD*)(zone + 4)) && ++g_said <= 300) Log("zone: moving command unit %08x counts in zone %d (game says %d)\r\n", *(DWORD*)(m + 8), *(DWORD*)(zone + 4), S[n - 1].zone); seen_m = m; seen_z = *(DWORD*)(zone + 4);
