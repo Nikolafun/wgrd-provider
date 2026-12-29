@@ -7,63 +7,89 @@ static int Kind(DWORD u) { // tanks of one family go together first; light tanks
         {"PT-", -1}, {"BMP", -1}, {"SCORPION", -1}, {"M551", -1}, {"AMX-13", -1}, {"AMX-10", -1}, {"ROOIKAT", -1}, {"ZTS", -1}, {"SINHUNG", -1}, {"M41", -1}};
     char t[64]; Called(u, t, sizeof t); const char* n = !strncmp(t, "KPZ ", 4) ? t + 4 : t; for (auto& k : K) if (!strncmp(n, k.name, strlen(k.name))) return k.kind; return 0;
 }
-static const int PAIR0 = 1024, PAIRS = 64, WIDE = 8; static int g_allied, g_pairs; static BYTE g_part[PAIRS][WIDE]; // part: which options are versions of one vehicle and share its cards
+static bool Alone(DWORD u) { char t[64]; Called(u, t, sizeof t); return !strncmp(t, "STRV 121", 8); } // tanks that keep a card of their own in every alliance
+static const int PAIR0 = 1024, PAIRS = 64, WIDE = 8; static int g_allied, g_pairs; static short g_own[PAIRS][3]; // the usual menu of each tank of such a card, -1: none. The first list of the card is the tank, the others are the lists of that menu
 static bool Tank(DWORD u) { DWORD v[2]; return u && Rd(u, v, 4) && v[0] == UNIT_VT && Rd(u + 0xa8, v, 4) && v[0] == 9; }
 static int Price(DWORD u) { DWORD v[2]; int p; return Rd(u + 0xdc, v, 8) && v[1] == 5 && v[0] && Rd(v[0], &p, 4) && p > 0 && p < 2000 ? p : 0; }
 static int Nation(DWORD u) { WORD c; return Rd(u + 0x88, &c, 2) ? AllianceMember(g_allied, c) : -1; }
 static bool OnePart(DWORD a, DWORD b); // both units share their cards
 struct Card_ { DWORD unit; int menu, nation, price, kind; bool used; int cost[WIDE], costs; }; // cost: of all its versions
 static int Band(int price) { return (price >= 50) + (price >= 85) + (price >= 135) + (price >= 160); } // light, medium, heavy and so on: tanks of different bands never share a card
+// Rows. The list of the deck screen puts a unit into the row of the one it follows (UpgradeRequire, +0xa4). A tank that stands alone in its row because the others of its row went into shared cards or are not offered joins the end of the
+// partner's row of the same family: a T-55AM2B behind the T-55AH. Only while a deck of an alliance is open; the old values come back with the next kind of deck.
+static struct { DWORD unit, was; } g_moved[32]; static int g_moves;
+static DWORD Root(DWORD u) { DWORD up; for (int i = 0; i < 16 && Rd(u + 0xa4, &up, 4) && up; ++i) u = up; return u; }
+static void Unjoin() { DWORD v; while (g_moves) { --g_moves; if (Rd(g_moved[g_moves].unit, &v, 4) && v == UNIT_VT) *(DWORD*)(g_moved[g_moves].unit + 0xa4) = g_moved[g_moves].was; } }
+static void Join(const Card_* c, int n, const Menu* fresh) {
+    static struct { DWORD unit, root; int price, kind, nation; } s[512]; int m = 0; auto add = [&](DWORD u) { if (u && m < 512) { s[m++] = {u, Root(u), Price(u), Kind(u), Nation(u)}; } };
+    for (int i = 0; i < n; ++i) if (!c[i].used) add(c[i].unit); for (int i = PAIR0; i < PAIR0 + g_pairs; ++i) add(fresh[i].unit[0]);
+    for (int i = 0; i < m && g_moves < 32; ++i) {
+        if (s[i].kind <= 0) continue; int mine = 0; for (int k = 0; k < m; ++k) mine += s[k].root == s[i].root; if (mine > 1) continue; int best = -1, most = 0;
+        for (int k = 0; k < m; ++k) if (k != i && s[k].kind == s[i].kind && s[k].nation != s[i].nation) { int others = 0; for (int q = 0; q < m; ++q) others += s[q].root == s[k].root; if (others > most || (others == most && best >= 0 && s[k].price > s[best].price)) { most = others; best = k; } }
+        if (best < 0 || 2 * s[i].price <= s[best].price) continue; g_moved[g_moves++] = {s[i].unit, *(DWORD*)(s[i].unit + 0xa4)}; *(DWORD*)(s[i].unit + 0xa4) = s[best].unit; s[i].root = s[best].root; char a[64], b[64]; Called(s[i].unit, a, sizeof a); Called(s[best].unit, b, sizeof b); static int told; if (++told <= 30) Log("loadouts: %s stands behind %s\r\n", a, b);
+    }
+}
 static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
-    g_pairs = 0; if (!g_allied) return; static Card_ c[512]; int n = 0;
+    g_pairs = 0; Unjoin(); if (!g_allied) return; static Card_ c[512]; int n = 0;
     for (DWORD i = 0; i < total && n < 512; ++i) {
-        DWORD u, at; BYTE seen; if (!Rd(list + 4 * i, &u, 4) || !Tank(u) || !Rd(u + 0xb4, &at, 4) || !at || !Rd(at, &seen, 1) || !seen) continue; const int nation = Nation(u), price = Price(u); if (nation < 0 || !price) continue;
+        DWORD u, at; BYTE seen; if (!Rd(list + 4 * i, &u, 4) || !Tank(u) || !Rd(u + 0xb4, &at, 4) || !at || !Rd(at, &seen, 1) || !seen) continue; const int nation = Nation(u), price = Price(u); if (nation < 0 || !price || Alone(u)) continue;
         bool skip = false; for (int k = 0; k < g_gones; ++k) skip = skip || g_gone[k] == u;
         for (int a = 0; a < g_twins && !skip; ++a) if (g_twin[a].unit == u) for (int b = 0; b < g_twins && !skip; ++b) skip = b != a && g_twin[b].group == g_twin[a].group && Nation(g_twin[b].unit) >= 0; // the same vehicle in both nations is one card already
         int menu = -1; for (int m = 0; m < PAIR0 && !skip && menu < 0; ++m) if (fresh[m].count) for (int k = 0; k < fresh[m].count; ++k) if (fresh[m].unit[k] == u) { menu = m; skip = bad[m] || k != 0; for (int q = 0; q < fresh[m].count; ++q) skip = skip || (fresh[m].unit[q] && (!Tank(fresh[m].unit[q]) || Nation(fresh[m].unit[q]) != nation)); break; }
-        if (!skip) { Card_& q = c[n++]; q = {u, menu, nation, price, Kind(u), false, {price}, 1}; for (int k = 0; menu >= 0 && k < fresh[menu].count; ++k) if (const int p = Price(fresh[menu].unit[k])) if (q.costs < WIDE) q.cost[q.costs++] = p; }
+        if (!skip) { Card_& q = c[n++]; q = {u, menu, nation, price, Kind(u), false, {price}, 1}; for (int k = 1; menu >= 0 && k < fresh[menu].count; ++k) if (const int p = Price(fresh[menu].unit[k])) if (q.costs < WIDE) q.cost[q.costs++] = p; }
     }
     auto near_ = [&](int a, int b) { // how well two tanks fit, less is better; -1: not at all
         const bool same = c[a].kind && c[a].kind == c[b].kind; int best = -1; if ((c[a].kind < 0) != (c[b].kind < 0)) return -1;
-        for (int i = 0; i < c[a].costs; ++i) for (int k = 0; k < c[b].costs; ++k) { const int x = c[a].cost[i], y = c[b].cost[k], d = x > y ? x - y : y - x; if (Band(x) == Band(y) && d <= (x < 50 ? 5 : 10) + (same ? 5 : 0) && (best < 0 || d < best)) best = d; }
+        const int far_ = c[a].price > c[b].price ? c[a].price - c[b].price : c[b].price - c[a].price; if (far_ > 15) return -1; // the usual versions must be near, too: no Ariete (155) with a Leopard 2A4 (130) because there is one with better shells
+        for (int i = 0; i < c[a].costs; ++i) for (int k = 0; k < c[b].costs; ++k) { const int x = c[a].cost[i], y = c[b].cost[k], d = (x > y ? x - y : y - x) + (i || k ? 3 : 0); if (Band(x) == Band(y) && d <= (x < 50 ? 5 : 10) + (same ? 5 : 0) + (i || k ? 3 : 0) && (best < 0 || d < best)) best = d; }
         return best < 0 ? -1 : best + (same ? 0 : 16); };
     for (; g_pairs < PAIRS;) {
-        int best = 999, top = 0, x = -1, y = -1; for (int a = 0; a < n; ++a) if (!c[a].used) for (int b = a + 1; b < n; ++b) if (!c[b].used && c[a].nation != c[b].nation) { const int d = near_(a, b), p = c[a].price + c[b].price; if (d >= 0 && (d < best || (d == best && p > top))) { best = d; top = p; x = a; y = b; } }
+        int best = 999, top = 0, x = -1, y = -1; for (int a = 0; a < n; ++a) if (!c[a].used) for (int b = a + 1; b < n; ++b) if (!c[b].used && c[a].nation != c[b].nation) { const int d = near_(a, b), p = c[a].price + c[b].price; if (d >= 0 && (d < best || (d == best && p < top))) { best = d; top = p; x = a; y = b; } }
         if (x < 0) break; int part[4] = {x, y}, parts = 2; if (c[y].nation < c[x].nation) { part[0] = y; part[1] = x; }
         for (int a = 0, d = 999; a < n; ++a) if (!c[a].used && a != x && a != y && c[a].nation != c[x].nation && c[a].nation != c[y].nation && near_(a, x) >= 0 && near_(a, y) >= 0 && near_(a, x) + near_(a, y) < d) { d = near_(a, x) + near_(a, y); part[2] = a; parts = 3; } // an alliance of three
-        DWORD unit[WIDE]; int k = 0; bool fits = true; BYTE* of = g_part[g_pairs];
-        for (int p = 0; p < parts; ++p) { const Card_& q = c[part[p]]; if (q.menu < 0) { if (k < WIDE) { of[k] = (BYTE)p; unit[k++] = q.unit; } else fits = false; } else for (int i = 0; i < fresh[q.menu].count; ++i) if (fresh[q.menu].unit[i]) { if (k < WIDE) { of[k] = (BYTE)p; unit[k++] = fresh[q.menu].unit[i]; } else fits = false; } }
-        for (int p = 0; p < parts; ++p) c[part[p]].used = true; if (!fits) continue;
+        int size[2] = {1, 1}, from[3][2] = {{0, 0}, {0, 0}, {0, 0}}; bool fits = true; // the lists of the tanks' own menus stand below the list of tanks, each at its place
+        for (int p = 0; p < parts; ++p) { const Card_& q = c[part[p]]; g_own[g_pairs][p] = (short)q.menu; if (q.menu < 0) continue; int l = 0; for (int i = 1; i <= 3; ++i) if (fresh[q.menu].list[i].count > 1) { if (l < 2) { from[p][l] = i; if (fresh[q.menu].list[i].count > size[l]) size[l] = fresh[q.menu].list[i].count; } else fits = false; ++l; } }
+        for (int p = 0; p < parts; ++p) c[part[p]].used = true; const int all = parts * size[0] * size[1]; if (!fits || all > MOST) continue;
+        Menu e; memset(&e, 0, sizeof e); e.count = all; e.list[1].count = parts; e.list[2].count = size[0]; e.list[3].count = size[1];
+        for (int p = 0; p < parts; ++p) { const Card_& q = c[part[p]]; if (q.menu < 0) { e.unit[p] = q.unit; continue; } const Menu& o = fresh[q.menu]; for (int i = 0; i < o.count; ++i) if (o.unit[i]) { const int at[3] = {i % o.list[1].count, i / o.list[1].count % o.list[2].count, i / (o.list[1].count * o.list[2].count)}, x2 = from[p][0] ? at[from[p][0] - 1] : 0, x3 = from[p][1] ? at[from[p][1] - 1] : 0; e.unit[p + parts * (x2 + size[0] * x3)] = o.unit[i]; } }
         for (int p = 0; p < parts; ++p) if (c[part[p]].menu >= 0) fresh[c[part[p]].menu].count = 0;
-        Menu& e = fresh[PAIR0 + g_pairs++]; memset(&e, 0, sizeof e); e.count = k; e.list[1].count = k; e.list[2].count = e.list[3].count = 1; for (int i = 0; i < k; ++i) e.unit[i] = unit[i];
+        fresh[PAIR0 + g_pairs++] = e;
     }
+    Join(c, n, fresh);
     Log("loadouts: %d tanks of alliance %d, %d shared cards\r\n", n, g_allied, g_pairs);
-    static int told; if (n && ++told <= 3) for (int m = PAIR0; m < PAIR0 + g_pairs; ++m) { Log("loadouts: card %d:", m); for (int k = 0; k < fresh[m].count; ++k) { char t[64]; Called(fresh[m].unit[k], t, sizeof t); Log(" %s %d,", t, Price(fresh[m].unit[k])); } Log("\r\n"); }
+    static int told; if (n && ++told <= 3) for (int m = PAIR0; m < PAIR0 + g_pairs; ++m) { Log("loadouts: card %d:", m); for (int k = 0; k < fresh[m].count; ++k) if (fresh[m].unit[k]) { char t[64]; Called(fresh[m].unit[k], t, sizeof t); Log(" %s %d,", t, Price(fresh[m].unit[k])); } Log("\r\n"); }
 }
 // ---- letters: a font of Windows, or the one that lies beside the game, turned into filled rectangles once for each text and size
-struct Ink { short x0, y0, x1, y1; BYTE dark; }; struct Text_ { char text[28]; int high, wide, n; DWORD used; Ink ink[1400]; }; static Text_* g_text; static const int TEXTS = 40;
+struct Ink { short x0, y0, x1, y1; BYTE dark; }; struct Text_ { char text[64]; int high, wide, n; DWORD used; Ink ink[1400]; }; static Text_* g_text; static const int TEXTS = 96;
+static bool Room() { if (!g_text) g_text = (Text_*)VirtualAlloc(nullptr, TEXTS * sizeof(Text_), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); return g_text != nullptr; }
+static Text_* Find_(const char* text, int high) { // the place of this text, or the one unused for the longest time, emptied: used is 1 then
+    Text_* t = g_text; const DWORD now = GetTickCount(); for (int i = 0; i < TEXTS; ++i) { if (g_text[i].high == high && !strncmp(g_text[i].text, text, 63)) return g_text + i; if (!g_text[i].used || (t->used && now - g_text[i].used > now - t->used)) t = g_text + i; }
+    memset(t, 0, sizeof *t); lstrcpynA(t->text, text, 64); t->high = high; t->used = 1; return t;
+}
+static void Runs(Text_* t, const BYTE* line, int wide, int y) { // one row of points, 0 to 4 dark, added to the rectangles; one that goes on below grows
+    for (int x = 0; x < wide;) {
+        const int v = line[x]; int e = x + 1; while (e < wide && line[e] == v) ++e;
+        if (v) { bool grown = false; for (int k = t->n - 1; k >= 0 && !grown; --k) { Ink& i = t->ink[k]; if (i.x0 == x && i.x1 == e && i.y1 == y && i.dark == v) { i.y1 = (short)(y + 1); grown = true; } }
+            if (!grown && t->n < 1400) t->ink[t->n++] = {(short)x, (short)y, (short)e, (short)(y + 1), (BYTE)v}; }
+        x = e; }
+}
+static void Paint(DWORD to, const Text_* t, int left, int up, DWORD color) { static const BYTE PART[5] = {0, 70, 130, 195, 255}; for (int i = 0; i < t->n; ++i) { const Ink& k = t->ink[i]; Bar(to, (float)(left + k.x0), (float)(up + k.y0), (float)(left + k.x1), (float)(up + k.y1), (color & 0xffffff) | (DWORD)PART[k.dark] << 24); } }
 static const Text_* Letters(const char* text, int high) {
-    if (high < 6 || high > 90 || !*text) return nullptr; if (!g_text) { g_text = (Text_*)VirtualAlloc(nullptr, TEXTS * sizeof(Text_), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE); if (!g_text) return nullptr; }
-    Text_* t = g_text; for (int i = 0; i < TEXTS; ++i) { if (g_text[i].high == high && !strncmp(g_text[i].text, text, 27)) { g_text[i].used = GetTickCount(); return g_text + i; } if (g_text[i].used < t->used) t = g_text + i; }
+    if (high < 6 || high > 90 || !*text || !Room()) return nullptr; Text_* t = Find_(text, high); if (t->used != 1) { t->used = GetTickCount() | 2; return t; }
     static bool asked, ours; if (!asked) { asked = true; wchar_t p[MAX_PATH]; ours = Beside(L"bombard.ttf", p) && AddFontResourceExW(p, FR_PRIVATE, nullptr) > 0; Log("pairs: font %s\r\n", ours ? "of the game" : "of Windows"); }
     const int W = 900, H = high * 3 / 2 + 2; BITMAPINFO b = {}; b.bmiHeader.biSize = sizeof b.bmiHeader; b.bmiHeader.biWidth = W; b.bmiHeader.biHeight = -H; b.bmiHeader.biPlanes = 1; b.bmiHeader.biBitCount = 32; void* bits = nullptr;
     HDC dc = CreateCompatibleDC(nullptr); HBITMAP map = dc ? CreateDIBSection(dc, &b, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr; HFONT font = CreateFontW(-high, 0, 0, 0, ours ? FW_NORMAL : FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, OUT_TT_PRECIS, 0, ANTIALIASED_QUALITY, 0, ours ? L"Bombardier" : L"Arial");
-    memset(t, 0, sizeof *t); lstrcpynA(t->text, text, 28); t->high = high; t->used = GetTickCount();
+    t->used = GetTickCount() | 2;
     if (map && font) {
         HGDIOBJ m0 = SelectObject(dc, map), f0 = SelectObject(dc, font); SetBkMode(dc, TRANSPARENT); SetTextColor(dc, 0xffffff); SIZE s = {}; GetTextExtentPoint32A(dc, text, lstrlenA(text), &s); TextOutA(dc, 0, 0, text, lstrlenA(text)); GdiFlush(); t->wide = s.cx < W ? s.cx : W;
-        for (int y = 0; y < H; ++y) for (int x = 0; x < W;) {
-            const auto of = [&](int q) { return ((((const DWORD*)bits)[y * W + q] >> 8 & 255) + 32) >> 6; }; const int v = of(x); int e = x + 1; while (e < W && of(e) == v) ++e;
-            if (v) { bool grown = false; for (int k = 0; k < t->n && !grown; ++k) { Ink& i = t->ink[k]; if (i.x0 == x && i.x1 == e && i.y1 == y && i.dark == v) { i.y1 = (short)(y + 1); grown = true; } }
-                if (!grown && t->n < 1400) t->ink[t->n++] = {(short)x, (short)y, (short)e, (short)(y + 1), (BYTE)v}; }
-            x = e; }
+        static BYTE line[900]; for (int y = 0; y < H; ++y) { for (int x = 0; x < W; ++x) line[x] = (BYTE)(((((const DWORD*)bits)[y * W + x] >> 8 & 255) + 32) >> 6); Runs(t, line, W, y); }
         SelectObject(dc, m0); SelectObject(dc, f0);
     }
     if (font) DeleteObject(font); if (map) DeleteObject(map); if (dc) DeleteDC(dc); return t;
 }
 static void Type(DWORD to, float x, float y, const char* text, float high, int side, DWORD color, float room = 0) { // y: the middle. side: 0 from x on, 1 up to x, 2 around x. color: alpha, red, green, blue
     const Text_* t = Letters(text, (int)(high + .5f)); if (t && room > 0) for (float h = high; t && t->wide > room && h > 7;) t = Letters(text, (int)(--h + .5f)); if (!t) return;
-    const int left = (int)(x - (side == 1 ? t->wide : side == 2 ? t->wide / 2 : 0) + .5f), up = (int)(y - t->high * .5f + .5f); static const BYTE PART[5] = {0, 70, 130, 195, 255};
-    for (int i = 0; i < t->n; ++i) { const Ink& k = t->ink[i]; Bar(to, (float)(left + k.x0), (float)(up + k.y0), (float)(left + k.x1), (float)(up + k.y1), (color & 0xffffff) | (DWORD)PART[k.dark] << 24); }
+    const int left = (int)(x - (side == 1 ? t->wide : side == 2 ? t->wide / 2 : 0) + .5f), up = (int)(y - t->high * .5f + .5f); Paint(to, t, left, up, color);
 }
 static const char* Plain(const char* code) { static const char* const N[][2] = {{"URSS", "USSR"}, {"RFA", "W. GERMANY"}, {"RDA", "E. GERMANY"}, {"POL", "POLAND"}, {"TCH", "CZECHOSL."}, {"NK", "N. KOREA"}, {"ROK", "S. KOREA"}, {"CHI", "CHINA"}, {"US", "USA"}, {"UK", "UK"}, {"FR", "FRANCE"}, {"CAN", "CANADA"}, {"DAN", "DENMARK"}, {"SWE", "SWEDEN"}, {"NOR", "NORWAY"}, {"ANZ", "ANZAC"}, {"JAP", "JAPAN"}, {"HOL", "NETHERLANDS"}, {"ISR", "ISRAEL"}, {"SA", "SOUTH AFRICA"}, {"FIN", "FINLAND"}, {"YUG", "YUGOSLAVIA"}, {"ITA", "ITALY"}}; for (auto& n : N) if (code && !strcmp(code, n[0])) return n[1]; return code ? code : ""; }
 static void Called(DWORD u, char* to, int most) { if (UnitName(u, to, most) <= 0 && !Tag(u, to, most)) lstrcpyA(to, "?"); for (char* c = to; *c; ++c) if (*c >= 'a' && *c <= 'z') *c -= 32; }

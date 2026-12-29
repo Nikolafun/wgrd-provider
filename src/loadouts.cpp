@@ -16,7 +16,7 @@ static const int MENUS = 1088, /* from 1024 on: made here, see pairs.h */ PANELS
 static int g_joint; static bool g_shared[MENUS]; static int Rank(int menu) { int n = 0; for (int m = menu & ~63; m < menu; ++m) n += g_shared[m]; return n; } // which of the coalition's menus with one picture this is: its names are the pieces 6 * rank behind the picture's own ones
 // The mod's number of a menu: bits 0 to 7 and 12 to 13 the menu, bits 8 to 11 the coalition.
 static int MenuOf(int n) { return n < 0 ? -1 : (n & 255) | (n >> 12) << 8; } static int JointOf(int n) { return n < 0 ? 0 : n >> 8 & 15; }
-static int PanelOf(int menu) { if (menu >= 1024) return 112; /* only its frame is used */ if (menu >= 512) return menu - 128; /* 384 to 639 left of the unit */ if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
+static int PictureOf(int menu) { if (menu >= 1024) return 112; /* only its frame is used */ if (menu >= 512) return menu - 128; /* 384 to 639 left of the unit */ if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
@@ -46,6 +46,9 @@ static bool Three(const char*& t, int* v) { // "3.2.2 "
     while (*t == ' ') ++t; return true;
 }
 #include "pairs.h"
+#include "menus.h"
+static bool Drawn(int menu) { return menu >= PAIR0 || WordsOf(menu); } // drawn by the add-on, see menus.h
+static int PanelOf(int menu) { const int p = PictureOf(menu); return !Drawn(menu) ? p : (p > 31 && p < 64) || (p > 287 && p < 384) ? 32 : 112; } // of the two drawn ones only the frame is used; the lower one is for transports
 // Builds the menus once per unit table. Runs on the game's thread, before anything asks for a variant.
 static void Refresh() {
     static int built;     DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
@@ -100,7 +103,7 @@ static bool Find(DWORD u, Spot& s) {
     for (DWORD k = u >> 4;; ++k) { const Slot& t = g_slot[k % SLOTS]; if (!t.unit) return false; if (t.unit == u) { s = t.at; return true; } } // the table is never full
 }
 static int MenuOf(DWORD u) { Spot s; return Find(u, s) ? s.menu : -1; }
-static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu && (s.menu < PAIR0 || (s.option < WIDE && t.option < WIDE && g_part[s.menu - PAIR0][s.option] == g_part[s.menu - PAIR0][t.option])); }
+static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu && (s.menu < PAIR0 || s.option % M[s.menu].list[1].count == t.option % M[s.menu].list[1].count); }
 
 // Replaces the game's "does this deck card contain this unit" test, which it uses only to count cards against
 // the unit's card limit. All units of one menu count as the same unit, so they share one limit.
@@ -397,7 +400,7 @@ static bool Shown(const Menu& e, int k, int list) { // a list with a choice; als
 }
 static int Pick(const Menu& e, int k, int list, int option) { // the unit with this option that is closest to unit k, earlier lists first
     int best = -1, most = -1;
-    for (int i = 0; i < e.count; ++i) if (e.unit[i] && Option(e, i, list) == option) {
+    for (int i = 0; i < e.count; ++i) if (e.unit[i] && Option(e, i, list) == option && (list == 1 || &e < M + PAIR0 || Option(e, i, 1) == Option(e, k, 1))) { // the lists of a tank on a shared card are its own
         int same = 0; for (int l = 1; l <= 3; ++l) if (l != list && Option(e, i, l) == Option(e, k, l)) same += 8 >> l;
         if (same > most) { most = same; best = i; }
     }
@@ -407,7 +410,7 @@ static int Pick(const Menu& e, int k, int list, int option) { // the unit with t
 static int Place(const Menu& e, int k, double x, double y, int open) { // clickable place at panel position x, y, or -1
     if (x >= 0 && x < 538 && y >= 24 && y < e.list[1].top - 32) { int row = (int)((y - 24) / 26); return Shown(e, k, row + 1) ? row : -1; }
     if (!open || x < 107 || x >= 538 || y < e.list[open].top) return -1;
-    int i = (int)((y - e.list[open].top) / 45), at = 3; if (i >= e.list[open].count) return -1;
+    int i = (int)((y - e.list[open].top) / 45), at = 3; if (i >= e.list[open].count || (&e >= M + PAIR0 && Pick(e, k, open, i) < 0)) return -1;
     for (int l = 1; l < open; ++l) at += e.list[l].count;
     return at + i;
 }
@@ -441,18 +444,34 @@ static bool Named(const View& v, const Menu& e, int j, int k, int open) {
     const int now = Option(e, k, 1); if (j < 2) return j == now && v.hit != 0 && Shown(e, k, 1);
     const int o = (j - 2) / 2; return open == 1 && (o == now || v.hit == 3 + o) == ((j - 2) % 2 == 1);
 }
-// The menu of a shared card of an alliance: the same look and the same places as in the pictures, drawn here.
-static void PairDraw(DWORD to, const View& v, const Menu& e, int k, int open) {
-    if (v.unit <= 0) return; const float u = v.unit, X = v.left, Y = v.top; const DWORD ROW = 0xe407090f, LIST = 0xea030b07, HOVER = 0xe12c4231, WHITE = 0xffffffff, LINE = 0x6e4a6650, LIME = 0x7fff75, GREEN = 0x9fd099, ORANGE = 0xffa845, DARK = 0, BROWN = 0xbe6000;
+// A drawn menu: the same look, places and texts as in the prepared pictures. A shared card of an alliance has the tanks as its first list; below it stand the lists of the chosen tank's own menu.
+static void MenuPaint(DWORD to, const View& v, const Menu& e, int k, int open, bool ride) {
+    if (v.unit <= 0) return; const float u = v.unit, X = v.left, Y = v.top; const int menu = (int)(&e - M); const bool pair = menu >= PAIR0; const DWORD ROW = 0xe407090f, LIST = 0xea030b07, HOVER = 0xe12c4231, WHITE = 0xffffffff, LINE = 0x6e4a6650, LIME = 0x7fff75, GREEN = 0x9fd099, ORANGE = 0xffa845, DARK = 0, BROWN = 0xbe6000;
     auto box = [&](float x0, float y0, float x1, float y1, DWORD c) { Bar(to, X + x0 * u, Y + y0 * u, X + x1 * u, Y + y1 * u, c); }; auto frame = [&](float x0, float y0, float x1, float y1, float w, DWORD c) { box(x0, y0, x1, y0 + w, c); box(x0, y1 - w, x1, y1, c); box(x0, y0 + w, x0 + w, y1 - w, c); box(x1 - w, y0 + w, x1, y1 - w, c); };
-    auto say = [&](float x, float y, const char* t, float high, int side, DWORD c, float room = 0) { Type(to, X + x * u, Y + y * u, t, high * u, side, c, room * u); }; auto land = [&](int i) { WORD c = 0; Rd(e.unit[i] + 0x88, &c, 2); return Plain(CountryOf(c)); }; char name[64], t[64], base[64];
-    const bool hot = v.over == 0 || open == 1 || v.hit == 0; const DWORD back = v.hit == 0 ? WHITE : hot ? HOVER : ROW; box(0, 24, 538, 50, back); if (hot && v.hit != 0) frame(0, 24, 538, 50, 1.5f, WHITE);
-    Called(e.unit[k], name, sizeof name); wsprintfA(t, "%d", Price(e.unit[k])); say(10, 37, land(k), 15, 0, v.hit == 0 ? DARK : GREEN, 150); say(482, 37, name, 16, 1, v.hit == 0 ? DARK : LIME, 300); say(528, 37, t, 16, 1, v.hit == 0 ? BROWN : ORANGE);
-    if (open != 1) return; const float top = (float)e.list[1].top; box(107, top - 28, 538, top, 0xf0122217); frame(107, top - 28, 538, top, 1, LINE); say(322, top - 14, "Tank", 18, 2, GREEN);
-    for (int i = 0; i < e.count; ++i) {
-        const float y = top + 45 * i; const bool on = i == k || v.hit == 3 + i, over = !on && v.over == 3 + i; box(107, y, 538, y + 45, on ? WHITE : over ? HOVER : LIST); if (over) frame(107, y, 538, y + 45, 1.5f, WHITE); else frame(107, y, 538, y + 45, .5f, LINE);
-        Called(e.unit[i], name, sizeof name); say(122, y + 15, name, 18, 0, on ? DARK : LIME, 330); wsprintfA(t, "%d", Price(e.unit[i])); say(525, y + 22, t, 20, 1, on ? BROWN : ORANGE);
-        const BYTE* part = g_part[&e - M - PAIR0]; int first = i; while (first && part[first - 1] == part[i]) --first; const int more = Price(e.unit[i]) - Price(e.unit[first]); Called(e.unit[first], base, sizeof base); if (i == first || strcmp(base, name)) lstrcpyA(t, land(i)); else if (more) wsprintfA(t, "%s, other equipment (%s%d)", land(i), more > 0 ? "+" : "", more); else wsprintfA(t, "%s, other paint", land(i)); say(122, y + 33, t, 14, 0, on ? 0x3c4632 : GREEN, 330);
+    auto say = [&](float x, float y, const char* t, float high, int side, DWORD c, float room = 0) { Type(to, X + x * u, Y + y * u, t, high * u, side, c, room * u); }; auto show = [&](int p, float x, float y, float w, float h, DWORD c) { Picture(to, p, X + x * u, Y + y * u, w * u, h * u, u, c); };
+    auto land = [&](int i) { WORD c = 0; Rd(e.unit[i] + 0x88, &c, 2); return Plain(CountryOf(c)); };
+    const int own = pair ? g_own[menu - PAIR0][Option(e, k, 1) % 3] : menu; const Words_* w = own >= 0 ? WordsOf(own) : nullptr; int at[4] = {-1, 0, 1, 2}; // which list of the text belongs to which list here
+    if (pair) { at[1] = -1; int l = 2; for (int i = 0; w && i < w->lists && l < 4; ++i) if (w->list[i].count > 1) at[l++] = i; while (l < 4) at[l++] = -1; }
+    auto line = [&](int list, int o) -> const Line_* { return w && at[list] >= 0 && at[list] < w->lists && o < w->list[at[list]].count ? &w->list[at[list]].line[o] : nullptr; };
+    auto price = [&](int list, int o, char* t) { // like "+15": against the first option, with the other lists at their first one
+        t[0] = 0; if (pair && list == 1) { const int q = o == Option(e, k, 1) ? k : o; if (e.unit[q]) wsprintfA(t, "%d", Price(e.unit[q])); return; } const int step = list == 1 ? 1 : list == 2 ? e.list[1].count : e.list[1].count * e.list[2].count, start = pair ? Option(e, k, 1) : 0; int a = start, b = start + o * step;
+        for (int i = 0; i < e.count && !(e.unit[a] && e.unit[b]); ++i) if (Option(e, i, list) == 0 && e.unit[i] && i + o * step < e.count && e.unit[i + o * step] && (!pair || Option(e, i, 1) == start)) { a = i; b = i + o * step; } if (e.unit[a] && e.unit[b]) { const int d = Price(e.unit[b]) - Price(e.unit[a]); wsprintfA(t, "%s%d", d < 0 ? "" : "+", d); } };
+    char name[64], t[64];
+    for (int list = 1; list <= 3; ++list) {
+        if (!Shown(e, k, list)) continue; const float y = 24.0f + 26 * (list - 1); const bool hit = v.hit == list - 1, hot = !hit && (v.over == list - 1 || open == list); box(0, y, 538, y + 26, hit ? WHITE : hot ? HOVER : ROW); if (hot) frame(0, y, 538, y + 26, 1.5f, WHITE); else if (!hit) box(0, y, 538, y + 1, 0x594a6650);
+        const int o = Option(e, k, list); const Line_* l = line(list, o); price(list, o, t);
+        if (pair && list == 1) { Called(e.unit[k], name, sizeof name); show(999, 6, y + 3, 46, 20, hit ? DARK : 0xffffff); say(60, y + 13, land(k), 15, 0, hit ? DARK : GREEN, 150); say(482, y + 13, name, 16, 1, hit ? DARK : LIME, 270); }
+        else if (l) { lstrcpynA(name, w->list[at[list]].title, sizeof name); for (char* c = name; *c; ++c) if (*c >= 'a' && *c <= 'z') *c -= 32; show(l->picture, 6, y + 3, 46, 20, hit ? DARK : 0xffffff); say(60, y + 13, name, 15, 0, hit ? DARK : GREEN, 170); say(482, y + 13, l->name, 16, 1, hit ? DARK : LIME, 240); }
+        say(528, y + 13, t, 16, 1, hit ? BROWN : ORANGE);
+    }
+    if (!open || !Shown(e, k, open)) return; const float top = (float)e.list[open].top; box(107, top - 28, 538, top, 0xf0122217); frame(107, top - 28, 538, top, 1, LINE); say(322, top - 14, pair && open == 1 ? "Tank" : w && at[open] >= 0 && at[open] < w->lists ? w->list[at[open]].title : "", 18, 2, GREEN);
+    int place = 3; for (int l = 1; l < open; ++l) place += e.list[l].count;
+    for (int i = 0; i < e.list[open].count; ++i) {
+        const int q = Pick(e, k, open, i); if (q < 0 && pair) continue; if (ride && q >= 0 && !Carries(Selected(), e.unit[q])) continue; // a transport that this unit cannot take is not offered
+        const float y = top + 45 * i; const bool on = i == Option(e, k, open) || v.hit == place + i, over = !on && v.over == place + i; box(107, y, 538, y + 45, on ? WHITE : over ? HOVER : LIST); if (over) frame(107, y, 538, y + 45, 1.5f, WHITE); else frame(107, y, 538, y + 45, .5f, LINE);
+        if (pair && open == 1) { Called(e.unit[q], name, sizeof name); show(999, 113, y + 5, 68, 35, on ? DARK : 0xffffff); say(189, y + 15, name, 18, 0, on ? DARK : LIME, 270); say(189, y + 33, land(q), 14, 0, on ? 0x3c4632 : GREEN, 330); }
+        else if (const Line_* l = line(open, i)) { show(l->picture, 113, y + 5, 68, 35, on ? DARK : 0xffffff); say(189, y + 15, l->name, 18, 0, on ? DARK : LIME, 280); say(189, y + 33, l->text, 14, 0, on ? 0x3c4632 : GREEN, 290); }
+        price(open, i, t); say(525, y + 22, t, 20, 1, on ? BROWN : ORANGE);
     }
 }
 static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
@@ -468,7 +487,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         Known(m, o); // a panel that is not asked for is taken out: the game would arrange its many pictures again after each click
         if (!any) { v.open = 0; v.shown = -1; } if (!any || PanelOf(s.menu) != m) { *(BYTE*)(o + 0x26) &= 0xfe; return 0; }
         if (w && g_view[0].open) { Spot t; if (Chosen(t, 0)) { v.open = 0; return 0; } } // the open list of the unit covers this place
-        const Menu& e = M[s.menu]; const bool drawn = s.menu >= PAIR0, named = !drawn && m >= 112 && m < 128; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (drawn ? n < 1 : named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
+        const Menu& e = M[s.menu]; const bool drawn = Drawn(s.menu), named = !drawn && m >= 112 && m < 128; const int names = named ? e.pieces + 6 * Rank(s.menu) : 0; if (drawn ? n < 1 : named ? n < names + 6 : n != e.pieces) { static int said = -1; if (said != s.menu) { said = s.menu; Log("menu %d: its picture %d has %d pieces, not %d\r\n", s.menu, m, n, e.pieces); } return 0; }
         bool reset = v.shown != s.menu; if (reset) { v.shown = s.menu; v.open = 0; v.last = 0; }
         if (*(BYTE*)(o + 0x26) & 8) { // layout done
             const float* box = (const float*)(o + 0x14); const float* bg = (const float*)(kid[n - 1] + 0x14); float unit = (bg[2] - bg[0]) / 538.0f;
@@ -478,7 +497,7 @@ static DWORD __fastcall DrawHook(void* self, void* edx, DWORD context) {
         int open = v.open; if (!open && v.last && GetTickCount() - v.closed < 160) open = v.last; // a picked list stays for the flash
         Track(v, e, s.option, open, reset);
         for (int i = 0; i < n; ++i) { volatile BYTE* f = (BYTE*)(kid[n - 1 - i] + 0x26); if (i < e.pieces ? Visible(v, e, i, s.option, open) : named && i >= names && i < names + 6 && Named(v, e, i - names, s.option, open)) *f |= 1; else *f &= 0xfe; } // newest piece is first in the list
-        if (drawn) { for (int i = 1; i < n; ++i) *(volatile BYTE*)(kid[n - 1 - i] + 0x26) &= 0xfe; const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); PairDraw(context, v, e, s.option, open); return r; }
+        if (drawn) { for (int i = 1; i < n; ++i) *(volatile BYTE*)(kid[n - 1 - i] + 0x26) &= 0xfe; const DWORD r = ((DrawFn)DRAW_FN)(self, edx, context); MenuPaint(context, v, e, s.option, open, w == 1); return r; }
     }
     return ((DrawFn)DRAW_FN)(self, edx, context);
 }

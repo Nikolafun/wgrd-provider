@@ -19,7 +19,8 @@ Open the armory or a deck, pick a unit with a gear and click its lists.
 
 | File | Job |
 | --- | --- |
-| [`src/loadouts.cpp`](../../src/loadouts.cpp) | all of it |
+| [`src/loadouts.cpp`](../../src/loadouts.cpp) | menus, card limit, drawing |
+| [`src/menus.h`](../../src/menus.h) | texts and pictures of the menus |
 | [`src/schema.cpp`](../../src/schema.cpp) | the data class for the mod |
 
 ## How it works
@@ -58,3 +59,11 @@ Two units with the same options, or different list sizes inside one menu, switch
 The picture is a container of the mod at x = 356 + panel number / 16, y = 455.5 from the top, left of the unit card, and its lists open below it; panel number (menu number % 8; menus from 200 on: menu number % 8 + 8; 160 to 199: menu number - 144; panels from 32 on are for transports: x = 356 + (panel number - 32) / 16, y = 513.5, drawn below the menu of the unit; menus 129 to 143 have one each at x + 1/64, panels 96 to 110; menus 145 to 159 at x + 3/64, panels 128 to 142; in a menu of a coalition the numbers 0 to 63 share panel 112 + 2 * (coalition - 1) and 64 to 127 the next one: "which nation's version", with six pieces for the names of each menu behind the usual ones; menus 221 to 223 and 216 to 219 have panels 56 to 62, for transports, too; menus from 224 on have one each: panel number menu - 160, x = 356 + (panel number - 64) / 16 + 1 / 32, y = 455.5) in the armory's foreground components, so menus with the same lists can share one picture (menus 0, 8, 16 ... use the first). Since 0.68.5 there are 256 more menus: `Menu = 4096 + 256 * coalition + number` for the menus 256 to 511. 256 to 383 have the panels 160 to 287 (x + 1/128, 3/128, 5/128, 7/128 for each 32 of them, y = 455.5), 384 to 479 the panels 288 to 383 for transports (x + 1/64, 1/32, 3/64, y = 513.5). Since 0.73.0 there are 1024 menus and 640 panels: `Menu = 4096 * (number / 256) + number % 256 + 256 * coalition`; a menu from 512 on has the panel number - 128, x = 356 + m / 16 + part / 128 with panel = 384 + part * 32 + m, y = 456.5. A menu may have 128 combinations. Up to version 1.11.0 each menu had its own picture. Its pieces, in this order:
 background; per list its rows: normal, highlighted, pressed; then per list a title and its options: normal, marked, highlighted.
 The game expects textures with premultiplied alpha.
+
+### Drawn menus
+
+The menus need no prepared pictures any more. The mod keeps one text for each menu among the names of its units, under the name `M<number, five digits>_X` (six bits a letter, the game's own way to pack short names):
+
+    Title^Option~what it is~picture^Option~what it is~picture|Title of the second list^...
+
+`picture` is the number of a shape, a text `P<number>_X`: width, height, then the runs of empty and full points, row by row, as digits of 64 signs. The add-on turns letters and shapes into filled rectangles once for each size and keeps them. Shapes can have any color, so the picture of the chosen line is black on white. Prices are worked out from the units. Only the frame of one panel for units and one for transports is used. A menu without such a text is shown with its prepared pictures, as before.

@@ -26,7 +26,7 @@ Files
 | --- | --- |
 | `main.cpp`, `common.h` | start, log, checked changes, text files, crash notes |
 | `schema.cpp` | NDF classes of this DLL |
-| `loadouts.cpp` | customization menus in the armory, card limit |
+| `loadouts.cpp`, `menus.h`, `pairs.h` | customization menus in the armory, card limit, shared cards of alliances |
 | `airfield.cpp`, `cargo.cpp`, `arrows.h` | planes on the ground, cargo planes, landing arrows |
 | `command.cpp`, `routes.h` | command units, missiles, planned routes, effects |
 | `specs.cpp` | decks from two specs |

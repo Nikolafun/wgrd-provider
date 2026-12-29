@@ -46,7 +46,7 @@ The toolkit gives a new alliance the flag of one nation. The three places where 
 
 ### Shared cards of an alliance
 
-[`src/pairs.h`](../../src/pairs.h) finds the pairs when such a deck is opened, from nation (+0x88), kind (+0xa8, 9: tanks) and price (+0xdc) of the units: the same class (under 50, to 80, to 130, to 155, from 160 on), up to ten points apart (five for cheap tanks, five more within one family), at most one of each nation, light tanks only with light ones. The menu is drawn with filled rectangles; the letters come from a font through GDI and are kept as rectangles. The two tanks keep their own numbers of cards. Only the deck screen uses it, nothing of it reaches the battle.
+[`src/pairs.h`](../../src/pairs.h) finds the pairs when such a deck is opened, from nation (+0x88), kind (+0xa8, 9: tanks) and price (+0xdc) of the units: the same class (under 50, to 80, to 130, to 155, from 160 on), up to ten points apart (five for cheap tanks, five more within one family; the usual versions never more than 15), at most one of each nation, light tanks only with light ones. The first list of such a card is the tank; below it stand the lists of the chosen tank's own menu (ammunition, skin), each at its place. A tank that is left alone in its row joins the end of the partner's row of its family (`UpgradeRequire`, +0xa4, only while a deck of an alliance is open). The menu is drawn with filled rectangles; the letters come from a font through GDI and are kept as rectangles. The two tanks keep their own numbers of cards. Only the deck screen uses it, nothing of it reaches the battle.
 
 ### Moving cards
 
