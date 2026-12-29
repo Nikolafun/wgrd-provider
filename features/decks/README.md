@@ -7,7 +7,7 @@ A deck can have two specs at once, more nations can join, and cards can be pulle
 ## What you see
 
 - "Create a deck" asks for unspecialized or specced and shows two lists.
-- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. While one picks, the two flags slide to the left and the next one comes in from the right. An alliance of three is offered as such, or its third nation behind a plus; none is added by itself. The coalitions of a whole side are gone.
+- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. While one picks, the two flags slide to the left and the next one comes in from the right. An alliance of three is offered as such, or its third nation behind a plus, which opens the choice; none is added by itself. The coalitions of a whole side are gone.
 - Tanks of partner nations that cost about the same share one card in a deck of an alliance (a PT-91 with a T-72B of 1989). In a deck of one nation every tank has its own card.
 - A unit can be marked "specced only".
 
@@ -39,6 +39,10 @@ One `TDeckSpecDescriptor` per spec and side in the mod's NDF data: `Side` (0 USA
 ### Flags
 
 The flag pictures of the mod are placed at run time: before the game draws a picture, its rectangle on the screen (+0x30) and its clip rectangle (+0x40) are overwritten. So one picture serves for every place and size and no layout is needed for a new alliance.
+
+### Flags of alliances
+
+The toolkit gives a new alliance the flag of one nation. The three places where the game asks for such a picture (0x12ccf71, 0x12ccf7f, 0x1262bad) are answered with a picture of its own: `a_<code>.png` and `a_<code>_flag.png` in the folder of the nation flags, made with the game's own maker of picture objects.
 
 ### Shared cards of an alliance
 

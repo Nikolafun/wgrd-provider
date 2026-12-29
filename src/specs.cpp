@@ -185,9 +185,9 @@ static void Partners(DWORD w) { // the second list of the nation row
 static const char* const FLAGS[27] = {"US", "UK", "FR", "RFA", "CAN", "DAN", "SWE", "NOR", "ANZ", "JAP", "ROK", "HOL", "ISR", "SA", "ITA", "URSS", "RDA", "POL", "FIN", "YUG", "TCH", "CHI", "NK", "CMW", "SCAND", "PACIFIC", "NSWP"};
 static const int LANDS = 23, ALLFLAGS = 27, PLUS = 1 + LANDS, BIG = PLUS + 1, ALONE = BIG + ALLFLAGS + LANDS + 1, LIGHT = ALONE + 1 + ALLFLAGS - LANDS, FLAG_PIECES = LIGHT + 2 + 21 + 10;
 static const DWORD BOX_CLASS = 0x19e9234u, MAKE_FN = 0x10bed00u, PLACE_FN = 0x10c4250u; // PLACE_FN: the game's own "work out where this picture lies"
-enum { NOTHING, OPEN_NATION, OPEN_PARTNER, THIRD, TAKE_NATION, TAKE_PARTNER, TAKE_NONE };
+enum { NOTHING, OPEN_NATION, OPEN_PARTNER, THIRD, TAKE_NATION, TAKE_PARTNER, TAKE_NONE, TAKE_THIRD, TAKE_NO_THIRD };
 struct Item { int piece, act, flag; float x, y, w, h; }; // in units of the panel; flag: place in FLAGS
-static DWORD g_plan, g_plan_kind; static int g_open, g_with = -1; static Item g_press; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 what is chosen, 1 choosing the nation, 2 the partner; with: the partner that was picked, of three nations
+static DWORD g_plan, g_plan_kind; static int g_open, g_with = -1; static Item g_press; static DWORD g_press_at, g_press_side; static bool g_down; static float g_left, g_top, g_unit; // open: 0 what is chosen, 1 choosing the nation, 2 the partner, 3 the third one; with: the partner that was picked, of three nations
 static int FlagAt(const char* code) { for (int i = 0; code && i < ALLFLAGS; ++i) if (!strcmp(code, FLAGS[i])) return i; return -1; }
 static DWORD IdOf(const char* code) { for (DWORD i = 1; i < 32; ++i) { const char* c = CountryCode(i); if (!c) return 0; if (!strcmp(c, code)) return i; } return 0; }
 static int Nations(const Ally& a) { int n = 1; for (const char* m = a.members; *m; ++m) n += *m == ' '; return n; }
@@ -206,7 +206,9 @@ static int Lay(const char* code, Item* to) { // what is there now, and where. Th
         if (trio) { const int f = Other(trio, code, with); if ((int)g_ally == trio && f >= 0) put(BIG + f, THIRD, f); else put(PLUS, THIRD, f); }
         return n;
     }
-    for (int f = 0; f < (g_open == 1 ? LANDS : ALLFLAGS); ++f) { // partners that go with this nation alone; three nations that only go together, or could, are offered as what they are, never added on the quiet
+    if (g_open == 3) { const int with = With(code); if (with < 0) return 0; for (int f = 0; f < LANDS; ++f) if (f != with && strcmp(FLAGS[f], code)) for (int i = 0; i < ALLIED; ++i) if (Nations(ALLIES[i]) == 3 && Member(ALLIES[i], code) && Member(ALLIES[i], FLAGS[with]) && Member(ALLIES[i], FLAGS[f])) { to[n] = {BIG + f, TAKE_THIRD, f}; ++n; break; }
+        if (AllyOf(code, FLAGS[with], 2)) { to[n] = {ALONE, TAKE_NO_THIRD, -1}; ++n; } }
+    else for (int f = 0; f < (g_open == 1 ? LANDS : ALLFLAGS); ++f) { // partners that go with this nation alone; three nations that only go together, or could, are offered as what they are, never added on the quiet
         const int three = f < LANDS ? 0 : Triple(FLAGS[f]); if (g_open == 1 ? SideOf(FLAGS[f]) == (int)g_side && IdOf(FLAGS[f]) != 0 : f < LANDS ? strcmp(FLAGS[f], code) && AllyOf(code, FLAGS[f], 2) : three && Member(ALLIES[three - 1], code)) { to[n] = {BIG + f, g_open == 1 ? TAKE_NATION : TAKE_PARTNER, f}; ++n; } }
     if (g_open == 2) { to[n] = {ALONE, TAKE_NONE, -1}; ++n; } if (!n) return 0;
     float best = 0; int row = 1; for (int c = 1; c <= n; ++c) { const int r = (n + c - 1) / c; float w = (RIGHT - LEFT) / c; const float high = (r > 2 ? BOTTOM - TOP : 150) / r * 190 / 150; if (w > high) w = high; if (w > 133) w = 133; if (w > best + 0.01f) { best = w; row = c; } } // so many in a row that they are biggest
@@ -248,7 +250,9 @@ static void Press(DWORD w) { // a moment after the click: a click on the open li
     int open = 0; if (t.act == OPEN_NATION) open = 1; else if (t.act == OPEN_PARTNER) open = 2;
     else if (t.act == TAKE_NATION) { if (const DWORD id = IdOf(FLAGS[t.flag])) { PICK(At(w + 0xbc), nullptr, id - 1); At(w + 0xcc) = id; } } // the game builds its list again from its own copy of the choice
     else if (t.act == TAKE_PARTNER) { if (t.flag >= LANDS) { g_with = -1; g_ally = Triple(FLAGS[t.flag]); } else { g_with = t.flag; g_ally = AllyOf(code, FLAGS[t.flag], 2); } } else if (t.act == TAKE_NONE) { g_with = -1; g_ally = 0; }
-    else if (t.act == THIRD) { const int with = With(code); if (with >= 0) { const int two = AllyOf(code, FLAGS[with], 2), three = AllyOf(code, FLAGS[with], 3); g_with = with; if ((int)g_ally != three) g_ally = three; else if (two) g_ally = two; else open = 2; } } // in, and out again if the two can go without it
+    else if (t.act == THIRD) { const int with = With(code); if (with >= 0) { g_with = with; open = 3; } }
+    else if (t.act == TAKE_THIRD) { const int with = With(code); if (with >= 0) for (int i = 0; i < ALLIED; ++i) if (Nations(ALLIES[i]) == 3 && Member(ALLIES[i], code) && Member(ALLIES[i], FLAGS[with]) && Member(ALLIES[i], FLAGS[t.flag])) { g_with = with; g_ally = i + 1; break; } }
+    else if (t.act == TAKE_NO_THIRD) { const int with = With(code), two = with < 0 ? 0 : AllyOf(code, FLAGS[with], 2); if (two) { g_with = with; g_ally = two; } }
     g_open = open; *(BYTE*)(w + 0xf8) = 1; Log("specs: flag %d of kind %d, nation %s, alliance %s\r\n", t.flag, t.act, CountryCode(CHOSEN(At(w + 0xbc))), g_ally ? ALLIES[g_ally - 1].coalition : "none");
 }
 static DWORD Panel(DWORD list) { // one more of the panel, for the window
@@ -409,7 +413,8 @@ int DeckCoalition(DWORD deck) {
     using namespace specs; Choice c; if (!deck || !Rd(deck + 8, &c, sizeof c) || !c.coalition || !g_rows) return 0; const char* u = UNION(&c.coalition); if (!u) return 0;
     for (int i = 0; i < WITH_MENUS; ++i) if (!strcmp(u, ALLIES[i].coalition)) return i + 1; return 0;
 }
-bool SpecsStart() { return SpecTypes() && specs::On(); }
+void FlagsStart();
+bool SpecsStart() { const bool on = SpecTypes() && specs::On(); if (on) FlagsStart(); return on; }
 
 static int NameAt(DWORD key_at, char* to, int most) { using namespace specs; // interface thread. The text's place in its dictionary comes from the game; the letters are read where they lie: number of texts, then key, place and length of each, then the letters
     struct Known { Token key; char name[20]; }; static Known known[256]; Token key; to[0] = 0; if (most < 20 || !Rd(key_at, &key, 8) || !key) return 0; Known& k = known[(DWORD)(key ^ key >> 17 ^ key >> 31) & 255];
@@ -425,6 +430,24 @@ static int NameAt(DWORD key_at, char* to, int most) { using namespace specs; // 
     lstrcpyA(to, k.name); return lstrlenA(to);
 }
 int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
+// Flags of alliances. For an alliance of the mod's own the toolkit only takes the flag of a nation. The game asks for the picture at three places; here such an alliance gets its own one, a_<code>.png (121 x 36) or
+// a_<code>_flag.png (80 x 48), from the folder of the nation's flag. The picture object is made the way the game makes it: its own maker, the path at 0x1c, then its "loaded" step.
+static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH"};
+static const DWORD PICTURE_VT = 0x196bd74u; static bool PathOf(DWORD picture, char* to, int most) { DWORD v, n, text; to[0] = 0; if (!Rd(picture, &v, 4) || v != PICTURE_VT || !Rd(picture + 0x1c, &n, 4) || !n) return false; DWORD s[6]; if (!Rd(n + 0xc, s, sizeof s) || !s[4] || s[4] >= (DWORD)most) return false; text = s[5] >= 16 ? s[0] : n + 0xc; if (!Rd(text, to, (int)s[4])) return false; to[s[4]] = 0; return true; }
+static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {
+    using namespace specs; static struct { bool tried; DWORD picture; } made[32][2]; const char* c = coalition ? UNION(&coalition) : nullptr; int k = -1; for (int i = 0; c && i < (int)(sizeof OWN / sizeof *OWN); ++i) if (!strcmp(c, OWN[i])) k = i; if (k < 0 || !usual) return usual;
+    auto& m = made[k][wide]; if (!m.tried) {
+        m.tried = true; char path[260]; if (!PathOf(usual, path, 200)) { Log("flags: the path of the usual one is not where it should be\r\n"); return usual; } char* cut = path; for (char* q = path; *q; ++q) if (*q == '/' || *q == '\\') cut = q + 1; char low[16]; int n = 0; for (; c[n] && n < 15; ++n) low[n] = c[n] >= 'A' && c[n] <= 'Z' ? c[n] + 32 : c[n]; low[n] = 0; wsprintfA(cut, wide ? "a_%s.png" : "a_%s_flag.png", low);
+        const DWORD o = ((DWORD (__cdecl*)())0x7ca900u)(); if (!o) return usual; ((void (__fastcall*)(DWORD, void*, const char*))0x4f6c10u)(o + 0x1c, nullptr, path); ((void (__fastcall*)(DWORD, void*, DWORD))0x7ca5d0u)(o, nullptr, 0); m.picture = o; Log("flags: %s\r\n", path);
+    } return m.picture ? m.picture : usual;
+}
+static DWORD __fastcall WideFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x1189fe0u)(self, nullptr, c), (WORD)c, true); }
+static DWORD __fastcall SmallFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x118a030u)(self, nullptr, c), (WORD)c, false); }
+void FlagsStart() {
+    const struct { DWORD at, was; void* now; } C[] = {{0x12ccf71u, 0x1189fe0u, (void*)&WideFlag}, {0x12ccf7fu, 0x118a030u, (void*)&SmallFlag}, {0x1262badu, 0x118a030u, (void*)&SmallFlag}}; const BYTE maker[3] = {0x55, 0x8b, 0xec};
+    BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: unexpected game version\r\n"); return; } static const DWORD FN[] = {0x7ca900u, 0x4f6c10u, 0x7ca5d0u}; for (DWORD at : FN) if (!Rd(at, b, 3) || memcmp(b, maker, 3)) { Log("flags off: unexpected game version\r\n"); return; }
+    for (auto& c : C) { DWORD old; if (!VirtualProtect((void*)c.at, 5, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)(c.at + 1) = (DWORD)c.now - (c.at + 5); VirtualProtect((void*)c.at, 5, old, &old); } FlushInstructionCache(GetCurrentProcess(), nullptr, 0); Log("flags of alliances on\r\n");
+}
 // The alliance of a deck, 1 and up, and which of its nations a country is (-1: none).
 int DeckAlliance(DWORD deck) { using namespace specs; Choice c; if (!deck || !Rd(deck + 8, &c, sizeof c) || !c.coalition || !g_rows) return 0; const char* u = UNION(&c.coalition); return u ? AllianceAt(u) + 1 : 0; }
 int AllianceMember(int alliance, WORD country) {
