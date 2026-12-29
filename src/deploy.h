@@ -1,9 +1,9 @@
 // Deployment like in newer games (part of cargo.cpp): in the deployment phase a unit may be put anywhere on the map. Outside the own zone that is not where it stands but where it shall go: it waits at
-// the free road place of the zone with the shortest drive (helicopters: the closest place), and drives off when the battle starts. The order for a new unit travels with the place that was clicked, and every computer
+// the free road place of the zone with the shortest drive (helicopters: the closest ground or wood, never a road), and drives off when the battle starts. The order for a new unit travels with the place that was clicked, and every computer
 // works out the rest from the map and the units that stand there already, so all come to the same result.
 static const DWORD ZONE_FN = 0xa9f500u, ZONE_CALLS[3] = {0xbd9108u, 0xbd920eu, 0xc0d051u}, MAKE_CALL = 0xc08cb7u, MAKE_FN = 0xc0a330u; // "is this place in the zone of that player?": twice under the mouse, once when the order is checked (the computer player keeps to its zone); one unit of an order is made
 // g_spot: the places that were given away, in the order of the orders
-static struct Dest { DWORD id, player, name; float sx, sy, x, y; int tries; } g_dest[256]; static float g_spot[512][2]; static int g_spots; static int g_dests; static DWORD g_dest_world; static bool g_deploy;
+static struct Dest { DWORD id, player, name; float sx, sy, x, y; int tries; bool flies; } g_dest[256]; static float g_spot[512][2]; static int g_spots; static int g_dests; static DWORD g_dest_world; static bool g_deploy;
 static DWORD PhaseManager() { return *(DWORD*)CLOCK ? *(DWORD*)(*(DWORD*)CLOCK + 0x38) : 0; }
 static int Phase() { const DWORD m = PhaseManager(); return m ? ((int (__fastcall*)(DWORD, void*))0xaa21c0u)(m, nullptr) : 0; } // 1: deployment, 2: battle
 static bool Zone(DWORD manager, const float* at, DWORD player) { return ((bool (__fastcall*)(DWORD, void*, const float*, DWORD))ZONE_FN)(manager, nullptr, at, player); }
@@ -17,6 +17,18 @@ static void Drive(const Net& n, const float* to, float* far_) { // Dijkstra. The
         const float* p = Node(n, k); const DWORD* w = (const DWORD*)p; for (DWORD l = w[3]; l < w[9] && l < w[3] + 16; ++l) { const int j = n.link[l]; if (j <= n.first || j >= n.last) continue; const float dx = Node(n, j)[0] - p[0], dy = Node(n, j)[1] - p[1], v = d + Root(dx * dx + dy * dy); if (v < far_[j]) { far_[j] = v; push(v, j); } }
     }
 }
+// Helicopters: the ground of the zone that is closest to where they shall go, a wood counts as 200 m closer, and never on a road.
+static bool Perch(DWORD manager, DWORD player, const float* to, float* at) {
+    const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4); const float WOOD_WORTH = 10400, OFF_ROAD = 1300, ROOM_ = 4200; float cx = 0, cy = 0, best = 1e18f; bool found = false;
+    auto in = [&](float x, float y) { const float p[3] = {x, y, Ground(x, y)}; return OnMap(x, y) && Zone(manager, p, player); }; auto away = [&](float x, float y) { const float dx = x - to[0], dy = y - to[1]; return Root(dx * dx + dy * dy); };
+    for (int i = 1; i < 160; ++i) for (int k = 1; k < 160; ++k) { const float x = m[0] + (m[2] - m[0]) * i / 160, y = m[1] + (m[3] - m[1]) * k / 160, d = away(x, y); if (d < best && in(x, y)) { best = d; cx = x; cy = y; found = true; } } if (!found) return false;
+    static float road[4096][4]; int roads = 0; const float NEAR_ = 45000; Net n; if (Roads(n) && n.link) for (int k = n.first + 1; k < n.last; ++k) { const float* p = Node(n, k); const DWORD* w = (const DWORD*)p; for (DWORD i = w[3]; i < w[9] && i < w[3] + 16; ++i) { const int j = n.link[i]; if (j <= k || j >= n.last) continue; const float* q = Node(n, j);
+        const float x0 = p[0] < q[0] ? p[0] : q[0], x1 = p[0] < q[0] ? q[0] : p[0], y0 = p[1] < q[1] ? p[1] : q[1], y1 = p[1] < q[1] ? q[1] : p[1]; if (x1 < cx - NEAR_ || x0 > cx + NEAR_ || y1 < cy - NEAR_ || y0 > cy + NEAR_ || roads >= 4096) continue; road[roads][0] = p[0]; road[roads][1] = p[1]; road[roads][2] = q[0]; road[roads++][3] = q[1]; } }
+    auto clear = [&](float x, float y) { for (int i = 0; i < roads; ++i) { const float *r = road[i], dx = r[2] - r[0], dy = r[3] - r[1], l = dx * dx + dy * dy, t = l > 1 ? Clamp(((x - r[0]) * dx + (y - r[1]) * dy) / l, 0, 1) : 0, ex = x - r[0] - dx * t, ey = y - r[1] - dy * t; if (ex * ex + ey * ey < OFF_ROAD * OFF_ROAD) return false; }
+        for (int i = 0; i < g_spots; ++i) { const float dx = g_spot[i][0] - x, dy = g_spot[i][1] - y; if (dx * dx + dy * dy < ROOM_ * ROOM_) return false; } return true; };
+    best = 1e18f; found = false; const int R = (int)(40000 / 1000); for (int i = -R; i <= R; ++i) for (int k = -R; k <= R; ++k) { const float x = cx + i * 1000.0f, y = cy + k * 1000.0f; float d = away(x, y); if (d - WOOD_WORTH >= best || !in(x, y)) continue; if (Wooded(x, y)) d -= WOOD_WORTH; if (d >= best || !clear(x, y)) continue; best = d; at[0] = x; at[1] = y; found = true; }
+    if (found) at[2] = Ground(at[0], at[1]); return found;
+}
 static bool Wait_(DWORD manager, DWORD player, const float* to, float* at, bool flies) { // the place in the zone
     // Taken is what the orders before this one were given: they come in the same order everywhere. The units that stand there are no measure: in the deployment a computer does not have those of the other players where they will be.
     auto taken = [&](float x, float y) { for (int i = 0; i < g_spots; ++i) { const float dx = g_spot[i][0] - x, dy = g_spot[i][1] - y; if (dx * dx + dy * dy < 4200.0f * 4200.0f) return true; } return false; };
@@ -25,6 +37,7 @@ static bool Wait_(DWORD manager, DWORD player, const float* to, float* at, bool 
     float best = 1e18f; bool found = false; auto look = [&](float x, float y, float cost) { if (cost >= best) return; const float p[3] = {x, y, Ground(x, y)}; if (!Zone(manager, p, player) || taken(x, y)) return; best = cost; found = true; memcpy(at, p, 12); };
     auto across = [&](float x, float y) { const float dx = x - to[0], dy = y - to[1]; return CROSS * Root(dx * dx + dy * dy); };
     if (roads) for (int k = n.first + 1; k < n.last; ++k) { const float* p = Node(n, k); look(p[0], p[1], far_[k]); if (n.link) { const DWORD* w = (const DWORD*)p; for (DWORD i = w[3]; i < w[9] && i < w[3] + 16; ++i) { const int j = n.link[i]; if (j <= k || j >= n.last) continue; const float *q = Node(n, j), dx = q[0] - p[0], dy = q[1] - p[1], l = Root(dx * dx + dy * dy); for (float s = 5000; s < l && s < 200000; s += 5000) { const float a = far_[k] + s, b = far_[j] + l - s; look(p[0] + dx * s / l, p[1] + dy * s / l, a < b ? a : b); } } } }
+    if (flies) return Perch(manager, player, to, at);
     if (!found) { const float* m = (const float*)(*(DWORD*)(*(DWORD*)WORLD + 0x28) + 4); for (int i = 1; i < 96; ++i) for (int k = 1; k < 96; ++k) { const float x = m[0] + (m[2] - m[0]) * i / 96, y = m[1] + (m[3] - m[1]) * k / 96; look(x, y, across(x, y)); } }
     return found;
 }
@@ -34,9 +47,12 @@ static void NewBattle(); static DWORD __fastcall Make(DWORD order, void* edx, DW
     const DWORD manager = PhaseManager(), world = *(DWORD*)WORLD; if (g_dest_world != world) { g_dests = g_spots = 0; g_dest_world = world; } auto spot = [](const float* p) { if (g_spots < 512) { g_spot[g_spots][0] = p[0]; g_spot[g_spots++][1] = p[1]; } };
     auto fresh = [&] { for (int k = 0; k < g_dests; ++k) if (g_dest[k].id == *id) g_dest[k].id = ~0u; }; // a unit that was taken back has given its number to this one
     if (Zone(manager, at, player)) { spot(at); const DWORD r = fn(order, edx, a, i, c, id); if (r && *id != ~0u) fresh(); return r; }
+    if (!*(DWORD*)(kind + 0xf8)) { // UnitMovingType 0: a building, it cannot drive there. It stands at the place of the zone that is closest
+        float home[3], sent[3]; memcpy(sent, at, 12); if (!Perch(manager, player, at, home)) return fn(order, edx, a, i, c, id); spot(home); memcpy(at, home, 12); const DWORD r = fn(order, edx, a, i, c, id); memcpy(at, sent, 12); if (r && *id != ~0u) fresh(); return r;
+    }
     float to[3], from[3]; memcpy(to, at, 12); if (!Wait_(manager, player, to, from, *(DWORD*)(kind + 0xa8) == 11)) { static int said; if (++said <= 10) Log("deployment: no free place in the zone\r\n"); return fn(order, edx, a, i, c, id); }
     spot(from); memcpy(at, from, 12); const DWORD r = fn(order, edx, a, i, c, id); memcpy(at, to, 12); if (r && *id != ~0u) fresh(); // the order stays as it was sent
-    if (r && *id != ~0u && g_dests < 256) { Dest& d = g_dest[g_dests]; d = {*id, player, NetName(*id), from[0], from[1], to[0], to[1], 0}; MemoryBarrier(); ++g_dests; } static int said; if (++said <= 60) Log("deployment: unit %08x, network %08x, waits at %d,%d for %d,%d\r\n", *id, NetName(*id), (int)from[0], (int)from[1], (int)to[0], (int)to[1]); return r;
+    if (r && *id != ~0u && g_dests < 256) { Dest& d = g_dest[g_dests]; d = {*id, player, NetName(*id), from[0], from[1], to[0], to[1], 0, *(DWORD*)(kind + 0xa8) == 11}; MemoryBarrier(); ++g_dests; } static int said; if (++said <= 60) Log("deployment: unit %08x, network %08x, waits at %d,%d for %d,%d\r\n", *id, NetName(*id), (int)from[0], (int)from[1], (int)to[0], (int)to[1]); return r;
 }
 static DWORD Driver(DWORD company) { // who has to get the order: infantry in a vehicle is driven, so it is the company of the vehicle (or of what carries that)
     for (int k = 0; k < 3; ++k) { const Units u = Of(company); const DWORD l = u.count ? In(All(LOADED), u.at[0]) : 0, on = l ? Place_(l) : ~0u, up = on != ~0u ? CompanyOf(on) : ~0u; if (up == ~0u) break; company = up; } return company;
@@ -44,12 +60,20 @@ static DWORD Driver(DWORD company) { // who has to get the order: infantry in a 
 static bool Waits(const Dest& d) { // still there, and nobody has moved it since
     if (d.id == ~0u || NetName(d.id) != d.name || !((DWORD (__fastcall*)(const DWORD*, void*))0xb006d0u)(&d.id, nullptr)) return false; const Units u = Of(Driver(d.id)); const DWORD m = u.count ? In(All(0xac), u.at[0]) : 0; if (!m) return false; const float x = *(float*)(m + 0x30) - d.sx, y = *(float*)(m + 0x34) - d.sy; return x * x + y * y < 6000.0f * 6000.0f;
 }
+// The player gives such a unit an order of his own: that one counts, it is not sent to the first place any more. units: numbers of companies, or of units
+static void OwnOrder(const DWORD* units, DWORD count, const float* a) {
+    if (!g_dests || !units || !count || count > 512 || g_dest_world != *(DWORD*)WORLD) return; for (int i = 0; i < g_dests; ++i) {
+        Dest& d = g_dest[i]; if (d.id == ~0u || (Abs(a[0] - d.x) < 50 && Abs(a[1] - d.y) < 50) || !Waits(d)) continue; const DWORD driver = Driver(d.id); const Units u = Of(d.id), v = Of(driver); bool hit = false;
+        for (DWORD k = 0; k < count && !hit; ++k) { hit = units[k] == d.id || units[k] == driver; for (DWORD j = 0; j < u.count && !hit; ++j) hit = units[k] == u.at[j]; for (DWORD j = 0; j < v.count && !hit; ++j) hit = units[k] == v.at[j]; }
+        if (hit) { static int said; if (++said <= 60) Log("deployment: unit %08x has an order of its own, %d,%d\r\n", d.id, (int)a[0], (int)a[1]); d.id = ~0u; }
+    }
+}
 static int g_drive_at; // the step in which the orders are given (again)
 static void DeployStep(int now) { // in every step: the battle has begun, off they go. The same order as the game's own for a reinforcement that comes to a place (0xbd7eb0). Who still stands there three seconds later gets it again
     if (!g_dests) { g_drive_at = 0; return; } if (g_dest_world != *(DWORD*)WORLD) { g_dests = g_drive_at = 0; return; } if (Phase() != 2) { g_drive_at = 0; return; } if (!g_drive_at) g_drive_at = now + 2; if (now < g_drive_at) return; g_drive_at = now + 15;
     int went = 0, carried = 0, left = 0; const int n = g_dests; for (int i = 0; i < n; ++i) {
         Dest& d = g_dest[i]; if (d.tries > 5 || !Waits(d)) continue; DWORD who_ = Driver(d.id); if (PlaneCompany(who_)) continue; carried += who_ != d.id;
-        alignas(8) BYTE how[0x40] = {}; ((void* (__fastcall*)(void*, void*))0xb38390u)(how, nullptr); how[1] = 0; how[2] = 1; *(DWORD*)(how + 0x10) = 4; DWORD none = 0; ((void (__cdecl*)(DWORD*))0xb6f190u)(&none); *(DWORD*)(how + 0x14) = none;
+        alignas(8) BYTE how[0x40] = {}; ((void* (__fastcall*)(void*, void*))0xb38390u)(how, nullptr); how[1] = d.flies; how[2] = 1; *(DWORD*)(how + 0x10) = 4; DWORD none = 0; ((void (__cdecl*)(DWORD*))0xb6f190u)(&none); *(DWORD*)(how + 0x14) = none;
         struct { const DWORD* at; DWORD count; } who = {&who_, 1}, whom = {}; const float to[3] = {d.x, d.y, Ground(d.x, d.y)}; DWORD free_[2] = {0x7f800000, 0x7f800000};
         ((DWORD (__cdecl*)(const void*, const void*, const float*, const void*, void*, DWORD, DWORD, DWORD, DWORD))0xb31620u)(&who, &whom, to, free_, how, 3, 0, 0, 0); ++went; left += ++d.tries <= 5;
     }

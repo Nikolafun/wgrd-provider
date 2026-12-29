@@ -526,7 +526,7 @@ static bool On() {
     g_height = (float)low; Arrows(); Buttons(); return Cards() && Chain() && Swap(STEP_SLOT, g_step, (void*)&Step, "cargo planes") && (Hold(), Deployment(), g_bases ? Stocks() : (void)0, g_bases && Swap(VALID_SLOT, VALID_FN, (void*)&Valid, "airbase for cargo planes"), true);
 }
 }
-void CargoOrder(const DWORD* units, DWORD count, const float* place) { if (cargo::g_plane_kinds) cargo::Ordered(units, count, place); }
+void CargoOrder(const DWORD* units, DWORD count, const float* place) { cargo::OwnOrder(units, count, place); if (cargo::g_plane_kinds) cargo::Ordered(units, count, place); }
 bool CargoStart() { return cargo::On(); }
 DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYTE* color, float size) {
     cargo::Path p; cargo::Line(p, x0, y0, cargo::Ground(x0, y0), x1, y1, cargo::Ground(x1, y1)); memcpy(p.color, color, 4); p.size = size; return cargo::Create(manager, p);

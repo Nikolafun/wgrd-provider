@@ -22,7 +22,7 @@ static DWORD OwnerOf(DWORD id) { const DWORD u = UnitAt(id); return u ? ((DWORD 
 static struct Giver { DWORD unit; int seen, still; float x, y; } g_giver[64];
 static void Siphon(int now) { // trucks next to a plane
     const Mods places = All(0xac), supplies = All(SUPPLY); for (const auto& p : P) {
-        if (!Here(p) || p.mode != GROUND) continue; const DWORD at = In(places, p.unit), owner = at ? OwnerOf(p.unit) : 0; if (!owner) continue; const float px = *(float*)(at + 0x30), py = *(float*)(at + 0x34);
+        if (!Here(p) || p.mode != GROUND || SupplyOf(p.unit)) continue; /* a plane with supplies of its own gives, it does not take */ const DWORD at = In(places, p.unit), owner = at ? OwnerOf(p.unit) : 0; if (!owner) continue; const float px = *(float*)(at + 0x30), py = *(float*)(at + 0x34);
         DWORD best = 0, best_name = ~0u; for (DWORD i = 0; supplies.at && i < supplies.count; ++i) { // the one with the lowest number in the network, so that all computers take the same
             const DWORD m = supplies.at[i]; if (!m || *(DWORD*)m != SUPPLY_VT) continue; const DWORD id = *(DWORD*)(m + 8), a = In(places, id), u = UnitAt(id), kind = u ? *(DWORD*)(u + 0xdc) : 0; const float cap = *(float*)(m + 0x14), has = *(float*)(m + 0x18);
             if (!a || !kind || !(has >= 1) || cap > 7000 || id == p.unit || IsCrate(kind) || Plane_(id)) continue; /* a base keeps its supplies */ const float x = *(float*)(a + 0x30), y = *(float*)(a + 0x34), dx = x - px, dy = y - py; if (dx * dx + dy * dy > DOOR * DOOR || *(float*)(a + 0x38) - Ground(x, y) > 2500 || OwnerOf(id) != owner) continue;

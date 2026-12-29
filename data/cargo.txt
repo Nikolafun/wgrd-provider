@@ -7,6 +7,10 @@ wheels 500
 # These planes are bought and start at one of these bases (names without "Descriptor_Unit_"). A number behind a plane: its own room.
 plane DKWS_C130_US
 plane DKWS_AN12_URSS 12
+plane DKWS_C17_FOB_US
+plane DKWS_AN124_FOB_URSS 12
+base DKWS_Descriptor_Building_DKWS_Airbase_US
+base DKWS_Descriptor_Building_DKWS_Airbase_URSS
 base DKWS_Descriptor_Building_DKWS_Airbase_US
 base DKWS_Descriptor_Building_DKWS_Airbase_URSS
 # Room of a plane. Infantry takes 1, a vehicle that is not named below 2.

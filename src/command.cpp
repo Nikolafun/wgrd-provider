@@ -780,6 +780,7 @@ void DestructTruth(bool on) { command::Truth(on); }
 void DestructAgain() { command::Again(); }
 GoneMap WhatIsGone() { using namespace command; return {g_gone_, g_when, *(DWORD*)CLOCK ? Step() / 10 : 0, SIDE_, g_gone_n, g_cell0[0], g_cell0[1], g_cell_, {g_gone_box[0], g_gone_box[1], g_gone_box[2], g_gone_box[3]}, g_any_gone}; }
 bool PathNamed(DWORD node, const char* what) { return command::PathHas(node, what, nullptr); }
+bool Wooded(float x, float y) { using namespace command; return (GroundKey(x, y) & g_wood_keys) != 0 && !(GoneAt(x, y) & BALD); }
 // For the far view: is anything gone at or next to this field, and what is to be painted at this place (paint.h).
 static const BYTE FAR_ANY = 1 | 2 | 8 | 16;
 bool FarGone(float x, float y) { using namespace command; const float c = g_cell_ * 0.9f; for (int j = -1; j < 2; ++j) for (int i = -1; i < 2; ++i) if (GoneAt(x + i * c, y + j * c) & FAR_ANY) return true; return false; }
