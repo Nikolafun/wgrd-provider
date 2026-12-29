@@ -15,10 +15,10 @@ static const int PLANE_KINDS = 40; static int g_slots, g_plane_room[PLANE_KINDS]
 static bool Plane_(DWORD id) { // one of our planes?
     if (id == ~0u) return false; const DWORD u = ((DWORD (__cdecl*)(DWORD*))UNIT_FN)(&id), d = u ? *(DWORD*)(u + 4) : 0; if (!d) return false; const float off = *(float*)(d + 0x18) - g_height; return off > -0.5f && off < 0.5f;
 }
-static DWORD g_jumper[128]; static int g_jumpers; static bool Falling(DWORD company); static void Rescue(DWORD id);
+static DWORD g_jumper[512]; static int g_jumpers; static bool Falling(DWORD company); static void Rescue(DWORD id);
 static CRITICAL_SECTION g_names_lock; // the interface and the simulation may both be the first to ask
 static void Names() {
-    char* at = g_names, *w[12]; int n, v; while ((n = NextLine(at, w, 12)) >= 0) if (n > 1 && !strcmp(w[0], "drop")) { for (int i = 1; i < n && g_jumpers < 128; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_jumper[g_jumpers++] = o; else Log("drop: no unit %s\r\n", w[i]); } } else if (n > 1 && Number(w[0], v)) for (int i = 1; i < n && i < 12 && g_heavies < 2048; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_heavy[g_heavies++] = {o, v}; }
+    char* at = g_names, *w[12]; int n, v; while ((n = NextLine(at, w, 12)) >= 0) if (n > 1 && !strcmp(w[0], "drop")) { for (int i = 1; i < n && g_jumpers < 512; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_jumper[g_jumpers++] = o; else Log("drop: no unit %s\r\n", w[i]); } } else if (n > 1 && Number(w[0], v)) for (int i = 1; i < n && i < 12 && g_heavies < 2048; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_heavy[g_heavies++] = {o, v}; }
     Log("hold: %d slots, %d kinds of units with their own number, %d that can jump\r\n", g_slots, g_heavies, g_jumpers);
 }
 static void Know() { if (!g_known && g_names) { EnterCriticalSection(&g_names_lock); if (!g_known) Names(); g_known = true; LeaveCriticalSection(&g_names_lock); } }
