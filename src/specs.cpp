@@ -451,7 +451,7 @@ static DWORD __fastcall WideFlag(DWORD self, void*, DWORD c) { return OwnFlag(((
 static DWORD __fastcall SmallFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x118a030u)(self, nullptr, c), (WORD)c, false); }
 void FlagsStart() {
     const struct { DWORD at, was; void* now; } C[] = {{0x12ccf71u, 0x1189fe0u, (void*)&WideFlag}, {0x12ccf7fu, 0x118a030u, (void*)&SmallFlag}, {0x1262badu, 0x118a030u, (void*)&SmallFlag}}; const BYTE maker[3] = {0x55, 0x8b, 0xec};
-    BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: unexpected game version\r\n"); return; } static const DWORD FN[] = {0x7ca900u, 0x4f6c10u, 0x7ca5d0u}; for (DWORD at : FN) if (!Rd(at, b, 3) || memcmp(b, maker, 3)) { Log("flags off: unexpected game version\r\n"); return; }
+    BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: %x is no longer the call of the game\r\n", c.at); return; } static const DWORD FN[] = {0x7ca900u, 0x4f6c10u, 0x7ca5d0u}; for (DWORD at : FN) if (!Rd(at, b, 3) || (memcmp(b, maker, 3) && b[0] != 0xe9)) { Log("flags off: %x begins with %02x %02x %02x\r\n", at, b[0], b[1], b[2]); return; } // e9: another extension stands in front of the function, it can be called all the same
     for (auto& c : C) { DWORD old; if (!VirtualProtect((void*)c.at, 5, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)(c.at + 1) = (DWORD)c.now - (c.at + 5); VirtualProtect((void*)c.at, 5, old, &old); } FlushInstructionCache(GetCurrentProcess(), nullptr, 0); Log("flags of alliances on\r\n");
 }
 // The alliance of a deck, 1 and up, and which of its nations a country is (-1: none).
