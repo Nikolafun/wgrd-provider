@@ -33,12 +33,13 @@ static void Paces(int now) { // in every step
 struct Trace { int n; float p[38][2], root[2]; BYTE kind[38]; }; // root: where the first part began before the unit used some of it up
 // Orders that wait behind the current one (Shift) are not read from the game: every order for a place comes by TakePlace, so they are written down there, for the own units only.
 struct Line { DWORD id; int n; float p[9][2]; BYTE kind[9], now; int at; }; static const BYTE GO = 6, FAST = 7, ATTACK = 8, BACK = 9; /* colours */ static Line L_[1024]; static int g_step;
+static void Told(DWORD id, const float* a, bool fire);
 static void Queued(const List* units, const List* targets, const float* a, DWORD how) { // how: +1 straight there (0: by road), +4 behind the others, +0x10 the kind: 4 Move, 6 Attack, 0x12 MoveAndAttack, 0x1b Reverse, 0x27 the game finds out
     const bool behind = how && *(const BYTE*)(how + 4); const DWORD what = how ? *(const DWORD*)(how + 0x10) : 0x27; BYTE kind = what == 4 && !*(const BYTE*)(how + 1) ? FAST : what == 6 || what == 0x12 ? ATTACK : what == 0x1b ? BACK : GO;
     const bool place = (a[0] != 0 || a[1] != 0) /* 0, 0: an order without a place, like the one to unload that follows the click */ && a[0] > -4e6f && a[0] < 4e6f && a[1] > -4e6f && a[1] < 4e6f; if (!units || !units->at || !units->count || (!place && behind)) return; const DWORD me = *(DWORD*)(*(DWORD*)WORLD + 0x64); const Arr p = Active(PLACE);
     if (targets && targets->at && targets->count && targets->count < 512) for (DWORD i = 0; i < p.count; ++i) { const DWORD id = p.at[i] ? *(DWORD*)(p.at[i] + 8) : 0, u = p.at[i] ? Unit(id) : 0; if (u && In(targets, id)) { if (Side(Player(u)) != Side(me)) kind = ATTACK; break; } }
     static int said; if (++said <= 20) Log("order: kind %x, %s%s\r\n", what, how && !*(const BYTE*)(how + 1) ? "by road" : "straight", behind ? ", behind the others" : "");
-    for (DWORD i = 0; i < p.count; ++i) { const DWORD id = p.at[i] ? *(DWORD*)(p.at[i] + 8) : 0, u = p.at[i] ? Unit(id) : 0; if (!u || Player(u) != me || !In(units, id)) continue; Line& l = L_[(id & 0xffff) % 1024]; if (l.id != id + 1 || !behind) { l.id = id + 1; l.n = 0; l.now = kind; } if (place && l.n < 9) { l.kind[l.n] = kind; l.p[l.n][0] = a[0]; l.p[l.n++][1] = a[1]; } l.at = g_step ? g_step : 1; }
+    for (DWORD i = 0; i < p.count; ++i) { const DWORD id = p.at[i] ? *(DWORD*)(p.at[i] + 8) : 0, u = p.at[i] ? Unit(id) : 0; if (!u || Player(u) != me || !In(units, id)) continue; Line& l = L_[(id & 0xffff) % 1024]; if (l.id != id + 1 || !behind) { l.id = id + 1; l.n = 0; l.now = kind; } if (place && l.n < 9) { l.kind[l.n] = kind; l.p[l.n][0] = a[0]; l.p[l.n++][1] = a[1]; } l.at = g_step ? g_step : 1; if (!behind) Told(id, a, place && what != 4 && what != 0x1b); }
 }
 static int Next(Line& l, float ex, float ey) { // which of the places is this way for? Those before it are done
     int best = -1; float close = 6e4f * 6e4f; for (int i = 0; i < l.n; ++i) { const float x = l.p[i][0] - ex, y = l.p[i][1] - ey, e = x * x + y * y; if (e < close) { close = e; best = i; } }
@@ -84,6 +85,28 @@ static void Traces(int now) { // in every step
         if (known) { const float ox = ex - l.p[0][0], oy = ey - l.p[0][1]; for (int j = 1; j < l.n && t2.n < 38; ++j) { t2.kind[t2.n - 1] = l.kind[j]; t2.p[t2.n][0] = l.p[j][0] + ox; t2.p[t2.n++][1] = l.p[j][1] + oy; } } // each unit keeps its place in the group
     }
     EnterCriticalSection(&g_cs); memcpy(g_trace, fresh, sizeof(Trace) * n); g_traces = n; LeaveCriticalSection(&g_cs); static int said; if (n && ++said == 1) Log("ways: shown\r\n");
+}
+// ---- where guns fire ---- A mortar, howitzer or rocket launcher that was told to fire at a place stands still, so it has no way to show. A red line goes to its target, with the attack marker there: after the order for
+// four seconds, with Shift, and as long as the unit is selected. The order is only believed when a turret of the unit really turns to that place, so it does not matter what kind of order it was.
+struct Shot { DWORD id; float p[2]; int at; bool aims; }; static Shot Shot_[1024]; struct Fire { DWORD name[2]; float from[2], to[2]; bool now; }; static Fire g_fire[96]; static int g_fires; static DWORD g_fire_world;
+static void Told(DWORD id, const float* a, bool fire) { Shot& f = Shot_[(id & 0xffff) % 1024]; f = {}; if (!fire) return; f.id = id + 1; f.p[0] = a[0]; f.p[1] = a[1]; f.at = g_step ? g_step : 1; }
+static bool AimsAt(DWORD m, const float* p) { // does one of its indirect guns (kind 1, TirIndirect) point there?
+    const DWORD* t = *(const DWORD**)(m + 0x20); for (DWORD i = 0, c = *(DWORD*)(m + 0x24); t && i < c && i < 16; ++i) { const float* q = (const float*)(t[i] + 0xc0); if (Off(q, p) > 20000.0f * 20000.0f) continue;
+        for (DWORD k = 0, at = *(DWORD*)(t[i] + 0x20), e = *(DWORD*)(t[i] + 0x24); at && k < e && k < 16; ++k, at += 0x70) { const DWORD d = *(DWORD*)(at + 0x14), a = d ? *(DWORD*)(d + 0xc) : 0; if (a && *(DWORD*)(a + 0xec) == 1 && *(BYTE*)(a + 0xf1)) return true; } }
+    return false;
+}
+static void Fires_(int now) { // in every step
+    static int last; static DWORD world; const DWORD w = *(DWORD*)WORLD, me = *(DWORD*)(w + 0x64); if (now < last || w != world) memset(Shot_, 0, sizeof Shot_); last = now; world = w; static Fire fresh[96]; int n = 0; const Arr g = Active(0x208), p = Active(PLACE), c = Active(COMPANY); const bool all = g_shift;
+    for (DWORD i = 0; i < g.count && n < 96; ++i) { const DWORD m = g.at[i]; if (!m || *(DWORD*)m != 0x19bf3a8u) continue; const DWORD id = *(DWORD*)(m + 8); Shot& f = Shot_[(id & 0xffff) % 1024]; if (f.id != id + 1) continue; const DWORD at = Of(p, id), u = at ? Unit(id) : 0; if (!u || Player(u) != me || Wreck(u, at)) { f.id = 0; continue; }
+        const bool aims = AimsAt(m, f.p); if (aims && !f.aims) { f.aims = true; f.at = now; static int said; if (++said <= 20) Log("fire order: unit %08x aims at %d,%d\r\n", id, (int)f.p[0], (int)f.p[1]); } if (!aims) { if (f.aims || now - f.at > 150) f.id = 0; continue; } // it has another target, or it was no order to fire
+        const DWORD k = Of(c, id); Fire& o = fresh[n++]; o.name[0] = Named2(id); o.name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; memcpy(o.from, (const void*)(at + 0x30), 8); memcpy(o.to, f.p, 8); o.now = all || now - f.at < 20; }
+    EnterCriticalSection(&g_cs); memcpy(g_fire, fresh, sizeof(Fire) * n); g_fires = n; g_fire_world = w; LeaveCriticalSection(&g_cs);
+}
+static DWORD g_picked[128]; static int g_picks;
+static void Picked_() { g_picks = 0; if (!g_fires || !g_view || g_view_world != *(DWORD*)WORLD) return; const Ids* l = Selected(g_view); if (l && l->at) for (DWORD i = 0; i < l->count && g_picks < 128; ++i) if (l->at[i]) g_picked[g_picks++] = l->at[i]; } // interface thread, before the lock
+static void PaintFires(Leg* l, int& n) { // interface thread, inside the lock
+    if (g_fire_world != *(DWORD*)WORLD) return; for (int i = 0; i < g_fires; ++i) { const Fire& f = g_fire[i]; bool on = f.now; for (int k = 0; k < g_picks && !on; ++k) on = g_picked[k] == f.name[0] || g_picked[k] == f.name[1]; if (!on) continue;
+        Show s = {}; s.kind = 4; s.n = 2; memcpy(s.p[0], f.from, 8); memcpy(s.p[1], f.to, 8); for (int k = 0; k < i && !s.open; ++k) s.open = g_fire[k].to[0] == f.to[0] && g_fire[k].to[1] == f.to[1]; Legs(s, l, n); } // one marker for a whole battery
 }
 // ---- the button above the orders ---- four pictures: off, on, and both under the mouse
 static float g_button[4]; static DWORD g_button_at;

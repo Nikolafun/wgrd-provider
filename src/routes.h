@@ -157,18 +157,18 @@ static void Legs(const Show& s, Leg* l, int& n) {
     for (int k = 0; k < 8 && n < PIECES; ++k) l[n++] = {{m[0] + r * C[k][0], m[1] + r * C[k][1]}, {m[0] + r * C[k + 1][0], m[1] + r * C[k + 1][1]}, 5};
     if (!s.more) for (int k = 1; k < 8 && n < PIECES; k += 2) l[n++] = {{m[0] + out * C[k][0], m[1] + out * C[k][1]}, {m[0] + in * C[k][0], m[1] + in * C[k][1]}, 5};
 }
-static void PaintWays(Leg* l, int& n);
+static void PaintWays(Leg* l, int& n); static void PaintFires(Leg* l, int& n); static void Picked_();
 static void Paint(DWORD manager) { // interface thread
     static const BYTE COLOR[10][4] = {{60, 170, 255, 255}, {255, 190, 70, 255}, {90, 230, 120, 255}, {240, 110, 220, 255}, {0, 0, 255, 255}, {0, 0, 255, 255}, {150, 255, 170, 255}, {60, 220, 255, 255}, {70, 80, 255, 255}, {255, 180, 90, 255}}; // the last four: move green, fast move yellow, attack red, reverse blue; the others: blue, green, red, alpha: one colour for each missile, red for the attack and its marker
     static const float WIDTH[10] = {0.24f, 0.24f, 0.24f, 0.24f, 0.24f, 0.2f, 0.16f, 0.16f, 0.16f, 0.16f};
-    static Leg l[PIECES]; int n = 0; EnterCriticalSection(&g_cs); if (g_piece_manager != manager) { for (auto& q : Q) q.d = 0; g_piece_manager = manager; }
+    static Leg l[PIECES]; int n = 0; Picked_(); EnterCriticalSection(&g_cs); if (g_piece_manager != manager) { for (auto& q : Q) q.d = 0; g_piece_manager = manager; }
     DWORD type; if (g_plan.on && (!Rd(g_plan.manager + 0xc, &type, 4) || type != FIRE)) g_plan.on = false; // the game left "choose a place"
     if (g_show_world == *(DWORD*)WORLD) for (int i = 0; i < g_shows; ++i) Legs(g_show[i], l, n);
     if (g_plan.on) for (int j = 0; j <= g_plan.stage && j < SHOTS && j < g_plan.shots; ++j) {
         Show s = {}; s.kind = j % 4; if (!g_from_out) { s.n = 1; memcpy(s.p[0], g_from, 8); } if (j < g_plan.stage) for (int i = 0; i < j; ++i) if (g_plan.goal[i][0] == g_plan.goal[j][0] && g_plan.goal[i][1] == g_plan.goal[j][1]) ++s.more; for (int i = 0; i < g_plan.n[j]; ++i) memcpy(s.p[s.n++], g_plan.p[j][i], 8);
         if (j < g_plan.stage) memcpy(s.p[s.n++], g_plan.goal[j], 8); else { s.open = true; if (g_mouse_ok) memcpy(s.p[s.n++], g_mouse, 8); } Legs(s, l, n);
     }
-    PaintWays(l, n);
+    PaintWays(l, n); PaintFires(l, n);
     LeaveCriticalSection(&g_cs); // the lines themselves belong to this thread
     // Each piece of a line stays the same object as long as it lies where it is; otherwise the whole net would be laid anew whenever one unit passes a bend, and that flickers.
     static short first[2048], next[PIECES], piece[PIECES]; static bool taken[PIECES]; auto mix = [](const float* p, int kind) { const DWORD *w = (const DWORD*)p; DWORD h = (w[0] * 31 + w[1]) * 2654435761u + kind * 97; return (h ^ h >> 15) & 2047; };

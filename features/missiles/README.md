@@ -10,6 +10,7 @@ Missiles that fly a route you plan, that you steer in flight, or that fall in a 
 - Steered missiles can be selected in flight; a ring shows how far the fuel lasts.
 - Ballistic missiles climb, coast and dive.
 - Small explosions where a missile is shot down.
+- Long range air defence and long air to air missiles (AMRAAM class) can shoot down ballistic missiles.
 
 ## How to use it
 
@@ -46,3 +47,7 @@ A missile unit that has company orders flies one ballistic arc: steep climb, coa
 ### Effects
 
 The mod's effects `FX_ZZ_Shipblast_Small` and `FX_ZZ_Shipblast` (copies of the game's own explosion of a ship) are looked up by name and drawn where a rocket of a rocket launcher lands and where a steerable missile is shot down. Without them in the mod nothing extra is drawn.
+
+### Shooting down ballistic missiles
+
+Allowed: missiles with several shots per salvo and a range against missiles (`PorteeMaximaleProjectile`, +0x84) of 2200 m or more, and single ones of 2800 m or more. Against a ballistic missile their range is 1.5 times as long, because it is in reach for a few seconds only, and one shot hits with 65 % at least (50 % for single air to air missiles). Range: table entries 0xc2babc and 0xc2bb5c; chance: 0x19b4834 (`TModernWarfareHitRollRule`). Other missiles keep the values of the mod's data.

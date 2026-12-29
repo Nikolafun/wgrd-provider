@@ -8,6 +8,7 @@ Keep a group together, see where everybody goes, and give orders to one card of 
 
 - A button lets the group drive at the speed of its slowest unit.
 - Lines show the ways of all own units, coloured by order.
+- A mortar, howitzer or rocket launcher that fires at a place shows a red line to it and a marker: while it is selected, with Shift, and for four seconds after the order.
 - Tab goes through the cards of the selection.
 
 ## How to use it

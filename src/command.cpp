@@ -488,18 +488,35 @@ static void __fastcall SetKind(DWORD place, void* edx, const int* kind) { const 
 // A missile that is a unit has to be detected before anybody may shoot at it, unlike the game's own missiles. This is where a weapon asks for that.
 // Which weapon may shoot at which missile? A ballistic missile (fall) falls far too fast for a gun or a short missile: only missiles with MISSILES_ONLY or more range
 // against missiles (PorteeMaximaleProjectile) get a chance. Cruise missiles and slow old rockets (Maxspeed below EASY) are fair game for every weapon that has such a range, also the radar guns.
-static bool Ballistic(DWORD id); static const float LONG_ARM = 230000;
-extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo) {
+static bool Ballistic(DWORD id);
+// Long(): the missiles that may try it. Air defence with several missiles per salvo from 2200 m on (286000), and the long air to air missiles from 2800 m on. PorteeMaximaleProjectile is at +0x84 (+0x88 is the
+// smallest range: up to 0.89 this was mixed up, and nobody could shoot at a ballistic missile). A ballistic missile is in reach for two or three seconds only, so against it their range is REACH times as long,
+// and a hit is at least as likely as SURE (air defence) or SURE_AIR (one missile per salvo: planes). Other missiles: range and chance as in the mod's data.
+static const float LONG_ARM = 280000, LONG_AIR = 360000, REACH = 1.5f, SURE = 0.65f, SURE_AIR = 0.5f;
+extern "C" bool __cdecl Long(DWORD ammo) { return ammo && *(DWORD*)(ammo + 0xec) == 5 && !*(BYTE*)(ammo + 0xf1) && *(float*)(ammo + 0x84) >= (*(DWORD*)(ammo + 0xdc) > 1 ? LONG_ARM : LONG_AIR); }
+extern "C" float __cdecl RangeOfLong(DWORD ammo) { const float r = *(float*)(ammo + 0x84); return Long(ammo) ? r * REACH : r; }
+// The two places where the game reads the range against missiles (kind 6): cases of a table. First: ecx ammunition. Second: esi ammunition, the function has saved esi.
+__attribute__((naked)) static void RangeStub() { __asm__("pushl %ecx\n call _RangeOfLong\n addl $4, %esp\n ret $4"); }
+__attribute__((naked)) static void RangeStub2() { __asm__("pushl %esi\n call _RangeOfLong\n addl $4, %esp\n popl %esi\n ret $4"); }
+static const DWORD ROLL_SLOT = 0x19b4834u, ROLL_FN = 0xc8f700u; // how likely is a hit: out[1], and out[2] for a critical one
+static void __fastcall Roll(DWORD rule, void* edx, DWORD ammo, DWORD shooter, DWORD target, float far_, float* out) {
+    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, float, float*))ROLL_FN)(rule, edx, ammo, shooter, target, far_, out); if (!target || !out || !Long(ammo) || !Ballistic(*(DWORD*)(target + 0x60))) return;
+    const float was = out[1], least = *(DWORD*)(ammo + 0xdc) > 1 ? SURE : SURE_AIR; if (out[1] < least) out[1] = least; static int said; if (++said <= 60) Log("interception: missile %08x, %d away, hit %d%%, was %d%%\r\n", *(DWORD*)(target + 0x60), (int)far_, (int)(out[1] * 100), (int)(was * 100));
+}
+static bool Case(DWORD at, DWORD want, void* to) { DWORD v, old; if (!Rd(at, &v, 4) || v != want || !VirtualProtect((void*)at, 4, PAGE_EXECUTE_READWRITE, &old)) return false; *(volatile DWORD*)at = (DWORD)to; VirtualProtect((void*)at, 4, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 4); return true; }
+static void Farther() { const bool a = Case(0xc2baa8u + 20, 0xc2ba8du, (void*)&RangeStub), b = Case(0xc2bb48u + 20, 0xc2bb06u, (void*)&RangeStub2), c = Swap(ROLL_SLOT, ROLL_FN, (void*)&Roll, "hits on missiles"); Log("interception: range %d %d, chance %d\r\n", a, b, c); }
+extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo, DWORD turret, DWORD frame) {
     const int level = ((int (__fastcall*)(DWORD, void*, DWORD))0xba5810u)(state, nullptr, team); const DWORD unit = *(DWORD*)(state + 0x10); if (!unit) return level; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20));
     if (flags && (flags[3] & 0x2000)) { static int said, was = -1; if (level != was && ++said <= 40) { was = level; Log("interception: a weapon of side %d aims at missile %08x, detected %d\r\n", team, *(DWORD*)(unit + 0x20), level); }
-        if (ammo && Ballistic(*(DWORD*)(unit + 0x20)) && (*(DWORD*)(ammo + 0xec) != 5 || *(float*)(ammo + 0x88) < LONG_ARM)) return 0; } return level;
+        const bool long_ = Long(ammo); if (Ballistic(*(DWORD*)(unit + 0x20))) { if (!long_) return 0; }
+        else if (long_) { const DWORD at = *(DWORD*)(frame - 0x74); if (at) { const float *q = (const float*)(at + 0x30), *t = (const float*)(turret + 0xc0), x = t[0] - q[0], y = t[1] - q[1], z = t[2] - q[2], r = *(float*)(ammo + 0x84); if (x * x + y * y + z * z > r * r) return 0; } } } return level; // the longer range is only for ballistic ones
 }
-// ecx: state, on the stack: team, edi: the ammunition of the weapon that asks (checked at 0xd89351 .. 0xd895c2)
-__attribute__((naked)) static void DetectedStub() { __asm__("movl 4(%esp), %eax\n pushl %edi\n pushl %eax\n pushl %ecx\n call _DetectedBy\n addl $12, %esp\n ret $4"); }
+// ecx: state, on the stack: team, edi: the ammunition of the weapon that asks, esi: its turret (target at +0xc0), ebp: the frame of the function, -0x74 the place of the shooter (checked at 0xd89351 .. 0xd895c2)
+__attribute__((naked)) static void DetectedStub() { __asm__("movl 4(%esp), %eax\n pushl %ebp\n pushl %esi\n pushl %edi\n pushl %eax\n pushl %ecx\n call _DetectedBy\n addl $20, %esp\n ret $4"); }
 static bool Kinds() {
     static const DWORD SET[7] = {0xa73711u, 0xba01cfu, 0xba02bfu, 0xba03afu, 0xba04ccu, 0xba055fu, 0xc6f821u}, SLOT[2] = {0x19a988cu + 88, 0x199440cu + 88}; DWORD v;
     for (DWORD c : SET) if (!Call(c, 0xb53a90u, nullptr, nullptr)) return false; for (DWORD c : SLOT) if (!Rd(c, &v, 4) || v != 0xba1040u) return false; if (!Call(KIND_CALL, KIND_FN, (void*)&Kind, nullptr)) return false;
-    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); Call(0xd895a7u, 0xba5810u, (void*)&DetectedStub, nullptr); return true;
+    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); if (Call(0xd895a7u, 0xba5810u, (void*)&DetectedStub, nullptr)) Farther(); return true;
 }
 // The launcher. The game points a missile launcher straight at its target, so the tubes of one that shoots such an arc stayed flat.
 // For indirect missile ammunition (ProjectileType 5 with TirIndirect) they go up to the launch angle; the game's own turret code turns them.
@@ -608,7 +625,7 @@ static void __cdecl Zones() {
     if (const DWORD k = *(DWORD*)CLOCK, w = *(DWORD*)WORLD; k && w && *(DWORD*)KINDS) { const int now = *(int*)(k + 0xd0); WeatherStep(now, now % 900 ? 0 : Dice()); AfarStep(); if (g_own_on) Solids(w); Fires(now, w); CargoStep(now); Owns(w); Record(now); Tips(now); }
     if (!g_on) { ((void (__cdecl*)())ZONES_FN)(); return; }
     static int battle; const int b = Battle(), now = *(int*)(*(DWORD*)CLOCK + 0xd0); const DWORD w = *(DWORD*)WORLD; if (b != battle) memset(T, 0, sizeof T); battle = b; // a new battle
-    TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring && !InArmory() ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
+    TakeMove(); /* not only with the first missile: its first step would then differ from that of a computer that has seen one before */ Routes(); if (g_routes) { Paces(now); Traces(now); Fires_(now); } Bursts(now); Flight(); g_new = 0; Veterancy(g_ring && !InArmory() ? Side(*(DWORD*)(w + 0x64)) : -1); if (g_ring) Place(w); if (g_smile) Freights(w); // in every step
     struct { DWORD m, at, zone; } S[64]; int n = 0; DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0xab0120u)(*(DWORD*)CLOCK, nullptr); const Arr c = Active(COMMANDER), p = Active(PLACE);
     for (DWORD i = 0; i < c.count; ++i) {
         DWORD m = c.at[i], unit = m ? Unit(*(DWORD*)(m + 8)) : 0, at = m ? Of(p, *(DWORD*)(m + 8)) : 0; if (!unit || !at) continue;
