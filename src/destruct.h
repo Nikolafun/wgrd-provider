@@ -6,7 +6,7 @@
 #pragma once
 static const DWORD ZONES_VT = 0x19dec00u, LINE_FN = 0xf6e810u, LINE2_FN = 0xf6ed80u, POINT_FN = 0xf6eb50u, DISTRICTS = 0x201eca4u, MAY_ENTER = 0xc7ca00u, LINKS_CALL = 0xbdb2edu, LINKS_FN = 0xc86fb0u, HURT_FN = 0xc9f910u;
 static const DWORD ENTER_CALLS[5] = {0xc87127u, 0xc97e65u, 0xc98d29u, 0xd2738bu, 0xd2a67bu};
-/* counted in half points of HE, as on the unit card */ static const int WOOD_BEARS = 2 * 75, BLOCK_BEARS = 2 * 100, NAPALM_RUNS = 3; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
+/* counted in half points of HE, as on the unit card */ static const int WOOD_BEARS = 2 * 50, BLOCK_BEARS = 2 * 100, NAPALM_RUNS = 2; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
 static const int SIDE_ = 1024, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2, SCORCHED = 16; /* bushes and single trees are gone, picture only */ static const int BUSH_BEARS = WOOD_BEARS < 12 ? WOOD_BEARS : 12;
 static float g_map_box[4] = {-1e9f, -1e9f, 1e9f, 1e9f}; // the edges of the map
 static BYTE g_gone_[SIDE_ * SIDE_], g_worn[SIDE_ * SIDE_]; static WORD g_burnt[SIDE_ * SIDE_]; /* step of the last napalm, + 1 */ static WORD g_when[SIDE_ * SIDE_]; /* step / 10 of the last blow */ static bool g_destruct, g_any_gone; static float g_cell0[2], g_cell_, g_gone_box[4]; static volatile int g_gone_n; /* grows with each change */ static DWORD g_wood_keys, g_house_keys, g_bridge_keys, g_drive_keys, g_truth;
