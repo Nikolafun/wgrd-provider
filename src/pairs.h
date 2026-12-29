@@ -8,6 +8,9 @@ static int Kind(DWORD u) { // tanks of one family go together first; light tanks
     char t[64]; Called(u, t, sizeof t); const char* n = !strncmp(t, "KPZ ", 4) ? t + 4 : t; for (auto& k : K) if (!strncmp(n, k.name, strlen(k.name))) return k.kind; return 0;
 }
 static bool Alone(DWORD u) { char t[64]; Called(u, t, sizeof t); return !strncmp(t, "STRV 121", 8); } // tanks that keep a card of their own in every alliance
+static bool Apart(DWORD a, DWORD b) { // two tanks that never share one, whatever they cost: the M1A2 and a Leopard 2 in the decks of the USA and West Germany
+    char s[64], t[64]; Called(a, s, sizeof s); Called(b, t, sizeof t); auto is = [](const char* n, const char* k) { return !strncmp(!strncmp(n, "KPZ ", 4) ? n + 4 : n, k, strlen(k)); }; return (is(s, "M1A2") && is(t, "LEOPARD 2")) || (is(t, "M1A2") && is(s, "LEOPARD 2"));
+}
 static const int PAIR0 = 1024, PAIRS = 64, WIDE = 8; static int g_allied, g_pairs; static short g_own[PAIRS][3]; // the usual menu of each tank of such a card, -1: none. The first list of the card is the tank, the others are the lists of that menu
 static bool Tank(DWORD u) { DWORD v[2]; return u && Rd(u, v, 4) && v[0] == UNIT_VT && Rd(u + 0xa8, v, 4) && v[0] == 9; }
 static int Price(DWORD u) { DWORD v[2]; int p; return Rd(u + 0xdc, v, 8) && v[1] == 5 && v[0] && Rd(v[0], &p, 4) && p > 0 && p < 2000 ? p : 0; }
@@ -46,8 +49,15 @@ static void Join(const Card_* c, int n, const Menu* fresh, DWORD list, DWORD tot
         static int told; if (cards(r) > 1 && ++told <= 60) { Log("rows:"); for (int k = first; k < used; ++k) if (s[at(g_line[k])].shown) { char t[64]; Called(g_line[k], t, sizeof t); Log(" %s %d,", t, Price(g_line[k])); } Log("\r\n"); }
     }
 }
+// The USA and West Germany together get one card of the M1A2 and one of the Leopard 2A5, each of its own. The limit (+0x90) of these tanks is lowered while such a deck is open and comes back with the next kind of deck.
+static struct { DWORD unit, was; } g_single[16]; static int g_singled;
+static void Single(DWORD list, DWORD total) {
+    DWORD v; while (g_singled) { --g_singled; if (Rd(g_single[g_singled].unit, &v, 4) && v == UNIT_VT) *(DWORD*)(g_single[g_singled].unit + 0x90) = g_single[g_singled].was; } if (!g_allied) return;
+    DWORD hit[16]; int n = 0; bool kind[2] = {}; for (DWORD i = 0; i < total && n < 16; ++i) { DWORD u; if (!Rd(list + 4 * i, &u, 4) || !Tank(u) || Nation(u) < 0) continue; char t[64]; Called(u, t, sizeof t); const char* q = !strncmp(t, "KPZ ", 4) ? t + 4 : t; const bool a = !strncmp(q, "M1A2", 4), b = !strncmp(q, "LEOPARD 2A5", 11); if (a || b) { hit[n++] = u; kind[b] = true; } }
+    if (kind[0] && kind[1]) for (int i = 0; i < n; ++i) { DWORD& most = *(DWORD*)(hit[i] + 0x90); g_single[g_singled++] = {hit[i], most}; if (most > 1) most = 1; }
+}
 static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
-    g_pairs = 0; Unjoin(); if (!g_allied) return; static Card_ c[512]; int n = 0;
+    Single(list, total); g_pairs = 0; Unjoin(); if (!g_allied) return; static Card_ c[512]; int n = 0;
     for (DWORD i = 0; i < total && n < 512; ++i) {
         DWORD u, at; BYTE seen; if (!Rd(list + 4 * i, &u, 4) || !Tank(u) || !Rd(u + 0xb4, &at, 4) || !at || !Rd(at, &seen, 1) || !seen) continue; const int nation = Nation(u), price = Price(u); if (nation < 0 || !price || Alone(u)) continue;
         bool skip = false; for (int k = 0; k < g_gones; ++k) skip = skip || g_gone[k] == u;
@@ -56,7 +66,7 @@ static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
         if (!skip) { Card_& q = c[n++]; q = {u, menu, nation, price, Kind(u), false, {price}, 1}; for (int k = 1; menu >= 0 && k < fresh[menu].count; ++k) if (const int p = Price(fresh[menu].unit[k])) if (q.costs < WIDE) q.cost[q.costs++] = p; }
     }
     auto near_ = [&](int a, int b) { // how well two tanks fit, less is better; -1: not at all
-        const bool same = c[a].kind && c[a].kind == c[b].kind; int best = -1; if ((c[a].kind < 0) != (c[b].kind < 0)) return -1;
+        const bool same = c[a].kind && c[a].kind == c[b].kind; int best = -1; if ((c[a].kind < 0) != (c[b].kind < 0)) return -1; if (Apart(c[a].unit, c[b].unit)) return -1;
         const int far_ = c[a].price > c[b].price ? c[a].price - c[b].price : c[b].price - c[a].price; if (far_ > 15) return -1; // the usual versions must be near, too: no Ariete (155) with a Leopard 2A4 (130) because there is one with better shells
         for (int i = 0; i < c[a].costs; ++i) for (int k = 0; k < c[b].costs; ++k) { const int x = c[a].cost[i], y = c[b].cost[k], d = (x > y ? x - y : y - x) + (i || k ? 3 : 0); if (Band(x) == Band(y) && d <= (x < 50 ? 5 : 10) + (same ? 5 : 0) + (i || k ? 3 : 0) && (best < 0 || d < best)) best = d; }
         return best < 0 ? -1 : best + (same ? 0 : 16); };
