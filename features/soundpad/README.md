@@ -1,6 +1,6 @@
 # Soundpad
 
-Plays your own sound files during the game. Only you hear them.
+Plays your own sound files during the game. In a battle the other players with the same files hear them, too.
 
 [All features](../../README.md#features)
 
@@ -34,4 +34,9 @@ A number in front of a file name sorts the list and is not shown. New files are 
 
 - While the list is open its keys do not reach the game. All other keys work as before.
 - Windows plays the files (`mciSendString`), on a thread of its own, up to eight at once. The game never waits for a file.
-- Nothing is sent to other players and nothing touches the simulation, so it cannot cause a desync. The files are not part of the multiplayer code.
+- Nothing touches the simulation, so it cannot cause a desync. The files are not part of the multiplayer code.
+
+### The other players
+
+In a battle with others the add-on sends one short line through the game's own chat, `#wgrd <number> <sum of the file name>`, not the sound itself. The add-on of the others plays its own file of that name and keeps the line out of the chat. Who does not have the file hears nothing; who has no add-on sees the line.
+At most one line in 0.7 seconds is sent. A muted player is muted here as well. The chat is not part of the simulation. Hooked: where the chat of a battle is made (0x13220b2) and where a line arrives after the mute list (0x1339d88). Not yet tested between two computers.

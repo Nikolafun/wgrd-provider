@@ -426,13 +426,17 @@ static void NewBattle(); static void __fastcall Exec(DWORD item, void* edx, DWOR
     }
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, const float*, const float*, DWORD, DWORD, DWORD))EXEC_FN)(item, edx, units, targets, a, b, c, d, e); g_place = false;
 }
+// Is a button of the order panel there, and may it be pressed? The game says no to "Unload" for a plane without units in it; one with supplies has something to unload, too.
+static const DWORD OFFER_SLOT = 0x1a142b4u, OFFER_FN = 0x1357bf0u; static void __fastcall Offer(DWORD manager, void* edx, DWORD type, const DWORD* at, DWORD count, BYTE* flags) {
+    ((void (__fastcall*)(DWORD, void*, DWORD, const DWORD*, DWORD, BYTE*))OFFER_FN)(manager, edx, type, at, count, flags); if (type != UNLOAD || !flags || (flags[0] && flags[1])) return; const Ids l = {0, 0, at, count}; if (AllJump(&l)) flags[0] = flags[1] = 1;
+}
 static void Buttons() {
     static const struct { DWORD at, was; void* now; } C[6] = {{EXEC_CALL, EXEC_FN, (void*)&Exec}, {0x11dcc5du, 0x1358d50u, (void*)&Picture}, {0x120921eu, PRESS_FN, (void*)&Press}, {0x1203f0cu, PRESS_FN, (void*)&Press}, {0x120795au, CLICK_FN, (void*)&Click}, {0x1209248u, GIVE_FN, (void*)&Give}};
     for (auto& c : C) { BYTE b[5]; if (!Rd(c.at, b, 5) || b[0] != 0xe8 || *(DWORD*)(b + 1) != c.was - (c.at + 5)) { Log("unload button off: unexpected game version\r\n"); return; } }
     DWORD slot = 0, was; if (!Rd(MOUSE_SLOT, &slot, 4) || slot != MOUSE_FN || !VirtualProtect((void*)MOUSE_SLOT, 4, PAGE_READWRITE, &was)) { Log("unload button off: unexpected game version\r\n"); return; }
     *(DWORD*)MOUSE_SLOT = (DWORD)&Mouse; VirtualProtect((void*)MOUSE_SLOT, 4, was, &was);
     for (auto& c : C) { DWORD old; if (!VirtualProtect((void*)c.at, 5, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)(c.at + 1) = (DWORD)c.now - (c.at + 5); VirtualProtect((void*)c.at, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)c.at, 5); }
-    g_buttons = true; Log("unload button on\r\n");
+    Swap(OFFER_SLOT, OFFER_FN, (void*)&Offer, "unload button for supplies"); g_buttons = true; Log("unload button on\r\n");
 }
 
 static bool Mine(int state) { return state == 3 || state == 6 || state == 7 || state == 8 || state == 10 || state == 11; } // in the air and in control
@@ -503,20 +507,22 @@ static bool Chain() {
 }
 #include "hold.h"
 #include "drop.h"
-static bool CanJump(DWORD unit) { DWORD one; return Ready_(unit, &one, 1) > 0; }
+#include "supply.h"
+static bool CanJump(DWORD unit) { DWORD one; return Ready_(unit, &one, 1) > 0 || CanCrate(unit); }
 #include "base.h"
 #include "deploy.h"
-static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = g_spots = 0; g_runways = 0; g_falls = 0; }
+static void NewBattle() { static int seen; const int b = Battle(); if (b == seen) return; seen = b; memset(P, 0, sizeof P); memset(g_course, 0, sizeof g_course); memset(g_met, 0, sizeof g_met); memset(g_call, 0, sizeof g_call); g_stamp = 0; memset(g_board, 0, sizeof g_board); g_dests = g_spots = 0; g_runways = 0; g_falls = 0; g_crates = g_newborns = 0; memset(g_crate_kind, 0, sizeof g_crate_kind); memset(g_stock, 0, sizeof g_stock); memset(g_giver, 0, sizeof g_giver); }
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
 //             wheels <how far the wheels reach below the middle of the model>
 //             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four of each); a number behind a plane is its own room
+//             crate <unit> <n>: supplies leave a plane in such crates with n each, see supply.h
 //             slots <n>, then lines "<slots> <unit> <unit> ...": units that are neither infantry (1) nor an ordinary vehicle (2), see hold.h
 //             high <height after the altitude button: the normal flying height of a plane>
 static bool On() {
     static char text[65536], names[65536]; char *at = text, *w[3]; int v = 0, h = 0, n, low; if (!ReadData(L"wgrd_data\\cargo.txt", text, sizeof text)) return false;
     n = NextLine(at, w, 2); bool ok = n == 2 && !strcmp(w[0], "height") && Number(w[1], v) && v >= 5000 && v <= 60000;
     low = v; n = NextLine(at, w, 2); ok = ok && n == 2 && !strcmp(w[0], "high") && Number(w[1], h) && h >= v && h <= 150000; if (!ok) { Log("cargo: bad data file\r\n"); return false; }
-    g_high = (float)h; n = NextLine(at, w, 2); if (n == 2 && !strcmp(w[0], "wheels") && Number(w[1], v) && v >= 0 && v <= 3000) { g_wheels = (float)v; n = NextLine(at, w, 3); } while (n >= 2 && (!strcmp(w[0], "plane") || !strcmp(w[0], "base"))) { const bool b = *w[0] == 'b'; int& c = b ? g_bases : g_plane_kinds; if (c < 4) { if (!b) g_plane_room[c] = n > 2 && Number(w[2], v) && v > 0 && v <= 64 ? v : 0; strncpy((b ? g_base_names : g_plane_names)[c++], w[1], 63); } n = NextLine(at, w, 3); } if (n == 2 && !strcmp(w[0], "slots") && Number(w[1], v) && v > 0 && v <= 64) { g_slots = v; v = 0; strncpy(names, at, sizeof names - 1); g_names = names; }
+    g_high = (float)h; n = NextLine(at, w, 2); if (n == 2 && !strcmp(w[0], "wheels") && Number(w[1], v) && v >= 0 && v <= 3000) { g_wheels = (float)v; n = NextLine(at, w, 3); } while (n >= 2 && (!strcmp(w[0], "plane") || !strcmp(w[0], "base"))) { const bool b = *w[0] == 'b'; int& c = b ? g_bases : g_plane_kinds; if (c < 4) { if (!b) g_plane_room[c] = n > 2 && Number(w[2], v) && v > 0 && v <= 64 ? v : 0; strncpy((b ? g_base_names : g_plane_names)[c++], w[1], 63); } n = NextLine(at, w, 3); } while (n == 3 && !strcmp(w[0], "crate") && Number(w[2], v) && v > 0 && v <= 5000) { g_crate_holds = v; if (g_crate_names < 2) strncpy(g_crate_name[g_crate_names++], w[1], 63); n = NextLine(at, w, 3); } if (n == 2 && !strcmp(w[0], "slots") && Number(w[1], v) && v > 0 && v <= 64) { g_slots = v; v = 0; strncpy(names, at, sizeof names - 1); g_names = names; }
     g_height = (float)low; Arrows(); Buttons(); return Cards() && Chain() && Swap(STEP_SLOT, g_step, (void*)&Step, "cargo planes") && (Hold(), Deployment(), g_bases ? Stocks() : (void)0, g_bases && Swap(VALID_SLOT, VALID_FN, (void*)&Valid, "airbase for cargo planes"), true);
 }
 }
@@ -532,4 +538,4 @@ bool CargoFlies(DWORD id) { // only a plane that was moved in this step or the l
 }
 bool CanDrop(DWORD kind) { if (!kind || cargo::g_slots < 1 || !cargo::g_names || !cargo::g_link) return false; cargo::Know(); for (int i = 0; i < cargo::g_jumpers; ++i) if (cargo::g_jumper[i] == kind) return true; return false; }
 DWORD CargoWay(DWORD unit, float* end, float (*way)[2], int most) { return cargo::Way(unit, end, way, most); }
-int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::NewBattle(); cargo::HoldStep(now); cargo::DropStep(now); cargo::DeployStep(now); cargo::OutStep(now); cargo::EvacStep(now); } void PlaneFlown(DWORD unit, int now) { cargo::Flown(unit, now); } void WalkOut(DWORD unit, int block, int now) { cargo::SendOut(unit, block, now); } int Inside(DWORD company, int which, DWORD* unit) { const cargo::Units u = cargo::Of(company); if (unit && which < u.count) *unit = u.at[which]; return u.count; } /* how many units a company has, and one of them */  int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }
+int CargoKinds(DWORD id, BYTE* to, BYTE* size, int most) { return cargo::Kinds(id, to, size, most); } void CargoStep(int now) { cargo::NewBattle(); cargo::HoldStep(now); cargo::DropStep(now); cargo::SupplyStep(now); cargo::DeployStep(now); cargo::OutStep(now); cargo::EvacStep(now); } void PlaneFlown(DWORD unit, int now) { cargo::Flown(unit, now); } void WalkOut(DWORD unit, int block, int now) { cargo::SendOut(unit, block, now); } int Inside(DWORD company, int which, DWORD* unit) { const cargo::Units u = cargo::Of(company); if (unit && which < u.count) *unit = u.at[which]; return u.count; } /* how many units a company has, and one of them */  int DeployLines(float (*to)[4], int most) { return cargo::Lines_(to, most); } int CargoSlots(DWORD id) { return cargo::RoomOf(id); }

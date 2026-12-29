@@ -79,3 +79,9 @@ A number behind a `plane` line is the room of that plane; without it `slots` cou
 leaves every 0.4 s, vehicles first. From high up they fall free first and the parachutes open 200 m above the ground. For the game a unit that has jumped stays inside for 60 steps (12 s) and the free fall; then the game's own two functions for unloading put it on its place. If the plane is lost before, it comes out at once.
 A squad inside a vehicle gets a parachute of its own and lands next to it. What may not jump stays inside until the plane lands.
 The parachutes are drawn as triangles over the landscape, from the list of jumps; nothing goes back into the battle. Tested with the game's own functions on emulated memory.
+
+### Supplies
+
+`crate <unit> <n>` in cargo.txt, one line for each side: a supply truck or supply helicopter that stands next to a plane on the ground for two seconds gives its supplies to it, 40 in each step. Its bar gets shorter, 1000 take one slot of the hold.
+"Unload" and a place in the air drops them in crates with n each, one every 0.4 s, after the units. Where a crate comes down the named unit of the mod appears with these supplies. It is made by the game's own function for bought units (0xc0a330), in the simulation, from the same numbers on every computer.
+What is in the plane when it is lost is lost. Bases do not give supplies to a plane. The table has a fixed size, nothing is allocated. Tested with emulated memory, not yet in a battle.

@@ -10,6 +10,8 @@ plane DKWS_AN12_URSS 12
 base DKWS_Descriptor_Building_DKWS_Airbase_US
 base DKWS_Descriptor_Building_DKWS_Airbase_URSS
 # Room of a plane. Infantry takes 1, a vehicle that is not named below 2.
+crate DKWS_CRATE_US 500
+crate DKWS_CRATE_URSS 500
 slots 10
 # <slots> <unit> <unit> ...
 1 2S23_Nona_SVK 2S9_Nona AR59_M40A1_ITA AR76_CMD_ITA AR76_Carabineri_ITA AR76_FIROS_ITA AR76_ITOW_ITA AR76_reco_ITA
@@ -114,6 +116,8 @@ slots 10
 5 M270_MLRS M270_LRM_FR M270_MLRS_ITA M270_MLRS_UK M270_NO BM27_Uragan BM27_RDA 2K22M_Tunguska_M
 5 2K22_Tunguska Tungunska_RDA DKWS_Tunguska_SKIN_URSS M109_A6_Paladin 152mm_SpGH_Dana WZ_77_Dana AS90_Braveheart_UK PzH_M109G
 5 HEMTT_E3
+4 DKWS_PLUTON_FR
+8 DKWS_HADES_FR
 4 DKWS_LUNA_URSS DKWS_LUNA_CL_URSS DKWS_LUNA_NK DKWS_LUNA_CL_NK
 5 DKWS_LUNAM_URSS DKWS_LUNAM_CL_URSS DKWS_LUNAM_NK DKWS_LUNAM_CL_NK
 # Paradrop: these may jump out of a flying plane, airborne infantry and light vehicles made for it.

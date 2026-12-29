@@ -1,4 +1,5 @@
-// The soundpad: plays the files of wgrd_data\sounds on this computer. Nothing of it reaches the battle or the other players, so it cannot drift apart.
+// The soundpad: plays the files of wgrd_data\sounds. In a battle with others only the number of the sound goes to them, as a line of the game's own chat to everybody ("#wgrd 12 5f3a": number and a sum of the file
+// name); their add-on plays its own file and keeps the line out of the chat. The chat is no part of the simulation, so nothing can drift apart. Somebody who is muted stays muted.
 // Ctrl+Alt+S opens and closes the list, Ctrl+Alt+D plays the first file at once. While the list is open its keys do not reach the game.
 // Windows' own player does the work (mciSendString). It keeps every sound with the thread that opened it, so one thread of ours opens, plays and closes them all, and the game never waits for a file.
 #include "common.h"
@@ -43,12 +44,35 @@ static void Look() { // anew whenever the list is opened, so a new file needs no
         int at = g_files++; while (at > 0 && lstrcmpiW(g_file[at - 1], d.cFileName) > 0) { lstrcpyW(g_file[at], g_file[at - 1]); --at; } lstrcpyW(g_file[at], d.cFileName);
     } while (FindNextFileW(h, &d)); FindClose(h); for (int i = 0; i < g_files; ++i) Letters(g_file[i], g_name[i]); if (g_page * PAGE >= g_files) g_page = 0;
 }
-static void Play(int i) {
+static void PlayHere(int i) {
     if (i < 0 || i >= g_files || !Start()) return; wchar_t p[MAX_PATH], part[NAME + 24]; wsprintfW(part, L"wgrd_data\\sounds\\%s", g_file[i]); if (!Beside(part, p)) return;
     wchar_t* own = (wchar_t*)HeapAlloc(GetProcessHeap(), 0, (lstrlenW(p) + 1) * sizeof(wchar_t)); if (!own) return; lstrcpyW(own, p); if (!PostThreadMessageW(g_thread, PLAY, 0, (LPARAM)own)) HeapFree(GetProcessHeap(), 0, own); g_last = i; g_last_at = GetTickCount();
 }
+// --- the others. The chat of a battle: made at 0x13220b2; +8: 0 with others, 1 alone. 0x1359840 sends a text, at 0x1339d88 one arrives (the muted are out by then), also our own.
+static volatile DWORD g_chat; static DWORD g_sent; static const DWORD CHAT_NEW = 0x1356630u, CHAT_END_SLOT = 0x1a135c0u, CHAT_END = 0x1326b80u, HEARD = 0x1358ab0u;
+static DWORD __fastcall ChatNew(DWORD self) { const DWORD r = ((DWORD (__fastcall*)(DWORD))CHAT_NEW)(self); g_chat = self; return r; }
+static DWORD __fastcall ChatEnd(DWORD self, void*, DWORD how) { if (g_chat == self) g_chat = 0; return ((DWORD (__fastcall*)(DWORD, void*, DWORD))CHAT_END)(self, nullptr, how); }
+static unsigned Sum(const wchar_t* t) { unsigned h = 5381; for (; *t; ++t) { wchar_t c = *t; if (c < 128) c = (wchar_t)(DWORD)(size_t)CharLowerW((LPWSTR)(size_t)(WORD)c); h = h * 33 + c; } return h & 0xffff; }
+static const char MARK[] = "#wgrd ";
+static bool Ours(const char* t) { // a line of the add-on? Then it plays, and nobody sees it
+    for (int i = 0; MARK[i]; ++i) if (t[i] != MARK[i]) return false; const char* c = t + sizeof MARK - 1; unsigned n = 0, sum = 0; int digits = 0; for (; *c >= '0' && *c <= '9' && digits < 3; ++c, ++digits) n = n * 10 + (*c - '0'); if (!digits || *c != ' ') return false;
+    for (++c, digits = 0; digits < 4; ++c, ++digits) { const int v = *c >= '0' && *c <= '9' ? *c - '0' : *c >= 'a' && *c <= 'f' ? *c - 'a' + 10 : -1; if (v < 0) return false; sum = sum * 16 + v; } if (*c) return false;
+    static DWORD last; const DWORD now = GetTickCount(); if (g_sent && now - g_sent < 4000) { g_sent = 0; return true; } /* our own one comes back, it was played already */ if (now - last < 400) return true; last = now; if (!g_files) Look();
+    int at = -1; for (int i = 0; i < g_files; ++i) if (Sum(g_file[i]) == sum && (at < 0 || i == (int)n)) at = i; static int told; if (++told <= 40) Log("sounds: %s from another player\r\n", at < 0 ? "one we do not have" : g_name[at]); PlayHere(at); return true;
+}
+static void __fastcall Heard(DWORD self, void*, DWORD a, DWORD who, DWORD scope, DWORD* text) { // the text: a counted std::string, 0xc into its block
+    const DWORD o = text ? *text : 0; if (o && *(DWORD*)(o + 0x1c) < 40) { const char* t = *(DWORD*)(o + 0x20) < 16 ? (const char*)(o + 0xc) : *(const char**)(o + 0xc); if (Ours(t)) return; } ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, DWORD*))HEARD)(self, nullptr, a, who, scope, text);
+}
+static bool g_net; static void Tell(int i) {
+    const DWORD chat = g_chat; if (!g_net || !chat || *(DWORD*)(chat + 8) != 0) return; static DWORD last; const DWORD now = GetTickCount(); if (now - last < 700) return; last = now; // no flood in the chat of the others
+    wchar_t t[32]; wsprintfW(t, L"#wgrd %d %04x", i, Sum(g_file[i])); DWORD line = 0; ((DWORD* (__fastcall*)(DWORD*, void*, const wchar_t*))0x4e6c50u)(&line, nullptr, t); if (!line) return; g_sent = now ? now : 1; ((void (__fastcall*)(DWORD, void*, DWORD, DWORD*))0x1359840u)(chat, nullptr, 0, &line); ((void (__fastcall*)(DWORD*))0x4f92a0u)(&line);
+}
+static void Play(int i) { PlayHere(i); if (i >= 0 && i < g_files) Tell(i); }
+static bool Redirect(DWORD at, DWORD want, void* hook) { BYTE b[5]; DWORD old; if (!Rd(at, b, 5) || b[0] != 0xe8 || at + 5 + *(DWORD*)(b + 1) != want) return false; if (!hook) return true; if (!VirtualProtect((void*)at, 5, PAGE_EXECUTE_READWRITE, &old)) return false; *(DWORD*)(at + 1) = (DWORD)hook - (at + 5); VirtualProtect((void*)at, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 5); return true; }
 }
 using namespace sounds;
+void SoundStart() { DWORD end, old; if (!Redirect(0x13220b2u, CHAT_NEW, nullptr) || !Redirect(0x1339d88u, HEARD, nullptr) || !Rd(CHAT_END_SLOT, &end, 4) || end != CHAT_END) { Log("sounds: only for this computer, the chat of the game is another one\r\n"); return; }
+    if (!VirtualProtect((void*)CHAT_END_SLOT, 4, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)CHAT_END_SLOT = (DWORD)&ChatEnd; VirtualProtect((void*)CHAT_END_SLOT, 4, old, &old); g_net = Redirect(0x13220b2u, CHAT_NEW, (void*)&ChatNew) && Redirect(0x1339d88u, HEARD, (void*)&Heard); Log("sounds: the other players hear them, too: %s\r\n", g_net ? "yes" : "no"); }
 bool SoundKey(const MSG& m) { // interface thread; true: the key was ours
     if (m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN) return false; const int k = (int)m.wParam; const bool held = m.lParam & 1 << 30, ctrl = GetKeyState(VK_CONTROL) < 0, alt = GetKeyState(VK_MENU) < 0;
     if (ctrl && alt && (k == 'S' || k == 'D')) { if (held) return true; g_window = m.hwnd; if (k == 'S') { g_open = !g_open; if (g_open) Look(); } else { if (!g_open) Look(); Play(0); } Log("sounds: %s, %d files\r\n", k == 'D' ? "the first one" : g_open ? "open" : "closed", g_files); return true; }

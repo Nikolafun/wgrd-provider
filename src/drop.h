@@ -37,12 +37,13 @@ static void Rescue(DWORD id) { // its plane is lost: who is outside already come
 }
 static void Out(DWORD unit, DWORD in, const float* at, float hx, float hy, int now, int late) { // one parachute
     if (g_falls >= 64) return; const DWORD c = CompanyOf(unit), u = UnitAt(unit); if (c == ~0u || !u) return; const bool foot = ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1; const float far_ = THROWN - 6000.0f * late; float p[3] = {at[0] + hx * far_, at[1] + hy * far_, at[2]};
-    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float over = p[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_fall[g_falls - 1].at += dive; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, !foot, dive); if (++g_said <= 500) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
+    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float over = p[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_fall[g_falls - 1].at += dive; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, foot ? 0 : 1, dive); if (++g_said <= 500) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
     DWORD l[8]; for (int i = 0, n = Loads(unit, l, 8); i < n; ++i) Out(l[i], unit, p, hx, hy, now, late + 1 + i); // the squad of the vehicle, behind it
 }
+static int CratesIn(DWORD plane); static bool OutCrate(DWORD plane, const float* at, float hx, float hy, int now);
 // The run over the place. True as long as the plane has to fly straight on.
 static bool Jump_(Plane& p, float x, float y, float z, const float* end) {
-    const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD who[32]; const int n = Ready_(p.unit, who, 32); if (!n) return false; const float ahead = (end[0] - x) * p.hx + (end[1] - y) * p.hy, side = Abs((end[1] - y) * p.hx - (end[0] - x) * p.hy), half = 0.5f * n * NEXT_ * DT * SLOW;
+    const int now = *(int*)(*(DWORD*)CLOCK + 0xd0); DWORD who[32]; const int units = Ready_(p.unit, who, 32), n = units + CratesIn(p.unit); if (!n) return false; const float ahead = (end[0] - x) * p.hx + (end[1] - y) * p.hy, side = Abs((end[1] - y) * p.hx - (end[0] - x) * p.hy), half = 0.5f * n * NEXT_ * DT * SLOW;
     if (!p.jumping) { if (ahead > half + SLOW * DT || side > 12000) return false; if (ahead < -half - 12000) return false; p.jumping = true; p.next = now; Say(p, p.o, "drops its load"); }
-    if (now >= p.next && OnMap(x, y)) { const float at[3] = {x, y, z}; Out(who[0], p.unit, at, p.hx, p.hy, now, 0); p.next = now + NEXT_; } return true;
+    if (now >= p.next && OnMap(x, y)) { const float at[3] = {x, y, z}; if (units) Out(who[0], p.unit, at, p.hx, p.hy, now, 0); else OutCrate(p.unit, at, p.hx, p.hy, now); p.next = now + NEXT_; } return true;
 }

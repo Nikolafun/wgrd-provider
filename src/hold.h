@@ -39,7 +39,8 @@ static Units Of(DWORD company) { // the units of a company
     Units u = {}; if (company == ~0u) return u; const DWORD c = In(All(0x1f8), company); if (c) { u.at = *(const DWORD**)(c + 0x30); u.count = *(int*)(c + 0x34); if (!u.at || u.count < 0 || u.count > 16) u = {}; } return u;
 }
 static bool PlaneCompany(DWORD company) { const Units u = Of(company); return u.count && Plane_(u.at[0]); }
-static int Used(DWORD plane, DWORD without) { DWORD l[32]; const int n = Loads(plane, l, 32); int s = 0; for (int i = 0; i < n; ++i) if (CompanyOf(l[i]) != without) s += Slots(l[i]); return s; }
+static int Bars(DWORD plane);
+static int Used(DWORD plane, DWORD without) { DWORD l[32]; const int n = Loads(plane, l, 32); int s = Bars(plane); /* supplies */ for (int i = 0; i < n; ++i) if (CompanyOf(l[i]) != without) s += Slots(l[i]); return s; }
 static int RoomOf(DWORD plane) { const DWORD u = UnitAt(plane), kind = u ? *(DWORD*)(u + 0xdc) : 0; for (int i = 0; kind && i < 4; ++i) if (g_plane_room[i] && PlaneKind(i) == kind) return g_plane_room[i]; return g_slots; }
 static bool Fits(DWORD load, DWORD holder) { // one unit for each plane, as in the game
     const Units a = Of(load), b = Of(holder); if (!a.count || !b.count || a.count > b.count) return false; for (int i = 0; i < a.count; ++i) if (Used(b.at[i], load) + Slots(a.at[i]) > RoomOf(b.at[i])) return false; return true;
@@ -146,10 +147,11 @@ static bool Hold() {
     if (!(g_link = Jump(0xd8c290u, (void*)&Link, A)) || !(g_free = Jump(0xd8c480u, (void*)&Free, A)) || !(g_empty = Jump(0xd8c770u, (void*)&Empty, B))) return false;
     bool r = SwapCall(READY_CALL, READY_FN, (void*)&Ready) && RoomCall(0) && RoomCall(1) && JoinJump() && SwapCall(LOST_CALL, LOST_FN, (void*)&Lost); for (DWORD c : CAN) r = SwapCall(c, CAN_FN, (void*)&Can) && r; Log("hold %s: %d slots\r\n", r ? "on" : "incomplete", g_slots); return r;
 }
-// For the inventory next to the name label: everything inside. to: 0 infantry, 1 vehicle, 2 tank; size: slots. Returns -1 for a unit that is no such plane.
+// For the inventory next to the name label: everything inside. to: 0 infantry, 1 vehicle, 2 tank, 3 supplies; size: slots. Returns -1 for a unit that is no such plane.
 static int Kinds(DWORD plane, BYTE* to, BYTE* size, int most) {
     if (g_slots < 1 || !Plane_(plane)) return -1; DWORD in[32]; const int c = Loads(plane, in, 32); int n = 0;
     auto add = [&](DWORD id) { if (n >= most) return; const int s = Bare(id); const DWORD u = UnitAt(id); size[n] = (BYTE)s; to[n++] = u && ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1 ? 0 : s >= 3 ? 2 : 1; };
     for (int i = 0; i < c; ++i) { if (Falling(CompanyOf(in[i]))) continue; add(in[i]); DWORD l[8]; for (int k = 0, m = Loads(in[i], l, 8); k < m; ++k) add(l[k]); } // a vehicle, then who sits in it
+    if (const int bars = Bars(plane); bars && n < most) { size[n] = (BYTE)bars; to[n++] = 3; } // supplies, 1000 in each slot
     return n;
 }

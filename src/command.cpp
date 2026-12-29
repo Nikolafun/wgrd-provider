@@ -673,29 +673,30 @@ static void Smiley(const Pen& p) {
     for (int i = 0; i < 9; ++i) { float a = 0.42f + i * (3.14159265f - 0.84f) / 8; Box(p, 0.54f * Sin(a + 1.57079633f), 0.02f + 0.52f * Sin(a), 0.1f, 0.08f, DARK); }
 }
 // What a cargo plane carries: an inventory next to the name, one cell for each slot. A unit fills as many cells as it needs and has its sign in the middle of them.
-static struct Freight { DWORD label, name[2]; int n, room; BYTE kind[12], size[12]; } F_[16]; static int g_freights;
+static struct Freight { DWORD label, name[2]; int n, room; BYTE kind[13], size[13]; } F_[16]; static int g_freights;
 static void Freights(DWORD world) { // in every step
     static Freight f[16]; int n = 0; const Arr p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
-    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 12); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); const DWORD k = Of(c, id); f[n].name[0] = Named2(id); f[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; if ((f[n].label = LabelOf(l, c, id))) ++n; }
+    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 13); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); const DWORD k = Of(c, id); f[n].name[0] = Named2(id); f[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; if ((f[n].label = LabelOf(l, c, id))) ++n; }
     EnterCriticalSection(&g_lock); memcpy(F_, f, sizeof f); g_freights = n; LeaveCriticalSection(&g_lock);
 }
 static void Sign(const Pen& p, int kind) {
-    static const float S[3][14][4] = {
+    static const float S[4][14][4] = {
         {{-0.02f, -0.66f, 0.17f, 0.17f}, {-0.02f, -0.8f, 0.12f, 0.06f}, {0, -0.2f, 0.24f, 0.3f}, {-0.42f, -0.36f, 0.62f, 0.055f}, {-0.72f, -0.42f, 0.12f, 0.03f}, {-0.28f, -0.2f, 0.2f, 0.09f}, {0.3f, -0.28f, 0.1f, 0.12f}, {0.02f, 0.22f, 0.24f, 0.16f}, {-0.28f, 0.24f, 0.22f, 0.11f}, {-0.42f, 0.52f, 0.11f, 0.3f}, {-0.5f, 0.8f, 0.18f, 0.07f}, {0.22f, 0.44f, 0.13f, 0.2f}, {0.32f, 0.68f, 0.24f, 0.1f}, {0.52f, 0.8f, 0.14f, 0.07f}},
         {{0, 0.12f, 0.92f, 0.22f}, {-0.05f, -0.14f, 0.7f, 0.1f}, {0.05f, -0.36f, 0.3f, 0.14f}, {-0.5f, -0.38f, 0.42f, 0.05f}, {-0.86f, 0.02f, 0.08f, 0.1f}, {0, 0.44f, 0.86f, 0.12f}, {-0.62f, 0.6f, 0.14f, 0.1f}, {-0.2f, 0.6f, 0.14f, 0.1f}, {0.22f, 0.6f, 0.14f, 0.1f}, {0.62f, 0.6f, 0.14f, 0.1f}},
         {{0, 0.2f, 0.96f, 0.16f}, {0.02f, -0.02f, 0.86f, 0.1f}, {0.16f, -0.3f, 0.46f, 0.2f}, {0.1f, -0.5f, 0.22f, 0.06f}, {-0.62f, -0.32f, 0.42f, 0.06f}, {-0.98f, -0.32f, 0.06f, 0.09f}, {0, 0.5f, 0.9f, 0.16f}, {0, 0.7f, 0.7f, 0.08f}},
+        {{0, -0.62f, 0.72f, 0.07f}, {0, 0.62f, 0.72f, 0.07f}, {-0.65f, 0, 0.07f, 0.6f}, {0.65f, 0, 0.07f, 0.6f}, {0, 0, 0.42f, 0.09f}, {0, 0, 0.09f, 0.42f}}, // a crate with a cross
     }; for (int i = 0; i < 14; ++i) if (S[kind][i][2] > 0) Box(p, S[kind][i][0], S[kind][i][1], S[kind][i][2], S[kind][i][3], 0xffffff);
 }
 static bool Shown(DWORD part) { return part && (*(BYTE*)(part + 0x26) & 1); }
 static float Inventory(Pen p, const Freight& f, float h) { // from the left edge p.x on; returns the right edge
-    const int slots = f.room; const float cell = h * 0.31f, half = h * 0.33f, left = p.x, mid = p.y, gap = h * 0.022f; float x = left; static const DWORD BACK = 0x0c1410, NONE = 0x33423a, FULL[3] = {0x3f7d4a, 0x4a6f8a, 0x8a6a3a}; // infantry green, vehicles blue, tanks brown
+    const int slots = f.room; const float cell = h * 0.31f, half = h * 0.33f, left = p.x, mid = p.y, gap = h * 0.022f; float x = left; static const DWORD BACK = 0x0c1410, NONE = 0x33423a, FULL[4] = {0x3f7d4a, 0x4a6f8a, 0x8a6a3a, 0x9a8a2e}; // infantry green, vehicles blue, tanks brown
     auto box = [&](float x0, float x1, float y, DWORD rgb) { p.r = 1; p.x = (x0 + x1) / 2; p.y = mid; Box(p, 0, 0, (x1 - x0) / 2, y, rgb); };
     box(left - gap * 1.5f, left + cell * slots + gap * 1.5f, half + gap * 1.5f, BACK); int used = 0;
-    for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 2 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); x += w; used += s; }
+    for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 3 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); x += w; used += s; }
     for (; used < slots; ++used, x += cell) box(x + gap, x + cell - gap, half - gap, NONE); return left + cell * slots + gap * 1.5f;
 }
 static bool InUse(const Freight& f) { // interface thread: the inventory is only shown for a selected plane, and for five seconds after something went in or out
-    static struct Last { DWORD name, sum, at; } l[16]; static int next; DWORD sum = f.n; for (int i = 0; i < f.n && i < 12; ++i) sum = sum * 31 + f.kind[i] * 16 + f.size[i];
+    static struct Last { DWORD name, sum, at; } l[16]; static int next; DWORD sum = f.n; for (int i = 0; i < f.n && i < 13; ++i) sum = sum * 31 + f.kind[i] * 16 + f.size[i];
     Last* m = nullptr; for (auto& x : l) if (x.name == f.name[0]) m = &x; const DWORD t = GetTickCount(); if (!m) { m = &l[next++ & 15]; *m = {f.name[0], sum, t - 60000}; } if (m->sum != sum) { m->sum = sum; m->at = t; } if (t - m->at < 5000) return true;
     if (!g_view || g_view_world != *(DWORD*)WORLD) return false; const Ids* s = Selected(g_view); if (!s || !s->at) return false; for (DWORD k = 0; k < s->count && k < 256; ++k) if (s->at[k] && (s->at[k] == f.name[0] || s->at[k] == f.name[1])) return true; return false;
 }

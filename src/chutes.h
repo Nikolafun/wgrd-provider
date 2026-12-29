@@ -44,12 +44,17 @@ static float ChuteWave(float x) { x -= (int)x; return RainWave(x); }
 static void ChuteOne(ChutePen& c, const ChuteRow& r, float steps) { // steps since the jump, with parts
     const float all = steps * 0.2f; steps -= r.dive; const bool free_ = steps < 0; if (all < 0) return; const float t = free_ ? 0 : steps / CHUTE_FALL; if (t > 1.09f) return; const float sec = free_ ? 0 : steps * 0.2f, down = t < 1 ? t : 1, high = r.from[2], opens = r.dive ? r.to[2] + 15000 : high, M = CHUTE_METRE; static const float WHITE[3] = {226, 222, 204}, GREEN[3] = {150, 152, 112}, CLOTH[3] = {92, 98, 66}, STEEL[3] = {140, 146, 106}, DARK[3] = {74, 74, 64};
     float open = (sec - 0.9f) / 1.3f; if (open < 0) open = 0; if (open > 1) open = 1; open = open * open * (3 - 2 * open); const float gone = t > 1 ? (t - 1) / 0.09f : 0, alpha = gone > 0.3f ? (1 - gone) / 0.7f : 1; float early = all / 2.2f; if (early > 1) early = 1; const float slide = early * (2 - early); // thrown forward first, then straight down
-    const int men = r.big ? 1 : 5; for (int i = 0; i < men; ++i) {
+    const int men = r.big ? 1 : 5; const bool crate = r.big == 2; for (int i = 0; i < men; ++i) {
         const float odd = ((r.seed * 37 + i * 91) % 64) / 64.0f, sway = ChuteWave(all * 0.21f + odd) * (1 - gone), sway2 = ChuteWave(all * 0.17f + odd * 3); float late = men > 1 ? i * 0.35f : 0; if (all - late < 0) continue;
         const float a = (odd + i) * 1.2566f, ring = men > 1 ? (i ? 11.0f : 0) * M * slide : 0, ox = CHUTE_RING[(i * 5 + r.seed) % 12][0] * ring, oy = CHUTE_RING[(i * 5 + r.seed) % 12][1] * ring; (void)a;
         const float ground = r.to[2], z = free_ ? high - (high - opens) * all / (r.dive * 0.2f) : opens - (opens - ground) * down; const float load[3] = {r.from[0] + (r.to[0] - r.from[0]) * slide + ox + sway * 0.7f * M, r.from[1] + (r.to[1] - r.from[1]) * slide + oy + sway2 * 0.7f * M, (z < ground ? ground : z) + (men > 1 ? (odd * 9 * (1 - down)) * M : 0)};
         const float sink = 1 - gone; // on the ground the canopy falls together
-        if (r.big) {
+        if (crate) {
+            static const float WOOD[3] = {150, 122, 78}, TARP[3] = {96, 104, 66}; const float hang[3] = {load[0], load[1], load[2] + 2.9f * M}, m[3] = {hang[0] + sway * 1.2f * M, hang[1] + sway2 * 1.2f * M, hang[2] + 9.5f * M * sink * (0.6f + 0.4f * open) + 0.4f * M};
+            ChuteBox(c, load, r.hx, r.hy, -1.3f, 1.3f, 1.1f, 0, 0.2f, 0, DARK, alpha); ChuteBox(c, load, r.hx, r.hy, -1.2f, 1.2f, 1.0f, 0.2f, 1.2f, 0, WOOD, alpha); ChuteBox(c, load, r.hx, r.hy, -1.22f, 1.22f, 1.02f, 1.2f, 1.55f, 0.1f, TARP, alpha);
+            for (int e = 0; e < 4; ++e) { const float x = e & 1 ? 1.1f : -1.1f, y = e & 2 ? 0.9f : -0.9f, p[3] = {load[0] + (r.hx * x - r.hy * y) * M, load[1] + (r.hy * x + r.hx * y) * M, load[2] + 1.5f * M}; ChuteLine(c, p, hang, 0.06f, DARK, 0.8f * alpha); }
+            ChuteDome(c, m, hang, (0.9f + 5.6f * open) * M, r.seed & 1 ? GREEN : WHITE, alpha, odd, *c.v);
+        } else if (r.big) {
             static const float P[5][2] = {{0, 0}, {1, 0.1f}, {-0.2f, 1}, {-1, -0.1f}, {0.2f, -1}}; const float hang[3] = {load[0], load[1], load[2] + 2.9f * M}; const float radius = (1.2f + 5.0f * open) * M;
             ChuteBox(c, load, r.hx, r.hy, -2.7f, 2.7f, 1.45f, 0, 0.75f, 0.3f, DARK, alpha); ChuteBox(c, load, r.hx, r.hy, -2.7f, 2.8f, 1.3f, 0.75f, 1.35f, 1.0f, STEEL, alpha); ChuteBox(c, load, r.hx, r.hy, -0.7f, 0.9f, 0.7f, 1.35f, 1.8f, 0.3f, STEEL, alpha);
             for (int e = 0; e < 4; ++e) { const float x = e & 1 ? 2.3f : -2.5f, y = e & 2 ? 1.2f : -1.2f, p[3] = {load[0] + (r.hx * x - r.hy * y) * M, load[1] + (r.hy * x + r.hx * y) * M, load[2] + 1.35f * M}; ChuteLine(c, p, hang, 0.08f, DARK, 0.8f * alpha); }

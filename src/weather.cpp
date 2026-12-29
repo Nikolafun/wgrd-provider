@@ -384,8 +384,8 @@ static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect
 void RainDraw(DWORD to) { // the older way, with the name labels: only if the one above does not draw
     if (!Ready() || !to || !g_fresh || GetTickCount() - g_overlay_at < 1000) return; static int said; if (++said == 1) Log("overlay: with the name labels\r\n"); g_fresh = false; Overlay(to);
 }
-void Chute(const float* from, const float* to, float hx, float hy, bool big, int dive) { // simulation thread
-    if (g_chute_world != *(DWORD*)WORLD) { g_chutes = 0; g_chute_world = *(DWORD*)WORLD; } const LONG n = g_chutes; ChuteRow& c = g_chute[n % CHUTES]; c.step = 0x7fffffff; memcpy(c.from, from, 12); memcpy(c.to, to, 12); c.hx = hx; c.hy = hy; c.big = big; c.dive = dive; c.seed = (unsigned char)(n * 7 + 3); MemoryBarrier(); c.step = *(int*)(*(DWORD*)CLOCK + 0xd0); InterlockedIncrement(&g_chutes);
+void Chute(const float* from, const float* to, float hx, float hy, int what, int dive) { // simulation thread
+    if (g_chute_world != *(DWORD*)WORLD) { g_chutes = 0; g_chute_world = *(DWORD*)WORLD; } const LONG n = g_chutes; ChuteRow& c = g_chute[n % CHUTES]; c.step = 0x7fffffff; memcpy(c.from, from, 12); memcpy(c.to, to, 12); c.hx = hx; c.hy = hy; c.big = (unsigned char)what; c.dive = dive; c.seed = (unsigned char)(n * 7 + 3); MemoryBarrier(); c.step = *(int*)(*(DWORD*)CLOCK + 0xd0); InterlockedIncrement(&g_chutes);
 }
 DWORD FindObject(const char* path) { return Find(path); }
 // The two switches in the game's own options menu, "Rain" and "Day and night". The mod's NDF data holds the menu entries and their values ($/GameOptionsInterface/WeatherRain and
