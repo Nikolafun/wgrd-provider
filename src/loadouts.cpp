@@ -12,11 +12,11 @@ static const DWORD UNIT_VT = 0x19a8858u, SELECT_SLOT = 0x1a0c4ccu, SELECT_FN = 0
 static HHOOK g_hook;
 
 // ---- the menus, read from the game's own unit table ----
-static const int MENUS = 512, PANELS = 384, MOST = 128, PIECES = 600; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
+static const int MENUS = 1024, PANELS = 640, MOST = 128, PIECES = 600; // the pictures sit left of the unit card, at x = 356 + a sixteenth of their number
 static int g_joint; static bool g_shared[MENUS]; static int Rank(int menu) { int n = 0; for (int m = menu & ~63; m < menu; ++m) n += g_shared[m]; return n; } // which of the coalition's menus with one picture this is: its names are the pieces 6 * rank behind the picture's own ones
 // The mod's number of a menu: bits 0 to 7 and 12 to 13 the menu, bits 8 to 11 the coalition.
 static int MenuOf(int n) { return n < 0 ? -1 : (n & 255) | (n >> 12) << 8; } static int JointOf(int n) { return n < 0 ? 0 : n >> 8 & 15; }
-static int PanelOf(int menu) { if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
+static int PanelOf(int menu) { if (menu >= 512) return menu - 128; /* 384 to 639 left of the unit */ if (menu >= 256) return menu - 96; /* 160 to 287 left of the unit, 288 to 383 (menus 384 to 479) for transports */ if (g_joint && menu < 128 && g_shared[menu]) return 112 + 2 * (g_joint - 1) + (menu >= 64); /* "which nation's version": one picture for all of them in a coalition, two with a second list */ if (menu > 128 && menu < 144) return menu - 33; if (menu > 144 && menu < 160) return menu - 17; if (menu > 220 && menu < 224) return menu - 165; if (menu > 215 && menu < 220) return menu - 157; return menu >= 224 ? menu - 160 : menu >= 160 && menu < 200 ? menu - 144 : menu < 160 ? menu % 8 : menu % 8 + 8; } // menus that look the same share a panel: 0, 8, 16 .. the first one, 200, 208 .. the ninth; 160 to 199 have one each; from 176 on they are for transports and sit lower; 224 to 255 have one each again: panels 64 to 95, half a step further to the right; 145 to 159 have panels 128 to 142, three quarters of a step; 221 to 223 and 216 to 219 have 56 to 62, for transports
 struct List { int row, title, count, top; };
 struct Menu { List list[4]; int count, pieces, old; DWORD unit[MOST + 1]; volatile LONG listed; volatile bool ok; };
 static Menu M[MENUS]; struct Spot { int menu, option; };
@@ -29,6 +29,8 @@ static const DWORD UNITS_AT = 0x201f2c0u; static DWORD g_table, g_total, g_versi
 // Menus of a coalition. An entry with Menu = 256 * coalition + number counts only while a deck of that coalition (1 NORAD, 2 SOVKOR, 3 Germany and Canada, 4 USSR and East Germany, 5 USA and South Korea, 6 East Germany and Poland, 7 USSR and Poland) is open, and then instead of the usual menu of its unit: a menu
 // that shares a unit with a coalition menu is left out as a whole. So a unit of one nation can be an option of the other nation's card there, and stays a card of its own everywhere else.
 static int g_joint_built; static DWORD g_gone[256]; static int g_gones; // gone: units of a menu left out here that the coalition's menu does not offer. They are not listed
+// The same vehicle in two nations. An entry with Menu = 0x100000, First = number of the vehicle and Second = its place among the nations that have it. Where a list could show several of them, a deck of allied nations, only the first one is listed.
+struct Twin { DWORD unit; int group, rank; }; static const int TWINS = 1024, TWIN = 0x100000; static Twin g_twin[TWINS]; static int g_twins;
 static bool Entry(int i, LoadoutRow& r, const bool* out) {
     if (!LoadoutEntry(i, r)) return false; const int joint = JointOf(r.menu); if (joint != 0 && joint != g_joint) return false; r.menu = MenuOf(r.menu); return r.menu >= 0 && r.menu < MENUS && (joint || !out[r.menu]);
 }
@@ -50,6 +52,7 @@ static void Refresh() {
     // Entries of the mod's NDF data come first. Mods without them use the tags in AliasName.
     static int size[MENUS][3]; memset(size, 0, sizeof size); LoadoutRow r; DWORD kind; bool out[MENUS] = {}; memset(g_shared, 0, sizeof g_shared);
     if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && JointOf(r.menu) == g_joint && MenuOf(r.menu) < MENUS) { const DWORD unit = r.unit; g_shared[MenuOf(r.menu)] = true; for (int k = 0; k < rows; ++k) if (LoadoutEntry(k, r) && r.unit == unit && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS) out[MenuOf(r.menu)] = true; }
+    g_twins = 0; for (int i = 0; i < rows && g_twins < TWINS; ++i) if (LoadoutEntry(i, r) && r.menu == TWIN) g_twin[g_twins++] = {r.unit, r.at[0], r.at[1]};
     g_gones = 0; if (g_joint) for (int i = 0; i < rows; ++i) if (LoadoutEntry(i, r) && r.menu >= 0 && !JointOf(r.menu) && MenuOf(r.menu) < MENUS && out[MenuOf(r.menu)]) {
         const DWORD unit = r.unit; bool kept = false; for (int k = 0; k < rows && !kept; ++k) kept = LoadoutEntry(k, r) && JointOf(r.menu) == g_joint && r.unit == unit; if (!kept && g_gones < 256) g_gone[g_gones++] = unit; }
     for (int i = 0; i < rows; ++i) if (Entry(i, r, out) && r.at[0] != 255) for (int k = 0; k < 3; ++k) if (r.at[k] >= size[r.menu][k]) size[r.menu][k] = r.at[k] + 1;
@@ -156,7 +159,9 @@ extern "C" bool __cdecl PlaceInList(DWORD* place, const DWORD* rider, DWORD a, D
         }
         *place = u; return true;
     }
-    return ((FilterFn)FILTER_FN)(u, a, b, c, d, e);
+    if (!((FilterFn)FILTER_FN)(u, a, b, c, d, e)) return false;
+    if (!rider) for (int i = 0; i < g_twins; ++i) if (g_twin[i].unit == u) { for (int k = 0; k < g_twins; ++k) if (g_twin[k].group == g_twin[i].group && g_twin[k].rank < g_twin[i].rank && g_twin[k].unit && ((FilterFn)FILTER_FN)(g_twin[k].unit, a, b, c, d, e)) return false; break; }
+    return true;
 }
 // The calls push the unit and five more values; esi or edi is the place it was read from.
 #define THUNK(name, place, rider) __attribute__((naked)) static void name() { __asm__("movl %esp, %eax\n pushl 24(%eax)\n pushl 20(%eax)\n pushl 16(%eax)\n pushl 12(%eax)\n pushl 8(%eax)\n pushl " rider "\n pushl " place "\n call _PlaceInList\n addl $28, %esp\n ret"); }
@@ -200,10 +205,19 @@ static bool HideVariants() {
 typedef DWORD (__fastcall *SelectFn)(void* self, void* edx, DWORD unit, DWORD extra, DWORD rank, DWORD zero);
 static const DWORD SCREEN_VT = 0x1a0c44cu, SCREEN_SLOT = SCREEN_VT + 8, SCREEN_FN = 0x12c3d10u, PART = 0x84;
 static volatile DWORD g_screen, g_thread, g_drawn; static volatile bool g_rebuild;
-static bool ScreenAlive() { DWORD v; return g_screen && Rd(g_screen, &v, 4) && v == SELECT_SLOT; }
-static DWORD Selected(int w = 0) { DWORD v = 0; Rd(g_screen + 0x98 + 4 * w, &v, 4); return v; } // the unit, or with 1 its transport
+// The armory is a class of its own with the same parts at other places: its list handler lies 0x78 bytes in, the unit 0x9c behind that, the grid at 0xdc. g_viewer: the screen that was drawn last is the armory.
+static const DWORD VIEW_LIST = 0x1a0c3f8u, VIEW_SELECT = 0x12bdde0u, VIEW_SLOT = 0x1a0c3b0u, VIEW_FN = 0x12c3b40u, VIEW_PART = 0x78; static volatile bool g_viewer;
+static bool ScreenAlive() { DWORD v; return g_screen && Rd(g_screen, &v, 4) && v == (g_viewer ? VIEW_LIST : SELECT_SLOT); }
+static DWORD Selected(int w = 0) { DWORD v = 0; Rd(g_screen + (g_viewer ? 0x9c : 0x98) + 4 * w, &v, 4); return v; } // the unit, or with 1 its transport
 static DWORD __fastcall SelectHook(void* self, void* edx, DWORD unit, DWORD extra, DWORD rank, DWORD zero) {
-    g_screen = (DWORD)self; g_thread = GetCurrentThreadId(); return ((SelectFn)SELECT_FN)(self, edx, unit, extra, rank, zero);
+    g_screen = (DWORD)self; g_viewer = false; g_thread = GetCurrentThreadId(); return ((SelectFn)SELECT_FN)(self, edx, unit, extra, rank, zero);
+}
+static DWORD __fastcall ViewSelect(void* self, void* edx, DWORD unit, DWORD extra, DWORD rank, DWORD zero) {
+    g_screen = (DWORD)self; g_viewer = true; g_thread = GetCurrentThreadId(); return ((SelectFn)VIEW_SELECT)(self, edx, unit, extra, rank, zero);
+}
+static bool ViewInstall() { // the armory's own handler; without it the menus stay a thing of the deck screen
+    DWORD cur[2] = {}, old; if (!Rd(VIEW_LIST, cur, 8) || cur[0] != VIEW_SELECT || cur[1] != VIEW_SELECT || !VirtualProtect((void*)VIEW_LIST, 8, PAGE_READWRITE, &old)) { Log("armory: unexpected game version, no menus there\r\n"); return false; }
+    ((volatile DWORD*)VIEW_LIST)[0] = (DWORD)&ViewSelect; ((volatile DWORD*)VIEW_LIST)[1] = (DWORD)&ViewSelect; VirtualProtect((void*)VIEW_LIST, 8, old, &old); return true;
 }
 static bool Install() {
     DWORD cur[2] = {}, old; if (!Rd(SELECT_SLOT, cur, 8) || cur[0] != SELECT_FN || cur[1] != SELECT_FN) { Log("unexpected game version, nothing changed\r\n"); return false; }
@@ -215,7 +229,7 @@ static bool Install() {
 struct Card { DWORD unit, transport[2], rank; };
 struct Deck { DWORD manager; Card* card; int count; };
 static bool OpenDeck(Deck& d) {
-    typedef DWORD (__fastcall *GetFn)(DWORD); DWORD data, n, first;
+    typedef DWORD (__fastcall *GetFn)(DWORD); DWORD data, n, first; if (g_viewer) return false; // no deck in the armory
     d.manager = ((GetFn)0x70ac20u)(*(DWORD*)(g_screen + 0x10)); if (!d.manager || !Rd(d.manager + 4, &data, 4) || !data) return false;
     if (!Rd(data + 0x28, &first, 4) || !Rd(data + 0x2c, &n, 4) || n > 200 || (n && !first)) return false;
     d.card = (Card*)first; d.count = (int)n; return true;
@@ -263,7 +277,7 @@ static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
             Log("menu %d: option %d -> %d%s\r\n", menu, now.option, k, w ? ", transport" : ""); if (w) SwapRide(menu, now.option, k); else SwapCard(menu, now.option, k);
             M[menu].listed = k; g_rebuild = true;
             const DWORD unit = w ? Selected() : M[menu].unit[k]; DWORD ride = w ? M[menu].unit[k] : Selected(1); if (ride && !Carries(unit, ride)) ride = 0;
-            ((SelectFn)SELECT_FN)((void*)g_screen, nullptr, unit, ride, *(DWORD*)(g_screen + 0xa0), 0);
+            ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, *(DWORD*)(g_screen + (g_viewer ? 0xa4 : 0xa0)), 0);
         }
     }
     return CallNextHookEx(g_hook, code, w, l);
@@ -275,16 +289,16 @@ static bool g_ours;
 // A rebuild throws the whole tile grid away, and the new one starts at the top. This puts the old scroll position back.
 static float g_scroll[2]; static int g_scroll_frames; static bool g_scroll_ok;
 static DWORD ScrollView(DWORD screen) { // scroll container of the grid, 0 when it is not there
-    DWORD grid = 0, view = 0, bar = 0, vt = 0; if (!Rd(screen + 0xd4, &grid, 4) || !grid || !Rd(grid + 0xdc, &view, 4) || !view || !Rd(view, &vt, 4) || vt != 0x19fb330u) return 0;
+    DWORD grid = 0, view = 0, bar = 0, vt = 0; if (!Rd(screen + (g_viewer ? 0xdc : 0xd4), &grid, 4) || !grid || !Rd(grid + 0xdc, &view, 4) || !view || !Rd(view, &vt, 4) || vt != 0x19fb330u) return 0;
     return Rd(view + 0x6c, &bar, 4) && bar ? view : 0;
 }
 // A new grid also presses its first tile by itself when it is drawn for the first time (0x12d16d6). The flag says "already done".
 static void NoFirstPress(DWORD screen) {
-    DWORD grid = 0, rows = 0; BYTE done; if (Rd(screen + 0xd4, &grid, 4) && grid && Rd(grid + 0x120, &rows, 4) && rows && Rd(rows + 0x4c, &done, 1) && !done) *(BYTE*)(rows + 0x4c) = 1;
+    DWORD grid = 0, rows = 0; BYTE done; if (Rd(screen + (g_viewer ? 0xdc : 0xd4), &grid, 4) && grid && Rd(grid + 0x120, &rows, 4) && rows && Rd(rows + 0x4c, &done, 1) && !done) *(BYTE*)(rows + 0x4c) = 1;
 }
 static void PressSelected(DWORD screen) { // the game's own "show this unit in the list and press its tile"
     typedef void (__fastcall *PressFn)(DWORD grid, void* edx, DWORD unit, DWORD transport, DWORD transport2);
-    const DWORD* sel = (DWORD*)(screen + 0x11c); if (ScrollView(screen) && sel[0]) ((PressFn)0x12d0200u)(*(DWORD*)(screen + 0xd4), nullptr, sel[0], sel[1], sel[2]);
+    const DWORD* sel = (DWORD*)(screen + (g_viewer ? 0x114 : 0x11c)); if (ScrollView(screen) && sel[0]) ((PressFn)0x12d0200u)(*(DWORD*)(screen + (g_viewer ? 0xdc : 0xd4)), nullptr, sel[0], sel[1], sel[2]);
 }
 static void SetScroll(DWORD screen) {
     typedef void (__fastcall *ScrollFn)(DWORD view, void* edx, const float* to);
@@ -298,6 +312,13 @@ static DWORD __fastcall BuildHook(DWORD self, void* edx, DWORD a, DWORD b, DWORD
     if (view) SetScroll(self);
     g_ours = false; return r;
 }
+// The same for the list of the armory; it is built at two places of the armory's own draw function.
+static const DWORD VIEW_BUILD = 0x12be740u, VIEW_BUILDS[2] = {0x12c3c03u, 0x12c3c8du}; static bool g_view_rebuild;
+static void __fastcall ViewBuild(DWORD self) {
+    const bool ours = g_ours; g_ours = false; DWORD view = ours ? ScrollView(self) : 0; if (view) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
+    DWORD keep[3]; memcpy(keep, (void*)(self + 0x114), 12); ((void (__fastcall*)(DWORD))VIEW_BUILD)(self); if (!ours) return;
+    if (keep[0]) { memcpy((void*)(self + 0x114), keep, 12); *(BYTE*)(self + 0x139) = 1; NoFirstPress(self); g_scroll_frames = 3; } if (view) SetScroll(self);
+}
 typedef DWORD (__fastcall *DrawFn)(void* self, void* edx, DWORD context);
 static int PanelAt(DWORD p, int& w); static DWORD g_box[PANELS][4], g_kind; // each panel exists once for each of the game's screens
 static void Known(int m, DWORD o) { g_kind = *(DWORD*)o; for (DWORD& b : g_box[m]) if (b == o) return; for (DWORD& b : g_box[m]) if (!b) { b = o; return; } g_box[m][GetTickCount() & 3] = o; }
@@ -307,7 +328,7 @@ static void Wake() { // the panels of the chosen unit and of its transport come 
 }
 static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
     static DWORD seen[MENUS][3]; DWORD screen = (DWORD)self + PART; bool first = screen != g_screen || !g_drawn || GetTickCount() - g_drawn > 1000;
-    g_screen = screen; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); { Deck of; const int joint = OpenDeck(of) ? DeckCoalition(*(DWORD*)(of.manager + 4)) : 0; if (joint != g_joint) { g_joint = joint; g_rebuild = true; first = true; Log("loadouts: menus of coalition %d\r\n", joint); } } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
+    g_screen = screen; g_viewer = false; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); { Deck of; const int joint = OpenDeck(of) ? DeckCoalition(*(DWORD*)(of.manager + 4)) : 0; if (joint != g_joint) { g_joint = joint; g_rebuild = true; first = true; Log("loadouts: menus of coalition %d\r\n", joint); } } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
     Deck d; static DWORD deck; bool open = OpenDeck(d); if (open && d.manager != deck) { deck = d.manager; first = true; }
     if (open) {
         static struct { DWORD now[3]; int last; } C[MENUS]; for (auto& c : C) c = {{0, 0, d.manager}, -1}; // how many cards of each menu, and which ones
@@ -324,6 +345,15 @@ static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
     return r;
 }
 
+// The armory. Its row of alliances at the top is not shown: the armory goes nation by nation, and each unit of an alliance is a unit of one of its nations. The game keeps the row and what is chosen in it, so its filter works as before.
+static DWORD __fastcall ViewHook(void* self, void* edx, DWORD context) {
+    const DWORD at = (DWORD)self; g_screen = at + VIEW_PART; g_viewer = true; g_thread = GetCurrentThreadId(); g_drawn = GetTickCount(); if (g_joint) { g_joint = 0; g_rebuild = true; } Refresh(); Frame("armory"); Wake(); const Spent spent(2);
+    { DWORD row = 0; if (Rd(at + 0xc4, &row, 4) && row) { BYTE* f = (BYTE*)(row + 0x26); if (*f & 1) *f &= 0xfe; } }
+    if (g_rebuild && g_view_rebuild) { g_rebuild = false; g_ours = true; *(BYTE*)(at + 0x13a) = 1; }
+    const DWORD r = ((DrawFn)VIEW_FN)(self, edx, context); g_ours = false;
+    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll(at); if (!--g_scroll_frames) { g_scroll_ok = false; PressSelected(at); } } return r;
+}
+
 // ---- the menu picture ----
 // It is drawn by the game's container class. This hook runs on the game's own thread each time a container
 // of that class is drawn; it only acts on ours, which it recognises by the unique position.
@@ -336,7 +366,7 @@ struct View {
 };
 static View g_view[2] = {{0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}, {0, 0, 0, 0, 0, 0, 0, -1, -1, 0, -1, 0}};
 static int PanelAt(DWORD p, int& w) { // number of the panel; w: 1 for the lower ones, which belong to the transport
-    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1; { const int part = (int)((f[0] - 356) * 128) & 7; if (f[0] == 356 + m / 16.0f + part / 128.0f) { if (part & 1) { w = 0; return f[1] == 455.5f ? 160 + part / 2 * 32 + m : -1; } if (part && f[1] == 513.5f) { w = 1; return 288 + (part / 2 - 1) * 32 + m; } } }
+    const float* f = (const float*)p; const int m = (int)((f[0] - 356) * 16); if (m < 0 || m >= 32) return -1; if (f[1] == 456.5f) { const int part = (int)((f[0] - 356) * 128) & 7; w = 0; return f[0] == 356 + m / 16.0f + part / 128.0f ? 384 + part * 32 + m : -1; } { const int part = (int)((f[0] - 356) * 128) & 7; if (f[0] == 356 + m / 16.0f + part / 128.0f) { if (part & 1) { w = 0; return f[1] == 455.5f ? 160 + part / 2 * 32 + m : -1; } if (part && f[1] == 513.5f) { w = 1; return 288 + (part / 2 - 1) * 32 + m; } } }
     if (f[0] == 356 + m / 16.0f + 1 / 32.0f) { w = 0; return f[1] == 455.5f ? m + 64 : -1; } if (f[0] == 356 + m / 16.0f + 1 / 64.0f) { w = 0; return f[1] == 455.5f ? m + 96 : -1; } if (f[0] == 356 + m / 16.0f + 3 / 64.0f) { w = 0; return f[1] == 455.5f ? m + 128 : -1; } if (f[0] != 356 + m / 16.0f) return -1;
     if (f[1] == 513.5f) { w = 1; return m + 32; }
     w = 0; return f[1] == 455.5f || f[1] == 368.5f ? m : -1;
@@ -494,5 +524,6 @@ bool LoadoutsStart() {
     if (!Install()) return false;
     Columns(); ShareLimit(); ShareCounter(); HideVariants(); Swap(DRAW_SLOT, DRAW_FN, (void*)&DrawHook, "menu control"); Swap(SCREEN_SLOT, SCREEN_FN, (void*)&ScreenHook, "screen check"); Swap(CARD_SLOT, CARD_DRAW, (void*)&CardHook, "marks on cards"); Swap(LINE_SLOT, LINE_FN, (void*)&LineDraw, "cards of the deck change places"); Swap(BINDER_SLOT, BINDER_FN, (void*)&Binder, "keys of the player");
     g_can_rebuild = SwapCall(BUILD_AT, BUILD_FN, (void*)&BuildHook); Log("list rebuild %s\r\n", g_can_rebuild ? "on" : "off: unexpected game version");
+    if (ViewInstall() && Swap(VIEW_SLOT, VIEW_FN, (void*)&ViewHook, "menus in the armory")) { g_view_rebuild = SwapCall(VIEW_BUILDS[0], VIEW_BUILD, (void*)&ViewBuild); if (g_view_rebuild) g_view_rebuild = SwapCall(VIEW_BUILDS[1], VIEW_BUILD, (void*)&ViewBuild); if (!g_view_rebuild) Log("armory: the list is not made again\r\n"); }
     HANDLE t = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr); if (!t) return false; CloseHandle(t); return true;
 }

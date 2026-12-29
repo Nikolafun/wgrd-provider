@@ -7,7 +7,7 @@ A deck can have two specs at once, more nations can join, and cards can be pulle
 ## What you see
 
 - "Create a deck" asks for unspecialized or specced and shows two lists.
-- Partner nations are picked with big flags.
+- Partner nations are picked with big flags, in any order: 30 alliances for 23 nations. The coalitions of a whole side are gone.
 - A unit can be marked "specced only".
 
 ## How to use it
