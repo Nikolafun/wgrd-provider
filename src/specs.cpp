@@ -437,7 +437,7 @@ static int NameAt(DWORD key_at, char* to, int most) { using namespace specs;
 }
 int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
 // Flags of alliances. For an alliance of the mod's own the toolkit only takes the flag of a nation. The game asks for the picture at three places; here such an alliance gets its own one, a_<code>.png (121 x 36) or
-// a_<code>_flag.png (80 x 48), from the folders of the flags. The picture objects AllyFlag_<CODE>_L and _N stand in the NDF data of the mod: one made here at run time stayed empty in the game.
+// a_<code>_flag.png (80 x 48), from the folders of the flags. The picture objects AllyFlag_<CODE>_L and _N stand in the NDF data of the mod, hung on the list of signs of the text style: the game only makes objects that something points to. One made here at run time stayed empty.
 static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH"};
 
 static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {

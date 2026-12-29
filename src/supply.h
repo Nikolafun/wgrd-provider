@@ -37,9 +37,15 @@ static DWORD MakeUnit(DWORD kind, DWORD player, float x, float y) { // as if the
     alignas(16) BYTE o[0xc0] = {}; *(DWORD*)o = ORDER_VT; *(DWORD*)(o + 8) = player; *(DWORD*)(o + 0xc) = kind; *(int*)(o + 0x18) = 0; float* at = (float*)(o + 0x1c); at[0] = x; at[1] = y; at[2] = Ground(x, y); *(DWORD*)(o + 0x70) = 1; *(DWORD*)(o + 0x74) = 1; *(DWORD*)(o + 0x88) = 1; o[0x96] = 1;
     const DWORD list = ((DWORD (__fastcall*)(void*, void*))NAME_FN)(o, nullptr); if (!list) return ~0u; const DWORD number = ++*(DWORD*)(list + 0x20); DWORD id = ~0u; ((DWORD (__fastcall*)(void*, void*, DWORD, DWORD, DWORD, DWORD*))CREATE_FN)(o, nullptr, number, 0, 0, &id); return id; /* it returns the drive to the first place, and with 0 at +0x90 there is none: only the number says whether it worked */
 }
+// A bought unit is there from the first step on, but without a model and a name until the drive that brings it is over: the end of the drive (0xbd9da0) tells the units and their company that they are in the battle now.
+// A crate has no drive, so it is told here.
+static void Live(DWORD company) {
+    const Units u = Of(company); DWORD all[17]; int n = 0; for (int i = 0; i < u.count && n < 16; ++i) all[n++] = u.at[i]; all[n++] = company;
+    for (int i = 0; i < n; ++i) { ((void (__cdecl*)(const DWORD*, DWORD, DWORD))0xafe7f0u)(&all[i], 2, 0); ((void (__cdecl*)(const DWORD*, DWORD))0xa948e0u)(&all[i], 0); }
+}
 static void SupplyStep(int now) {
     if (!g_crate_holds || !CrateKinds()) return; Siphon(now);
-    for (int i = 0; i < g_newborns; ++i) { Fresh& f = g_newborn[i]; const Units u = Of(f.id); const DWORD unit = u.count ? u.at[0] : f.id, m = SupplyOf(unit); if (m) SetSupply(m, (float)f.amount); if (m || ++f.tries > 10) { if (++g_said <= 500) Log("supplies: crate %08x has %d%s\r\n", unit, f.amount, m ? "" : ", but no place for them"); g_newborn[i--] = g_newborn[--g_newborns]; } }
+    for (int i = 0; i < g_newborns; ++i) { Fresh& f = g_newborn[i]; const Units u = Of(f.id); const DWORD unit = u.count ? u.at[0] : f.id, m = SupplyOf(unit); if (m) SetSupply(m, (float)f.amount); if (m && u.count) Live(f.id); if (m || ++f.tries > 10) { if (++g_said <= 500) Log("supplies: crate %08x has %d%s\r\n", unit, f.amount, m ? "" : ", but no place for them"); g_newborn[i--] = g_newborn[--g_newborns]; } }
     for (int i = 0; i < g_crates; ++i) if (now >= g_crate[i].at) { const Crate c = g_crate[i]; for (int k = i; k + 1 < g_crates; ++k) g_crate[k] = g_crate[k + 1]; --g_crates; --i; const DWORD id = MakeUnit(c.kind, c.player, c.x, c.y); if (++g_said <= 500) Log("supplies: crate with %d is down at %d,%d, unit %08x\r\n", c.amount, (int)c.x, (int)c.y, id);
         if (id != ~0u && g_newborns < 32) g_newborn[g_newborns++] = {id, NetName(id), c.amount, 0}; }
 }

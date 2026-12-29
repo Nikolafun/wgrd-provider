@@ -149,7 +149,7 @@ static bool Hold() {
 }
 // For the inventory next to the name label: everything inside. to: 0 infantry, 1 vehicle, 2 tank, 3 supplies; size: slots. Returns -1 for a unit that is no such plane.
 static int Kinds(DWORD plane, BYTE* to, BYTE* size, int most) {
-    if (g_slots < 1 || !Plane_(plane)) return -1; DWORD in[32]; const int c = Loads(plane, in, 32); int n = 0;
+    if (g_slots < 1 || !Plane_(plane) || !In(All(TRANSPORTER), plane)) return -1; /* a plane that carries supplies of its own shows them in its name plate, like a truck */ DWORD in[32]; const int c = Loads(plane, in, 32); int n = 0;
     auto add = [&](DWORD id) { if (n >= most) return; const int s = Bare(id); const DWORD u = UnitAt(id); size[n] = (BYTE)s; to[n++] = u && ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1 ? 0 : s >= 3 ? 2 : 1; };
     for (int i = 0; i < c; ++i) { if (Falling(CompanyOf(in[i]))) continue; add(in[i]); DWORD l[8]; for (int k = 0, m = Loads(in[i], l, 8); k < m; ++k) add(l[k]); } // a vehicle, then who sits in it
     if (const int bars = Bars(plane); bars && n < most) { size[n] = (BYTE)bars; to[n++] = 3; } // supplies, 1000 in each slot
