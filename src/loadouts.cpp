@@ -544,13 +544,18 @@ static void Fill(const Gear& g, int x0, int y0, int x1, int y1, DWORD rgb, int a
 }
 static DWORD __fastcall CardHook(void* self, void* edx, DWORD to) {
     DWORD o = (DWORD)self, r = ((DWORD (__fastcall*)(void*, void*, DWORD))CARD_DRAW)(self, edx, to); Spot s; const Spent spent(3);
-    if ((!Find(*(DWORD*)(o + 0xf0), s) && !Find(*(DWORD*)(o + 0xf4), s)) || !(*(BYTE*)(o + 0x26) & 8)) return r;
+    const bool menu = Find(*(DWORD*)(o + 0xf0), s) || Find(*(DWORD*)(o + 0xf4), s), drop = CanDrop(*(DWORD*)(o + 0xf0)); if ((!menu && !drop) || !(*(BYTE*)(o + 0x26) & 8)) return r;
     const float *box = (const float*)(o + 0x14), *pic = (const float*)(o + 0x674); // the whole card, and its picture
     if (!(pic[2] - pic[0] > 40 && pic[2] - pic[0] < 1000 && pic[3] - pic[1] > 20) || pic[2] > box[2] + 4 || pic[3] > box[3] + 4) return r;
     DWORD style = *(DWORD*)(o + 0xc8), v = 0, fade = *(DWORD*)(o + 0x6c); if (!style || !Rd(style + 4, &v, 4) || !v || !Rd(v + 0xc, &v, 4) || !v || !Rd(v + 0x10, &v, 4) || !v || !fade) return r;
     float alpha = ((float (__fastcall*)(DWORD, void*))**(DWORD**)fade)(fade, nullptr); if (!(alpha > 0.02f)) return r; if (alpha > 1) alpha = 1;
     int u = (int)((pic[2] - pic[0]) / 88 + 0.5f); if (u < 1) u = 1; // one step of the drawing, two pixels on a card of 178
     const int h = 6 * u; Gear g = {v, to, (int)pic[2] - h - u, (int)pic[3] - h - u, (BYTE)(alpha * 255)}; const DWORD DARK = 0x101408, GREEN = 0x7fff75;
+    if (drop) { // a small parachute: this one may jump out of a cargo plane. Left of the gear, or in its place
+        const DWORD WHITE = 0xeef0e4; Gear c = g; if (menu) c.x -= 2 * h + u; Fill(c, -h, -h, h, h, DARK, 215); Fill(c, -2 * u, -5 * u, 2 * u, -4 * u, WHITE, 255); Fill(c, -4 * u, -4 * u, 4 * u, -3 * u, WHITE, 255); Fill(c, -5 * u, -3 * u, 5 * u, -u, WHITE, 255);
+        for (int k = -1; k < 2; k += 2) for (int i = 0; i < 4; ++i) Fill(c, k * (5 - i) * u - (k > 0 ? u : 0), (i - 1) * u, k * (5 - i) * u + (k > 0 ? 0 : u), i * u, WHITE, 170); // its lines
+        Fill(c, -u, 2 * u, u, 5 * u, WHITE, 255); static bool told; if (!told) { told = true; Log("mark: first parachute\r\n"); } if (!menu) return r;
+    }
     Fill(g, -h, -h, h, h, DARK, 215);
     Fill(g, -u, -5 * u, u, 5 * u, GREEN, 255); Fill(g, -5 * u, -u, 5 * u, u, GREEN, 255); // four teeth, then four between them
     for (int k = 0; k < 4; ++k) { const int x = k & 1 ? 1 : -1, y = k & 2 ? 1 : -1; Fill(g, x > 0 ? 2 * u : -4 * u, y > 0 ? 2 * u : -4 * u, x > 0 ? 4 * u : -2 * u, y > 0 ? 4 * u : -2 * u, GREEN, 255); }

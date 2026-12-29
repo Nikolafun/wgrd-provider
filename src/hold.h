@@ -15,14 +15,16 @@ static int g_slots, g_plane_room[4]; static DWORD PlaneKind(int i); static struc
 static bool Plane_(DWORD id) { // one of our planes?
     if (id == ~0u) return false; const DWORD u = ((DWORD (__cdecl*)(DWORD*))UNIT_FN)(&id), d = u ? *(DWORD*)(u + 4) : 0; if (!d) return false; const float off = *(float*)(d + 0x18) - g_height; return off > -0.5f && off < 0.5f;
 }
+static DWORD g_jumper[128]; static int g_jumpers; static bool Falling(DWORD company); static void Rescue(DWORD id);
 static CRITICAL_SECTION g_names_lock; // the interface and the simulation may both be the first to ask
 static void Names() {
-    char* at = g_names, *w[12]; int n, v; while ((n = NextLine(at, w, 12)) >= 0) if (n > 1 && Number(w[0], v)) for (int i = 1; i < n && i < 12 && g_heavies < 2048; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_heavy[g_heavies++] = {o, v}; }
-    Log("hold: %d slots, %d kinds of units with their own number\r\n", g_slots, g_heavies);
+    char* at = g_names, *w[12]; int n, v; while ((n = NextLine(at, w, 12)) >= 0) if (n > 1 && !strcmp(w[0], "drop")) { for (int i = 1; i < n && g_jumpers < 128; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_jumper[g_jumpers++] = o; else Log("drop: no unit %s\r\n", w[i]); } } else if (n > 1 && Number(w[0], v)) for (int i = 1; i < n && i < 12 && g_heavies < 2048; ++i) { char path[128]; snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", w[i]); if (const DWORD o = FindObject(path)) g_heavy[g_heavies++] = {o, v}; }
+    Log("hold: %d slots, %d kinds of units with their own number, %d that can jump\r\n", g_slots, g_heavies, g_jumpers);
 }
+static void Know() { if (!g_known && g_names) { EnterCriticalSection(&g_names_lock); if (!g_known) Names(); g_known = true; LeaveCriticalSection(&g_names_lock); } }
 static int Bare(DWORD id) { // infantry 1, a vehicle that is not in the list 2
     const DWORD u = UnitAt(id), kind = u ? *(DWORD*)(u + 0xdc) : 0; if (!kind) return 2; if (((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1) return 1;
-    if (!g_known && g_names) { EnterCriticalSection(&g_names_lock); if (!g_known) Names(); g_known = true; LeaveCriticalSection(&g_names_lock); }
+    Know();
     for (int i = 0; i < g_heavies; ++i) if (g_heavy[i].kind == kind) return g_heavy[i].slots; return 2;
 }
 static int Loads(DWORD plane, DWORD* to, int most) { // the units inside, by their number in the network
@@ -122,12 +124,13 @@ static void __cdecl Free(DWORD message) { // unit out of the transporter: it app
 static void __cdecl Empty(DWORD message) { // a company leaves its transporter: with a plane everything leaves
     DWORD* const h = Value(message, 0x2040488u), *l = Value(message, 0x2040489u); if (!h || !l || !PlaneCompany(*h)) return g_empty(message);
     const DWORD first = *l, holder = *h; DWORD other[32]; int n = 0; const Units u = Of(holder); for (int i = 0; i < u.count; ++i) { DWORD in[32]; const int c = Loads(u.at[i], in, 32); for (int k = 0; k < c && n < 32; ++k) { const DWORD q = CompanyOf(in[k]); bool twice = q == first || q == ~0u; for (int j = 0; j < n; ++j) twice |= other[j] == q; if (!twice) other[n++] = q; } }
-    g_empty(message); for (int i = 0; i < n; ++i) { const DWORD m = In(All(HOLDER), holder); if (!m) break; Place_(m) = other[i]; *l = other[i]; g_empty(message); } *l = first; if (n && ++g_said <= 500) Log("hold: %d companies leave the plane\r\n", n + 1);
+    DWORD air = ~0u; int went = 0; for (int i = -1; i < n; ++i) { const DWORD q = i < 0 ? first : other[i], m = In(All(HOLDER), holder); if (!m) break; if (Falling(q)) { air = q; continue; } /* outside already, under its parachute */ Place_(m) = q; *l = q; g_empty(message); ++went; }
+    *l = first; if (air != ~0u) if (const DWORD m = In(All(HOLDER), holder)) Place_(m) = air; if (went > 1 && ++g_said <= 500) Log("hold: %d companies leave the plane\r\n", went);
 }
 // A plane is lost, or given away: what happens to it happens to all that is inside.
 static const DWORD LOST_CALL = 0xbb8e8du, LOST_FN = 0xd90a90u;
 static void __cdecl Lost(DWORD* id, DWORD how) {
-    DWORD more[64]; int n = 0; const Mods lm = All(HOLDER);
+    Rescue(*id); DWORD more[64]; int n = 0; const Mods lm = All(HOLDER);
     if (const DWORD m = In(All(TRANSPORTER), *id)) { const DWORD own = Place_(m); DWORD in[32]; const int c = Loads(*id, in, 32); for (int i = 0; i < c; ++i) if (in[i] != own) more[n++] = in[i]; } // only our planes ever have more than one
     else if (const DWORD h = In(lm, *id)) { const DWORD own = Place_(h); const Units u = Of(*id); for (int i = 0; i < u.count; ++i) { DWORD in[32]; const int c = Loads(u.at[i], in, 32); for (int k = 0; own != ~0u && k < c && n < 64; ++k) { const DWORD q = CompanyOf(in[k]); bool twice = q == own || q == ~0u; for (int j = 0; j < n; ++j) twice |= more[j] == q; if (!twice) more[n++] = q; } } }
     ((void (__cdecl*)(DWORD*, DWORD))LOST_FN)(id, how); for (int i = 0; i < n; ++i) ((void (__cdecl*)(DWORD*, DWORD, DWORD))0xb7f870u)(&more[i], *(DWORD*)(how + 0xc), 0); if (n && ++g_said <= 500) Log("hold: %d more inside a lost plane\r\n", n);
@@ -147,6 +150,6 @@ static bool Hold() {
 static int Kinds(DWORD plane, BYTE* to, BYTE* size, int most) {
     if (g_slots < 1 || !Plane_(plane)) return -1; DWORD in[32]; const int c = Loads(plane, in, 32); int n = 0;
     auto add = [&](DWORD id) { if (n >= most) return; const int s = Bare(id); const DWORD u = UnitAt(id); size[n] = (BYTE)s; to[n++] = u && ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1 ? 0 : s >= 3 ? 2 : 1; };
-    for (int i = 0; i < c; ++i) { add(in[i]); DWORD l[8]; for (int k = 0, m = Loads(in[i], l, 8); k < m; ++k) add(l[k]); } // a vehicle, then who sits in it
+    for (int i = 0; i < c; ++i) { if (Falling(CompanyOf(in[i]))) continue; add(in[i]); DWORD l[8]; for (int k = 0, m = Loads(in[i], l, 8); k < m; ++k) add(l[k]); } // a vehicle, then who sits in it
     return n;
 }

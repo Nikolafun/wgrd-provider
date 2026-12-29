@@ -9,10 +9,12 @@ Transport planes that take off, land on fields or roads, and carry several units
 - They roll, circle and land instead of hovering.
 - The label shows what is inside.
 - An arrow shows the landing direction.
+- Airborne squads and light vehicles jump out of a flying plane with parachutes. Their cards have a small parachute.
 
 ## How to use it
 
 Load a plane on the ground. In the air press **Unload** or **Land** and click a place; press, pull and release sets the direction.
+Paradrop: **Unload** and a place in the air, when something inside can jump. **Land** always lands.
 
 ## Code
 
@@ -20,6 +22,8 @@ Load a plane on the ground. In the air press **Unload** or **Land** and click a 
 | --- | --- |
 | [`src/cargo.cpp`](../../src/cargo.cpp) | flight and orders |
 | [`src/hold.h`](../../src/hold.h) | several units in one plane |
+| [`src/drop.h`](../../src/drop.h) | paradrop |
+| [`src/chutes.h`](../../src/chutes.h) | the parachutes, picture only |
 | [`src/roads.h`](../../src/roads.h) | landing on roads |
 | [`src/base.h`](../../src/base.h) | airbase, switched off now |
 | [`src/runway.h`](../../src/runway.h) | runway of the airbase |
@@ -67,3 +71,10 @@ closest to the ordered place that has a long, not too bent way without a bridge,
 A plane on the ground only takes off after two clicks on the map within a second, or after "Unload" / "Land" and a place. A single click, or a unit that wants to board, leaves it where it is. The bases of a team are there for all its players.
 Planes come with the base: when a deck is turned into the list of units that can be bought (0xbbdc60), two planes are added for each card of a base. They need no card and no activation points.
 A number behind a `plane` line is the room of that plane; without it `slots` counts.
+
+### Paradrop
+
+`drop <unit> <unit> ...` in cargo.txt names who may jump. The order travels like the one for unloading, with another number in its second point (`JUMP`), and no order to land follows it. The plane goes low and slow over the place, and one unit
+leaves every 0.4 s, vehicles first. For the game a unit that has jumped stays inside for 60 steps (12 s); then the game's own two functions for unloading put it on its place. If the plane is lost before, it comes out at once.
+A squad inside a vehicle gets a parachute of its own and lands next to it. What may not jump stays inside until the plane lands.
+The parachutes are drawn as triangles over the landscape, from the list of jumps; nothing goes back into the battle. Tested with the game's own functions on emulated memory.

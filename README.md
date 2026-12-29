@@ -1,4 +1,4 @@
-# WGRD provider 0.77.2-test
+# WGRD provider 0.78.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -21,7 +21,7 @@ Every mechanic has a folder with a page: what you see, how to use it, which file
 | [Quick fire and guided shells](features/howitzer-quick-fire/README.md) | Old howitzers can fire in a hurry with a wider spread. Guns with guided shells switch to them with the same key. |
 | [Group speed, route lines, Tab](features/group-control/README.md) | Keep a group together, see where everybody goes, and give orders to one card of a selection. |
 | [Command units with an aura](features/command-units/README.md) | Command units raise the veterancy of units near them and hold a zone while they drive. |
-| [Cargo planes](features/cargo-planes/README.md) | Transport planes that take off, land on fields or roads, and carry several units. |
+| [Cargo planes](features/cargo-planes/README.md) | Transport planes that take off, land on fields or roads, and carry several units. Airborne units jump out with parachutes. |
 | [Take-off and landing on a runway](features/runway-takeoff/README.md) | On maps with a runway planes start and land there instead of appearing in the air. |
 | [Better unit card](features/unit-card/README.md) | Artillery and missiles show the numbers that matter, and units with more than three weapons show all of them. |
 | [Day, night and weather](features/day-night-weather/README.md) | Time passes during a battle, clouds and rain come and go, and towns are lit at night. Picture only. |
@@ -62,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    aa56b17362808745ed8249327338cdda3447e90a69553e1cfdca0f70a5935009
+    0f2c04537addf0fffdfcc26c4ef3f4427769612c5964bc92e153cf5e37480043
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

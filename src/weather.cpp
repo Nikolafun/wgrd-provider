@@ -2,6 +2,7 @@
 #include <vector>
 #include "rain.h"
 #include "lights.h"
+#include "chutes.h"
 #include "los.h"
 // Time of day and weather. Picture only: the simulation is read, never changed, so it cannot disturb multiplayer.
 // When a map is loaded the game copies one of its own light presets (sun, two back lights, ambient light, haze, fog) and a colour preset into two live
@@ -104,7 +105,7 @@ static DWORD __fastcall Gone(DWORD self, void* edx, DWORD flags) { EnterCritical
 static const DWORD CAMERA_VT = 0x195a6f0u, CAMERA_FN[2] = {0x5a3d50u, 0x5a3d00u}; static float g_view[16], g_time; static bool g_seen, g_fresh, g_drops; static DWORD g_clock, g_moved; static int g_step = -1; static HWND g_window;
 // The lights need the place of the camera as well, so its matrix may not be the one of a mirror or of another screen: the last ones are kept, and the newest one that fits is taken.
 static struct Eye { DWORD self, when; float m[16]; } g_eye[8]; static volatile LONG g_eyes; static bool g_lights;
-static void Keep(DWORD self) { if (!g_lights) return; int k = 0; for (int i = 0; i < 8; ++i) { if (g_eye[i].self == self) { k = i; break; } if (g_eye[i].when < g_eye[k].when) k = i; } g_eye[k].self = self; memcpy(g_eye[k].m, (void*)(self + 0x10), 64); g_eye[k].when = (DWORD)InterlockedIncrement(&g_eyes); }
+static void Keep(DWORD self) { int k = 0; for (int i = 0; i < 8; ++i) { if (g_eye[i].self == self) { k = i; break; } if (g_eye[i].when < g_eye[k].when) k = i; } g_eye[k].self = self; memcpy(g_eye[k].m, (void*)(self + 0x10), 64); g_eye[k].when = (DWORD)InterlockedIncrement(&g_eyes); }
 template <int N> static void __fastcall Camera(DWORD self, void* edx) { ((void (__fastcall*)(DWORD, void*))CAMERA_FN[N])(self, edx); memcpy(g_view, (void*)(self + 0x10), 64); g_seen = true; Keep(self); }
 static float Dot(const float* a, const float* b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 static bool View(RainView& v) { // rows of the matrix from the world to the window: right, up, depth, distance. The distance row must have the length one
@@ -356,7 +357,18 @@ void WeatherPump() { // while the game reads its keyboard and mouse, between two
 // part of a new picture: what is drawn then lies over the landscape and below everything else. There are several managers; the one with the most parts is the interface of the battle.
 static const DWORD LAYER_SLOT = 0x19ea9c4u + 0x28, LAYER_FN = 0x10e2c60u; static struct { DWORD self; int now, last; DWORD seen; } g_layer[8]; static DWORD g_overlay_at; static bool g_overlay_busy;
 static bool Ready() { return g_drops && g_live && g_from >= 0 && *(DWORD*)WORLD && *(DWORD*)CLOCK; }
-static void Overlay(DWORD to) { g_overlay_busy = true; g_overlay_thread = GetCurrentThreadId(); if (g_lights) Lamps(to); Sight(to); if (g_rain > 0.02f) Rain(to); SoundDraw(to); g_overlay_busy = false; }
+// Parachutes: the simulation writes a line for each jump, the interface draws what is in the air. Nothing goes back.
+static ChuteRow g_chute[CHUTES]; static volatile LONG g_chutes; static DWORD g_chute_world;
+static void Canopies(DWORD to) {
+    const LONG count = g_chutes; if (!count || g_chute_world != *(DWORD*)WORLD) return; const int step = *(int*)(*(DWORD*)CLOCK + 0xd0); static int was, said; static DWORD since; static float each = 200; const DWORD now = GetTickCount();
+    if (step != was) { if (step == was + 1 && now - since < 1000) each += ((now - since) - each) * 0.2f; was = step; since = now; } float part = (now - since) / (each < 20 ? 20 : each); if (part > 1) part = 1; // between two steps of the battle; stands still in a pause
+    bool any = false; ChuteRow row[CHUTES]; memcpy(row, g_chute, sizeof row); const int rows = count < CHUTES ? count : CHUTES; for (int i = 0; i < rows; ++i) any = any || (step >= row[i].step && step - row[i].step <= CHUTE_FALL + 8); if (!any) return;
+    RECT r; if (!g_window || !GetClientRect(g_window, &r) || r.right < 300 || r.bottom < 200) return; LampView v; v.width = (float)r.right; v.height = (float)r.bottom; float eye[3]; const DWORD tool = Tool(); if (!tool || !Seen(v, eye)) { if (++said <= 3) Log("parachutes: no camera fits\r\n"); return; }
+    const float day = g_hour < 5 || g_hour > 21 ? 0 : g_hour < 7 ? (g_hour - 5) / 2 : g_hour > 19 ? (21 - g_hour) / 2 : 1; static RainPoint point[CHUTE_POINTS]; static unsigned number[CHUTE_POINTS * 3]; int numbers; static LARGE_INTEGER every, a, b; if (!every.QuadPart) QueryPerformanceFrequency(&every); QueryPerformanceCounter(&a);
+    const int points = ChuteBuild(row, rows, v, step + part - 1, (0.3f + 0.7f * day) * (1 - 0.2f * g_cloud), point, number, numbers); Triangles(to, tool, v.width, v.height, point, points, number, numbers); QueryPerformanceCounter(&b);
+    static DWORD told; if (points && now - told > 4000 && ++said <= 40) { told = now; Log("parachutes: %d triangles, %d us\r\n", numbers / 3, (int)((b.QuadPart - a.QuadPart) * 1000000 / every.QuadPart)); }
+}
+static void Overlay(DWORD to) { g_overlay_busy = true; g_overlay_thread = GetCurrentThreadId(); if (g_lights) Lamps(to); Canopies(to); Sight(to); if (g_rain > 0.02f) Rain(to); SoundDraw(to); g_overlay_busy = false; }
 static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect, DWORD flag) {
     if (!g_overlay_busy && Ready() && to) {
         int k = -1, old = 0; for (int i = 0; i < 8; ++i) { if (g_layer[i].self == self) k = i; if (g_layer[i].seen < g_layer[old].seen) old = i; } if (k < 0) { k = old; g_layer[k] = {self, 0, 0, 0}; }
@@ -371,6 +383,9 @@ static DWORD __fastcall Layer(DWORD self, void* edx, DWORD to, const float* rect
 }
 void RainDraw(DWORD to) { // the older way, with the name labels: only if the one above does not draw
     if (!Ready() || !to || !g_fresh || GetTickCount() - g_overlay_at < 1000) return; static int said; if (++said == 1) Log("overlay: with the name labels\r\n"); g_fresh = false; Overlay(to);
+}
+void Chute(const float* from, const float* to, float hx, float hy, bool big) { // simulation thread
+    if (g_chute_world != *(DWORD*)WORLD) { g_chutes = 0; g_chute_world = *(DWORD*)WORLD; } const LONG n = g_chutes; ChuteRow& c = g_chute[n % CHUTES]; c.step = 0x7fffffff; memcpy(c.from, from, 12); memcpy(c.to, to, 12); c.hx = hx; c.hy = hy; c.big = big; c.seed = (unsigned char)(n * 7 + 3); MemoryBarrier(); c.step = *(int*)(*(DWORD*)CLOCK + 0xd0); InterlockedIncrement(&g_chutes);
 }
 DWORD FindObject(const char* path) { return Find(path); }
 // The two switches in the game's own options menu, "Rain" and "Day and night". The mod's NDF data holds the menu entries and their values ($/GameOptionsInterface/WeatherRain and
