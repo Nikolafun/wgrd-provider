@@ -54,7 +54,7 @@ struct Choice { WORD country, coalition; DWORD x; Token type, era; };
 // The nations with specs. They share the two lists of the USA (0) and the USSR (1); only the USA has the Marines (place 2 of list 0).
 static const char* const NATIONS[2][16] = {{"US", "UK", "FR", "RFA", "CAN", "DAN", "SWE", "NOR", "ANZ", "JAP", "ROK", "HOL", "ISR", "SA", "ITA"}, {"URSS", "RDA", "POL", "FIN", "YUG", "TCH", "CHI", "NK"}};
 // The alliances: side, members in any order, the game's code. The first seven have menus of their own (loadouts.cpp), their numbers stay. The place in this list is part of a deck code: only add at the end.
-struct Ally { int side; const char *members, *coalition; }; static const Ally ALLIES[] = {{0, "US CAN", "NORAD"}, {1, "URSS NK", "URSNK"}, {0, "RFA CAN", "RFACAN"}, {1, "URSS RDA", "URSRDA"}, {0, "US ROK", "USROK"}, {1, "RDA POL", "RDAPOL"}, {1, "URSS POL", "URSPOL"}, {0, "FR RFA", "EURO"}, {0, "HOL RFA", "NLGR"}, {0, "RFA DAN", "LAND"}, {0, "JAP ROK", "BLUEDRAG"}, {1, "CHI NK", "REDDRAG"}, {1, "FIN POL", "FINPOL"}, {1, "YUG TCH", "YUGVAK"}, {0, "UK CAN ANZ", "CMW"}, {0, "DAN SWE NOR", "SCAND"}, {1, "RDA POL TCH", "NSWP"}, {0, "US ANZ", "USANZ"}, {0, "US RFA", "USRFA"}, {0, "FR ITA", "LATIN"}, {0, "RFA SWE", "HANSA"}, {0, "ROK JAP ANZ", "PACIFIC"}, {0, "ISR SA", "VELA"}, {0, "UK FR", "UKFR"}, {0, "UK RFA", "UKRFA"}, {0, "UK NOR", "UKNOR"}, {0, "UK HOL", "UKHOL"}, {0, "RFA ITA", "RFAITA"}, {1, "RDA TCH", "RDATCH"}, {1, "POL TCH", "POLTCH"}};
+struct Ally { int side; const char *members, *coalition; }; static const Ally ALLIES[] = {{0, "US CAN", "NORAD"}, {1, "URSS NK", "URSNK"}, {0, "RFA CAN", "RFACAN"}, {1, "URSS RDA", "URSRDA"}, {0, "US ROK", "USROK"}, {1, "RDA POL", "RDAPOL"}, {1, "URSS POL", "URSPOL"}, {0, "FR RFA", "EURO"}, {0, "HOL RFA", "NLGR"}, {0, "RFA DAN", "LAND"}, {0, "JAP ROK", "BLUEDRAG"}, {1, "CHI NK", "REDDRAG"}, {1, "FIN POL", "FINPOL"}, {1, "YUG TCH", "YUGVAK"}, {0, "UK CAN ANZ", "CMW"}, {0, "DAN SWE NOR", "SCAND"}, {1, "RDA POL TCH", "NSWP"}, {0, "US ANZ", "USANZ"}, {0, "US RFA", "USRFA"}, {0, "FR ITA", "LATIN"}, {0, "RFA SWE", "HANSA"}, {0, "ROK JAP ANZ", "PACIFIC"}, {0, "ISR SA", "VELA"}, {0, "UK FR", "UKFR"}, {0, "UK RFA", "UKRFA"}, {0, "UK NOR", "UKNOR"}, {0, "UK HOL", "UKHOL"}, {0, "RFA ITA", "RFAITA"}, {1, "RDA TCH", "RDATCH"}, {1, "POL TCH", "POLTCH"}, {1, "CHI URSS", "CHIURS"}, {1, "YUG POL", "YUGPOL"}};
 static const int ALLIED = sizeof ALLIES / sizeof *ALLIES, WITH_MENUS = 7;
 static bool Member(const Ally& a, const char* code) { const size_t n = code ? strlen(code) : 0; if (n) for (const char* m = a.members; m && *m;) { const char* e = strchr(m, ' '); const size_t k = e ? (size_t)(e - m) : strlen(m); if (k == n && !memcmp(m, code, n)) return true; m = e ? e + 1 : nullptr; } return false; }
 static const char* Partner(const Ally& a, const char* code) { // the other nation of a pair; an alliance of three goes by its own name
@@ -137,6 +137,7 @@ static DWORD __fastcall SecondEntry(DWORD rules, void*, Token era) { return g_sh
 static Text* __fastcall SecondName(Text* out, void*, Token dictionary, Token key) { return TEXT_OF(out, nullptr, dictionary, g_shown ? g_pair : key); }
 static void __cdecl SecondAbout(Token era, Text* good, Text* bad) { if (g_shown) ABOUT(g_pair, good, bad); else ((AboutFn)0x118a880)(era, good, bad); }
 
+#include "alliances.h"
 // The window. What the player picked lives here; the game rebuilds its lists after every change and we write ours over them.
 // Coalitions are made here: a big nation in the first list, its partner in the second one. Which pairs there are is decided by hand, one line each.
 static DWORD g_partner, g_panel, g_ally, g_nation; // the second list, or the panel with the flags instead of it; picked partner (place in ALLIES + 1); the nation it was picked for
@@ -151,6 +152,7 @@ static void* g_table[2] = {(void*)&Gone, (void*)&Picked}; static Listener g_list
 
 // The nation list without "All". Returns true when the chosen nation changed.
 static bool Nations(DWORD w, DWORD want) { // want: what was chosen before the game made its list again; it forgets coalitions
+    MoreAlliances();
     DWORD list = At(w + 0xbc), n = At(list + 0x220), data = At(list + 0x21c), id[256]; int k = 0; bool all = false;
     for (DWORD i = 0; i < n && k < 256; ++i) { DWORD v = At(data + i * 0x38); if (v) id[k++] = v; else all = true; }
     static int told; if (++told <= 12) { Log("specs: side %d, the game lists %d nations%s:", (int)g_side, k, all ? " and all" : ""); for (int i = 0; i < k; ++i) Log(" %d", (int)id[i]); Log(", chosen %d, before %d\r\n", (int)CHOSEN(list), (int)want); }
@@ -351,10 +353,11 @@ static void Pack(DWORD self, Choice* c, bool marked) {
     const Places k = Countries(side); if (!k.n) return; const DWORD at = ALLIANCE + 2 * (i / k.n) + marked; if (at > LAST) { Log("specs: no place in the code for %s\r\n", ALLIES[i].coalition); return; } c->country = k.at[i % k.n]; c->coalition = u.at[at];
 }
 static bool Unpack(DWORD self, Choice* c) { // true: a pair with the spec at place 5
+    MoreAlliances();
     const Places u = Coalitions(self); if (u.n <= LAST || !c->country || !c->coalition) return false; DWORD at = 0; while (at < u.n && u.at[at] != c->coalition) ++at;
     c->coalition = 0; const int side = SideOf(CODE(&c->country)); if (at < ALLIANCE || at > LAST || side < 0) return at == 0;
     const Places k = Countries(side); DWORD j = 0; while (j < k.n && k.at[j] != c->country) ++j; const DWORD i = (at - ALLIANCE) / 2 * k.n + j; if (j == k.n || i >= (DWORD)ALLIED || ALLIES[i].side != side) return false;
-    for (DWORD q = 0; q < u.n; ++q) { const char* s = UNION(u.at + q); if (s && !strcmp(s, ALLIES[i].coalition)) { c->coalition = u.at[q]; c->country = 0; break; } } return (at - ALLIANCE) & 1;
+    for (DWORD q = 0; q < u.n; ++q) { const char* s = UNION(u.at + q); if (s && !strcmp(s, ALLIES[i].coalition)) { c->coalition = u.at[q]; c->country = 0; break; } } if (!c->coalition) if (const WORD id = ExtraId(ALLIES[i].coalition)) { c->coalition = id; c->country = 0; } return (at - ALLIANCE) & 1;
 }
 static const DWORD WRITE_FN = 0xc0b760u;
 static DWORD __fastcall Write(DWORD self, void*, DWORD out, DWORD deck) {
@@ -414,7 +417,7 @@ int DeckCoalition(DWORD deck) {
     for (int i = 0; i < WITH_MENUS; ++i) if (!strcmp(u, ALLIES[i].coalition)) return i + 1; return 0;
 }
 void FlagsStart();
-bool SpecsStart() { const bool on = SpecTypes() && specs::On(); if (on) FlagsStart(); return on; }
+bool SpecsStart() { const bool on = SpecTypes() && specs::On(); if (on) { FlagsStart(); specs::AlliancesStart(); } return on; }
 
 static int LettersOf(ULONGLONG key, wchar_t* to, int most, DWORD& at) { using namespace specs; // interface thread. The text's place in its dictionary comes from the game; the letters are read where they lie: number of texts, then key, place and length of each, then the letters
     Text t; TEXT_OF(&t, nullptr, *(Token*)0x2013538, key); at = t.at[1]; TEXT_FREE(&t); DWORD all = At(0x2013634), book = 0, part = 0, file, obj, vt, table, count, line[4], place = (at & 0xffffff) - 1;
@@ -438,7 +441,7 @@ static int NameAt(DWORD key_at, char* to, int most) { using namespace specs;
 int ShellName(DWORD shell, char* to, int most) { to[0] = 0; return shell ? NameAt(shell + 0x30, to, most) : 0; } int UnitName(DWORD unit, char* to, int most) { to[0] = 0; return unit ? NameAt(unit + 0x60, to, most) : 0; }
 // Flags of alliances. For an alliance of the mod's own the toolkit only takes the flag of a nation. The game asks for the picture at three places; here such an alliance gets its own one, a_<code>.png (121 x 36) or
 // a_<code>_flag.png (80 x 48), from the folders of the flags. The picture objects AllyFlag_<CODE>_L and _N stand in the NDF data of the mod, hung on the list of signs of the text style: the game only makes objects that something points to. One made here at run time stayed empty.
-static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH"};
+static const char* const OWN[] = {"USROK", "RFACAN", "USANZ", "USRFA", "LATIN", "HANSA", "PACIFIC", "VELA", "URSNK", "URSRDA", "RDAPOL", "URSPOL", "UKFR", "UKRFA", "UKNOR", "UKHOL", "RFAITA", "RDATCH", "POLTCH", "CHIURS", "YUGPOL"};
 
 static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {
     using namespace specs; static struct { DWORD world, picture; } made[32][2]; const char* c = coalition ? UNION(&coalition) : nullptr; int k = -1; for (int i = 0; c && i < (int)(sizeof OWN / sizeof *OWN); ++i) if (!strcmp(c, OWN[i])) k = i; if (k < 0 || !usual) return usual;
@@ -449,8 +452,8 @@ static DWORD OwnFlag(DWORD usual, WORD coalition, bool wide) {
         static int said; if (++said <= 60) Log(m.picture ? "flags: %s\r\n" : "flags: %s is not in the mod, the usual one stays\r\n", path);
     } return m.picture ? m.picture : usual;
 }
-static DWORD __fastcall WideFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x1189fe0u)(self, nullptr, c), (WORD)c, true); }
-static DWORD __fastcall SmallFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x118a030u)(self, nullptr, c), (WORD)c, false); }
+static DWORD __fastcall WideFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x1189fe0u)(self, nullptr, specs::LikeOf((WORD)c)), (WORD)c, true); }
+static DWORD __fastcall SmallFlag(DWORD self, void*, DWORD c) { return OwnFlag(((DWORD (__fastcall*)(DWORD, void*, DWORD))0x118a030u)(self, nullptr, specs::LikeOf((WORD)c)), (WORD)c, false); }
 void FlagsStart() {
     const struct { DWORD at, was; void* now; } C[] = {{0x12ccf71u, 0x1189fe0u, (void*)&WideFlag}, {0x12ccf7fu, 0x118a030u, (void*)&SmallFlag}, {0x1262badu, 0x118a030u, (void*)&SmallFlag}}; BYTE b[5]; for (auto& c : C) if (!Rd(c.at, b, 5) || b[0] != 0xe8 || c.at + 5 + *(DWORD*)(b + 1) != c.was) { Log("flags off: %x is no longer the call of the game\r\n", c.at); return; }
     for (auto& c : C) { DWORD old; if (!VirtualProtect((void*)c.at, 5, PAGE_EXECUTE_READWRITE, &old)) return; *(DWORD*)(c.at + 1) = (DWORD)c.now - (c.at + 5); VirtualProtect((void*)c.at, 5, old, &old); } FlushInstructionCache(GetCurrentProcess(), nullptr, 0); Log("flags of alliances on\r\n");

@@ -1,4 +1,4 @@
-# WGRD provider 0.87.0-test
+# WGRD provider 0.88.0-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -62,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    63f98b20cffc990c9b6fb614dcd64bf3f1773d57dc6ae68389824f2f84cc7673
+    c86ef4f11129df7c84a764f6361e7350697d541abec120f87f3b21ad43a37c19
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -81,6 +81,7 @@ The table holds the places of the first features. Later ones are named on the pa
 | 0x12bfbd2 | card counter in the unit list (14 bytes) | Loadouts |
 | 0x12c3d7e | call to the unit list builder, keeps the selection after a rebuild | Loadouts |
 | 0x12bea8a, 0x12bebe6, 0x12bfba6, 0x12bfe45 | calls to the armory list filter; the last three also put the chosen variant into the list's own copy of the row | Loadouts |
+| 0xbea9fd, 0x118aac7 | calls that look up what a coalition costs; alliances made by the add-on use the numbers of another one | Deck specs |
 | 0x12bfb08 | call of the deck screen that asks which units follow the first one of a row; in an alliance the add-on answers for tanks | Loadouts |
 | 0x1a0d6a8 | draw of a unit card in the armory (pointer), adds a small gear to units that have a menu | Loadouts |
 | 0x19ba194 | plane placement (pointer) | Airfield |
