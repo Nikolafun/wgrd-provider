@@ -103,7 +103,7 @@ static bool Find(DWORD u, Spot& s) {
     for (DWORD k = u >> 4;; ++k) { const Slot& t = g_slot[k % SLOTS]; if (!t.unit) return false; if (t.unit == u) { s = t.at; return true; } } // the table is never full
 }
 static int MenuOf(DWORD u) { Spot s; return Find(u, s) ? s.menu : -1; }
-static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu && (s.menu < PAIR0 || s.option % M[s.menu].list[1].count == t.option % M[s.menu].list[1].count); }
+static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu; } // the tanks of a shared card, too: two cards for K1A1 and M1A1(HA) together, not two for each
 
 // Replaces the game's "does this deck card contain this unit" test, which it uses only to count cards against
 // the unit's card limit. All units of one menu count as the same unit, so they share one limit.
@@ -561,6 +561,7 @@ static DWORD __fastcall CardHook(void* self, void* edx, DWORD to) {
 bool LoadoutsStart() {
     if (!Install()) return false;
     Columns(); ShareLimit(); ShareCounter(); HideVariants(); Swap(DRAW_SLOT, DRAW_FN, (void*)&DrawHook, "menu control"); Swap(SCREEN_SLOT, SCREEN_FN, (void*)&ScreenHook, "screen check"); Swap(CARD_SLOT, CARD_DRAW, (void*)&CardHook, "marks on cards"); Swap(LINE_SLOT, LINE_FN, (void*)&LineDraw, "cards of the deck change places"); Swap(BINDER_SLOT, BINDER_FN, (void*)&Binder, "keys of the player");
+    Rows_();
     g_can_rebuild = SwapCall(BUILD_AT, BUILD_FN, (void*)&BuildHook); Log("list rebuild %s\r\n", g_can_rebuild ? "on" : "off: unexpected game version");
     if (ViewInstall() && Swap(VIEW_SLOT, VIEW_FN, (void*)&ViewHook, "menus in the armory")) { g_view_rebuild = SwapCall(VIEW_BUILDS[0], VIEW_BUILD, (void*)&ViewBuild); if (g_view_rebuild) g_view_rebuild = SwapCall(VIEW_BUILDS[1], VIEW_BUILD, (void*)&ViewBuild); if (!g_view_rebuild) Log("armory: the list is not made again\r\n"); }
     HANDLE t = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr); if (!t) return false; CloseHandle(t); return true;

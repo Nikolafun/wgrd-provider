@@ -1,6 +1,6 @@
 // Tanks of an alliance. In a deck of one nation every tank has its own card. In a deck of an alliance the tanks of the partner nations that cost about the same (the same class, that is under 50, 50 to 80, 85 to 130, 135 to 155, or from 160 on, and up to ten points apart, five for the cheap ones, five more for tanks of one family) share one card:
 // a PT-91 with a T-72B of 1989, a Ch'onma-ho V with a T-72B. Nothing is prepared for it in the mod: the pairs are found here when such a deck is opened, from nation, kind and price of the units, and the menu is drawn with the
-// game's own filled rectangles instead of pictures. The tanks stay different units: each one keeps its own number of cards. Included by loadouts.cpp.
+// game's own filled rectangles instead of pictures. The tanks stay different units, but the card counts for all of them together, as with every other menu. Included by loadouts.cpp.
 static void Called(DWORD u, char* to, int most);
 static int Kind(DWORD u) { // tanks of one family go together first; light tanks only with light ones
     static const struct { const char* name; int kind; } K[] = {{"PT-91", 1}, {"T-72", 1}, {"T-90", 1}, {"CH'ONMA", 1}, {"M-84", 1}, {"M-91", 1}, {"T-80", 2}, {"T-64", 2}, {"T-55", 3}, {"T-54", 3}, {"T-62", 3}, {"TYPE 59", 3}, {"ZTZ-59", 3}, {"ZTZ-69", 3}, {"LEOPARD 1", 4}, {"LEOPARD C", 4}, {"LEOPARD AS", 4}, {"LEOPARD 2", 5}, {"M48", 6}, {"M60", 6}, {"SUPER M60", 6}, {"MAG'ACH", 6}, {"M1", 7}, {"K1", 7}, {"CENTURION", 8}, {"STRV 10", 8}, {"SH'OT", 8}, {"OLIFANT", 8}, {"T-34", 9},
@@ -15,18 +15,35 @@ static int Nation(DWORD u) { WORD c; return Rd(u + 0x88, &c, 2) ? AllianceMember
 static bool OnePart(DWORD a, DWORD b); // both units share their cards
 struct Card_ { DWORD unit; int menu, nation, price, kind; bool used; int cost[WIDE], costs; }; // cost: of all its versions
 static int Band(int price) { return (price >= 50) + (price >= 85) + (price >= 135) + (price >= 160); } // light, medium, heavy and so on: tanks of different bands never share a card
-// Rows. The list of the deck screen puts a unit into the row of the one it follows (UpgradeRequire, +0xa4). A tank that stands alone in its row because the others of its row went into shared cards or are not offered joins the end of the
-// partner's row of the same family: a T-55AM2B behind the T-55AH. Only while a deck of an alliance is open; the old values come back with the next kind of deck.
-static struct { DWORD unit, was; } g_moved[32]; static int g_moves;
+// Rows. The list of the deck screen climbs from each unit to the first one of its row (UpgradeRequire, +0xa4) and then asks a table for all units that follow that one. The game fills that table once, when it starts, so changing
+// +0xa4 is not enough: the answer is replaced, too (Follow). While a deck of an alliance is open the tanks stand like this: tanks that share a card bring their rows together, a tank left alone goes to the partner's row of the same
+// family, and every row is sorted by price, the cheapest first. A row never gets longer than ROW cards that way. The old values come back with the next kind of deck.
+static const int ROW = 6, TANKS = 512; static struct { DWORD unit, was; } g_moved[TANKS]; static int g_moves; static DWORD g_line[TANKS]; static struct Row_ { DWORD root; DWORD answer[5]; } g_row[TANKS]; static int g_rows_;
+static const DWORD FOLLOW_AT = 0x12bfb08u, FOLLOW_FN = 0xb9ce00u; // the only call that makes the rows of the deck screen
 static DWORD Root(DWORD u) { DWORD up; for (int i = 0; i < 16 && Rd(u + 0xa4, &up, 4) && up; ++i) u = up; return u; }
-static void Unjoin() { DWORD v; while (g_moves) { --g_moves; if (Rd(g_moved[g_moves].unit, &v, 4) && v == UNIT_VT) *(DWORD*)(g_moved[g_moves].unit + 0xa4) = g_moved[g_moves].was; } }
-static void Join(const Card_* c, int n, const Menu* fresh) {
-    static struct { DWORD unit, root; int price, kind, nation; } s[512]; int m = 0; auto add = [&](DWORD u) { if (u && m < 512) { s[m++] = {u, Root(u), Price(u), Kind(u), Nation(u)}; } };
-    for (int i = 0; i < n; ++i) if (!c[i].used) add(c[i].unit); for (int i = PAIR0; i < PAIR0 + g_pairs; ++i) add(fresh[i].unit[0]);
-    for (int i = 0; i < m && g_moves < 32; ++i) {
-        if (s[i].kind <= 0) continue; int mine = 0; for (int k = 0; k < m; ++k) mine += s[k].root == s[i].root; if (mine > 1) continue; int best = -1, most = 0;
-        for (int k = 0; k < m; ++k) if (k != i && s[k].kind == s[i].kind && s[k].nation != s[i].nation) { int others = 0; for (int q = 0; q < m; ++q) others += s[q].root == s[k].root; if (others > most || (others == most && best >= 0 && s[k].price > s[best].price)) { most = others; best = k; } }
-        if (best < 0 || 2 * s[i].price <= s[best].price) continue; g_moved[g_moves++] = {s[i].unit, *(DWORD*)(s[i].unit + 0xa4)}; *(DWORD*)(s[i].unit + 0xa4) = s[best].unit; s[i].root = s[best].root; char a[64], b[64]; Called(s[i].unit, a, sizeof a); Called(s[best].unit, b, sizeof b); static int told; if (++told <= 30) Log("loadouts: %s stands behind %s\r\n", a, b);
+static void Unjoin() { DWORD v; g_rows_ = 0; while (g_moves) { --g_moves; if (Rd(g_moved[g_moves].unit, &v, 4) && v == UNIT_VT) *(DWORD*)(g_moved[g_moves].unit + 0xa4) = g_moved[g_moves].was; } }
+static DWORD __fastcall Follow(DWORD unit) { for (int i = 0; i < g_rows_; ++i) if (g_row[i].root == unit) return (DWORD)g_row[i].answer; return ((DWORD (__fastcall*)(DWORD))FOLLOW_FN)(unit); }
+static bool g_follow; static void Rows_() { g_follow = SwapCall(FOLLOW_AT, FOLLOW_FN, (void*)&Follow); Log("rows of alliances %s\r\n", g_follow ? "on" : "off: unexpected game version"); }
+static void Join(const Card_* c, int n, const Menu* fresh, DWORD list, DWORD total) {
+    static struct T_ { DWORD unit, root; int price, kind, nation, row; bool shown; } s[TANKS]; int m = 0; if (!g_follow) return;
+    for (DWORD i = 0; i < total && m < TANKS; ++i) { DWORD u; if (Rd(list + 4 * i, &u, 4) && Tank(u) && Nation(u) >= 0) { s[m] = {u, Root(u), Price(u), Kind(u), Nation(u), m, Alone(u)}; for (int k = 0; k < m; ++k) if (s[k].root == s[m].root) { s[m].row = s[k].row; break; } ++m; } }
+    auto at = [&](DWORD u) { for (int i = 0; i < m; ++i) if (s[i].unit == u) return i; return -1; };
+    for (int i = 0; i < n; ++i) { const int k = at(c[i].unit); if (k >= 0 && !c[i].used) s[k].shown = true; }
+    for (int p = PAIR0; p < PAIR0 + g_pairs; ++p) { const int k = at(fresh[p].unit[0]); if (k >= 0) s[k].shown = true; }
+    auto cards = [&](int row) { int q = 0; for (int i = 0; i < m; ++i) q += s[i].row == row && s[i].shown; return q; };
+    auto bring = [&](int a, int b) { if (a < 0 || b < 0 || s[a].row == s[b].row || cards(s[a].row) + cards(s[b].row) > ROW) return; const int from = s[b].row, to = s[a].row; for (int i = 0; i < m; ++i) if (s[i].row == from) s[i].row = to; };
+    static bool done[PAIRS]; memset(done, 0, sizeof done); // shared cards, the cheap ones first
+    for (;;) { int best = -1; for (int p = 0; p < g_pairs; ++p) if (!done[p] && (best < 0 || Price(fresh[PAIR0 + p].unit[0]) < Price(fresh[PAIR0 + best].unit[0]))) best = p; if (best < 0) break; done[best] = true; const Menu& e = fresh[PAIR0 + best]; const int x = at(e.unit[0]); for (int k = 1; k < e.list[1].count; ++k) { const int y = at(e.unit[k]); if (x >= 0 && y >= 0 && (s[x].kind == s[y].kind || !s[x].kind || !s[y].kind)) bring(x, y); } } // not a T-34 with a T-55: two families keep their rows
+    for (int i = 0; i < m; ++i) { // a tank alone in its row
+        if (!s[i].shown || s[i].kind <= 0 || cards(s[i].row) > 1) continue; int best = -1, most = 0;
+        for (int k = 0; k < m; ++k) if (s[k].shown && s[k].row != s[i].row && s[k].kind == s[i].kind && s[k].nation != s[i].nation) { const int others = cards(s[k].row); if (others < ROW && (others > most || (others == most && best >= 0 && s[k].price > s[best].price))) { most = others; best = k; } }
+        if (best >= 0 && 2 * s[i].price > s[best].price) bring(best, i);
+    }
+    int used = 0; for (int r = 0; r < m; ++r) {
+        int first = used; for (int i = 0; i < m; ++i) if (s[i].row == r) { int k = used++; while (k > first && s[at(g_line[k - 1])].price > s[i].price) { g_line[k] = g_line[k - 1]; --k; } g_line[k] = s[i].unit; }
+        if (used == first) continue; const DWORD root = g_line[first]; Row_& w = g_row[g_rows_++]; memset(&w, 0, sizeof w); w.root = root; w.answer[2] = (DWORD)(g_line + first + 1); w.answer[1] = w.answer[3] = (DWORD)(used - first - 1);
+        for (int k = first; k < used; ++k) { DWORD* const up = (DWORD*)(g_line[k] + 0xa4); g_moved[g_moves++] = {g_line[k], *up}; *up = k == first ? 0 : root; }
+        static int told; if (cards(r) > 1 && ++told <= 60) { Log("rows:"); for (int k = first; k < used; ++k) if (s[at(g_line[k])].shown) { char t[64]; Called(g_line[k], t, sizeof t); Log(" %s %d,", t, Price(g_line[k])); } Log("\r\n"); }
     }
 }
 static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
@@ -55,7 +72,7 @@ static void FindPairs(Menu* fresh, const bool* bad, DWORD list, DWORD total) {
         for (int p = 0; p < parts; ++p) if (c[part[p]].menu >= 0) fresh[c[part[p]].menu].count = 0;
         fresh[PAIR0 + g_pairs++] = e;
     }
-    Join(c, n, fresh);
+    Join(c, n, fresh, list, total);
     Log("loadouts: %d tanks of alliance %d, %d shared cards\r\n", n, g_allied, g_pairs);
     static int told; if (n && ++told <= 3) for (int m = PAIR0; m < PAIR0 + g_pairs; ++m) { Log("loadouts: card %d:", m); for (int k = 0; k < fresh[m].count; ++k) if (fresh[m].unit[k]) { char t[64]; Called(fresh[m].unit[k], t, sizeof t); Log(" %s %d,", t, Price(fresh[m].unit[k])); } Log("\r\n"); }
 }
