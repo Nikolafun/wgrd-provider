@@ -9,6 +9,29 @@ plane DKWS_C130_US
 plane DKWS_AN12_URSS 12
 plane DKWS_C17_FOB_US
 plane DKWS_AN124_FOB_URSS 12
+plane DKWS_C130S_US 6
+plane DKWS_C130_UK 6
+plane DKWS_C130_CAN 6
+plane DKWS_C130_ANZ 6
+plane DKWS_C130_NOR 6
+plane DKWS_C130_DAN 6
+plane DKWS_C130_SWE 6
+plane DKWS_C130_HOL 6
+plane DKWS_C130_ITA 6
+plane DKWS_C130_ISR 6
+plane DKWS_C130_SA 6
+plane DKWS_C130_JAP 6
+plane DKWS_C130_ROK 6
+plane DKWS_C160_RFA 6
+plane DKWS_C160_FR 6
+plane DKWS_AN12S_URSS 6
+plane DKWS_AN12_POL 6
+plane DKWS_AN12_CHI 6
+plane DKWS_AN12_YUG 6
+plane DKWS_AN26_RDA 4
+plane DKWS_AN26_TCH 4
+plane DKWS_AN26_NK 4
+plane DKWS_AN26_FIN 4
 base DKWS_Descriptor_Building_DKWS_Airbase_US
 base DKWS_Descriptor_Building_DKWS_Airbase_URSS
 base DKWS_Descriptor_Building_DKWS_Airbase_US
@@ -123,7 +146,7 @@ slots 10
 4 DKWS_PLUTON_FR
 8 DKWS_HADES_FR
 4 DKWS_LUNA_URSS DKWS_LUNA_CL_URSS DKWS_LUNA_NK DKWS_LUNA_CL_NK
-5 DKWS_LUNAM_URSS DKWS_LUNAM_CL_URSS DKWS_LUNAM_NK DKWS_LUNAM_CL_NK
+5 DKWS_LUNAM_URSS DKWS_LUNAM_CL_URSS DKWS_LUNAM_NK DKWS_LUNAM_CL_NK DKWS_LUNAM_YUG DKWS_LUNAM_CL_YUG
 # Paradrop: these may jump out of a flying plane, airborne infantry and light vehicles made for it.
 drop VDV URSS_90_VDV DKWS_VDV_RPG16_URSS Desantowa Desantowa_Saperow Fallschirmjager NK_Para NK_90_Para
 drop DKWS_US_Airborne_US DKWS_US_Airborne_CG_US CAN_85_PPLI Vandoos RFA_Fallschirm RFA_90_Fallschirm

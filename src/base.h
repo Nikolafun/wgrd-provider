@@ -1,11 +1,11 @@
 // The airbase of the cargo planes (part of cargo.cpp): a building like the FOB. A plane can only be bought while its player has one, and it starts there: a new plane stands on its runway
 // (runway.h) instead of coming from the edge of the map. cargo.txt names the planes and the bases; without such a base in the mod nothing changes.
-static char g_base_names[4][64], g_plane_names[4][64]; static int g_bases, g_plane_kinds; static DWORD g_base[4], g_kind[4]; static DWORD g_base_world;
-static DWORD PlaneKind(int i) { char path[128]; static DWORD at[4], world; if (world != *(DWORD*)WORLD) { DWORD k[4] = {}; for (int j = 0; j < g_plane_kinds; ++j) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", g_plane_names[j]); k[j] = FindObject(path); } memcpy(at, k, sizeof at); world = *(DWORD*)WORLD; } return at[i]; } // in the order of cargo.txt
+static char g_base_names[4][64], g_plane_names[PLANE_KINDS][64]; static int g_bases, g_plane_kinds; static DWORD g_base[4], g_kind[PLANE_KINDS]; static DWORD g_base_world;
+static DWORD PlaneKind(int i) { char path[128]; static DWORD at[PLANE_KINDS], world; if (world != *(DWORD*)WORLD) { DWORD k[PLANE_KINDS] = {}; for (int j = 0; j < g_plane_kinds; ++j) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", g_plane_names[j]); k[j] = FindObject(path); } memcpy(at, k, sizeof at); world = *(DWORD*)WORLD; } return at[i]; } // in the order of cargo.txt
 static DWORD Owner(DWORD unit) { return ((DWORD (__fastcall*)(DWORD, void*))0xb00700u)(unit + 0x24, nullptr); }
 static bool Bases() { // looked up once for every battle. The interface may ask at the same time: all is worked out first, then shown
     const DWORD world = *(DWORD*)WORLD; if (g_base_world != world || !world) {
-        DWORD base[4] = {}, kind[4] = {}; int n = 0, m = 0; char path[128]; auto find = [&](const char* name) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", name); return FindObject(path); };
+        DWORD base[4] = {}, kind[PLANE_KINDS] = {}; int n = 0, m = 0; char path[128]; auto find = [&](const char* name) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", name); return FindObject(path); };
         for (int i = 0; i < g_bases; ++i) if (const DWORD o = find(g_base_names[i])) base[n++] = o; for (int i = 0; i < g_plane_kinds; ++i) if (const DWORD o = find(g_plane_names[i])) kind[m++] = o;
         memcpy(g_base, base, sizeof base); memcpy(g_kind, kind, sizeof kind); g_base_world = world; Log("airbase: %d kinds of bases, %d kinds of planes\r\n", n, m);
     }

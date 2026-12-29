@@ -11,7 +11,7 @@ static Mods All(DWORD kind) {
 static DWORD In(const Mods& m, DWORD id) { const DWORD i = id & 0xffff; if (id == ~0u) return 0; DWORD r = m.at && i < m.count ? m.at[i] : 0; if (!r && m.idle && i < m.idles) r = m.idle[i]; return r; }
 static DWORD UnitAt(DWORD id) { return id == ~0u ? 0 : ((DWORD (__fastcall*)(DWORD*, void*))0xb00690u)(&id, nullptr); }
 static DWORD NetName(DWORD id) { const DWORD e = id == ~0u ? 0 : ((DWORD (__fastcall*)(DWORD*, void*))0xb006d0u)(&id, nullptr); return e ? *(DWORD*)(e + 0x1c) : 0; } // the number that orders carry. The unit numbers themselves differ from computer to computer: nothing in a battle may be put in order by them
-static int g_slots, g_plane_room[4]; static DWORD PlaneKind(int i); static struct Heavy { DWORD kind; int slots; } g_heavy[2048]; static int g_heavies; static char* g_names; static volatile bool g_known; // g_names: the lines of cargo.txt, looked up when the first plane is asked about
+static const int PLANE_KINDS = 40; static int g_slots, g_plane_room[PLANE_KINDS]; static DWORD PlaneKind(int i); static struct Heavy { DWORD kind; int slots; } g_heavy[2048]; static int g_heavies; static char* g_names; static volatile bool g_known; // g_names: the lines of cargo.txt, looked up when the first plane is asked about
 static bool Plane_(DWORD id) { // one of our planes?
     if (id == ~0u) return false; const DWORD u = ((DWORD (__cdecl*)(DWORD*))UNIT_FN)(&id), d = u ? *(DWORD*)(u + 4) : 0; if (!d) return false; const float off = *(float*)(d + 0x18) - g_height; return off > -0.5f && off < 0.5f;
 }
@@ -41,7 +41,7 @@ static Units Of(DWORD company) { // the units of a company
 static bool PlaneCompany(DWORD company) { const Units u = Of(company); return u.count && Plane_(u.at[0]); }
 static int Bars(DWORD plane);
 static int Used(DWORD plane, DWORD without) { DWORD l[32]; const int n = Loads(plane, l, 32); int s = Bars(plane); /* supplies */ for (int i = 0; i < n; ++i) if (CompanyOf(l[i]) != without) s += Slots(l[i]); return s; }
-static int RoomOf(DWORD plane) { const DWORD u = UnitAt(plane), kind = u ? *(DWORD*)(u + 0xdc) : 0; for (int i = 0; kind && i < 4; ++i) if (g_plane_room[i] && PlaneKind(i) == kind) return g_plane_room[i]; return g_slots; }
+static int RoomOf(DWORD plane) { const DWORD u = UnitAt(plane), kind = u ? *(DWORD*)(u + 0xdc) : 0; for (int i = 0; kind && i < PLANE_KINDS; ++i) if (g_plane_room[i] && PlaneKind(i) == kind) return g_plane_room[i]; return g_slots; }
 static bool Fits(DWORD load, DWORD holder) { // one unit for each plane, as in the game
     const Units a = Of(load), b = Of(holder); if (!a.count || !b.count || a.count > b.count) return false; for (int i = 0; i < a.count; ++i) if (Used(b.at[i], load) + Slots(a.at[i]) > RoomOf(b.at[i])) return false; return true;
 }
