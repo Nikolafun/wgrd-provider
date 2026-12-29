@@ -51,9 +51,12 @@ static void Write(DWORD o, const Plane& p, float x, float y, float z) {
     r.move[0] = (x - At(o, 0x174)) / UNIT; r.move[1] = (y - At(o, 0x178)) / UNIT; r.height = z / UNIT;
     r.speed[0] = p.hx * p.speed * level / UNIT; r.speed[1] = p.hy * p.speed * level / UNIT; r.speed[2] = p.speed * p.pitch / UNIT;
     if (p.mode == GROUND || p.mode == ROLL || p.mode == ROLLOUT) r.speed[2] = 0;
-    Turned(p.hx, p.hy, p.pitch, p.bank, r.rot); ((void (__fastcall*)(DWORD, void*, const Out*))WRITE_FN)(o, nullptr, &r);
+    Turned(p.hx, p.hy, p.pitch, p.bank, r.rot);
+    // A place or direction that is not a number goes into every effect of the plane, and the game's tree of things in the world breaks (crash of 29 Dec, step 3343)
+    const float* f = r.move; for (int i = 0; i < 16; ++i) if (i != 6 && i != 7 && !(f[i] > -1e8f && f[i] < 1e8f)) { static int said; if (++said <= 20) Log("CARGO %08x NOT A NUMBER %d: mode %d, to %d,%d,%d, heading %d %d, pitch %d, bank %d, speed %d\r\n", o, i, p.mode, (int)x, (int)y, (int)z, (int)(p.hx * 1000), (int)(p.hy * 1000), (int)(p.pitch * 1000), (int)(p.bank * 1000), (int)p.speed); return; }
+    ((void (__fastcall*)(DWORD, void*, const Out*))WRITE_FN)(o, nullptr, &r);
 }
-static void Say(const Plane& p, DWORD o, const char* what) { if (++g_said <= 500) Log("CARGO %08x %s at %d,%d height %d speed %d\r\n", o, what, (int)At(o, 0x174), (int)At(o, 0x178), (int)(At(o, 0x17c) - Ground(At(o, 0x174), At(o, 0x178))), (int)p.speed); }
+static void Say(const Plane& p, DWORD o, const char* what) { if (++g_said <= 3000) Log("CARGO %08x %s at %d,%d height %d speed %d\r\n", o, what, (int)At(o, 0x174), (int)At(o, 0x178), (int)(At(o, 0x17c) - Ground(At(o, 0x174), At(o, 0x178))), (int)p.speed); }
 static void To(Plane& p, DWORD o, Mode m) { p.mode = m; p.step = 0; Say(p, o, NAME[m]); }
 
 // How bad is a strip that starts at (x, y) and runs along (dx, dy)? Woods and houses count most, then bumps, slope and map edge.
@@ -178,7 +181,7 @@ static void __fastcall Draw(DWORD manager, void* edx, float time) {
             if (m.o && (now < m.seen || now - m.seen > 5)) { Remove(m, manager); m.o = 0; } // landed, cancelled, shot down or a new battle
             if (!m.o || !m.changed) continue;
             Remove(m, manager); m.changed = false; m.manager = manager; if (!Own(m.unit)) continue;
-            for (int i = 0; i < 2; ++i) m.drawer[i] = Create(manager, m.path[i]); if (++g_said <= 500) Log("arrow for unit %08x: %08x %08x\r\n", m.unit, m.drawer[0], m.drawer[1]);
+            for (int i = 0; i < 2; ++i) m.drawer[i] = Create(manager, m.path[i]); if (++g_said <= 3000) Log("arrow for unit %08x: %08x %08x\r\n", m.unit, m.drawer[0], m.drawer[1]);
         }
         static float ox, oy; const bool show = g_drag.held && g_drag.on; // a new pair only after a visible change of direction
         if ((g_pull.drawer[0] || g_pull.drawer[1]) && (!show || g_pull.manager != manager || g_drag.dx * ox + g_drag.dy * oy < 0.9985f)) Remove(g_pull, manager);
@@ -276,8 +279,8 @@ static void Move(Plane& p, DWORD o, int state, Target* t, float cruise) {
         return;
     }
     if (p.mode != FLY) To(p, o, FLY);
-    if (goal && state == 11 && t->speed == 0) { // the altitude button: "stay here at another height". It switches between low flight and the normal height of a plane.
-        p.high = !p.high; t->done = 1; Say(p, o, p.high ? "altitude: high" : "altitude: low"); Steer(p, o, p.hx, p.hy, false, TURN); Fly(p, o, cruise, 0, false, 0.25f); return;
+    if (goal && state == 11 && t->speed == 0) { // the altitude button: "stay here at another height". Our planes have only the normal height of a plane.
+        p.high = true; t->done = 1; Say(p, o, "altitude: stays high"); Steer(p, o, p.hx, p.hy, false, TURN); Fly(p, o, cruise, 0, false, 0.25f); return;
     }
     if (goal && state == 11) {
         const Course* c = Find(end[0], end[1]); const bool other = p.nx != end[0] || p.ny != end[1];
@@ -357,7 +360,7 @@ static bool AllInAir(const Ids* l) {
     for (DWORD i = 0; i < l->count; ++i) { bool found = false; for (int k = 0; k < 64; ++k) if (l->at[i] && (g_air[k] == l->at[i] || g_group[k] == l->at[i])) found = true; if (!found) return false; } return true;
 }
 static bool AllJump(const Ids* l) { if (!AllInAir(l)) return false; for (DWORD i = 0; i < l->count; ++i) { bool can = false; for (int k = 0; k < 64; ++k) if (g_can[k] && l->at[i] && (g_air[k] == l->at[i] || g_group[k] == l->at[i])) can = true; if (!can) return false; } return true; }
-static void Refused(const Ids* l) { if (++g_said <= 500) Log("unload: at once, %d selected, first %08x, planes in the air %08x %08x\r\n", l ? l->count : 0, l && l->at && l->count ? l->at[0] : 0, g_air[0], g_group[0]); }
+static void Refused(const Ids* l) { if (++g_said <= 3000) Log("unload: at once, %d selected, first %08x, planes in the air %08x %08x\r\n", l ? l->count : 0, l && l->at && l->count ? l->at[0] : 0, g_air[0], g_group[0]); }
 typedef void (__fastcall *PressFn)(DWORD panel, void* edx, DWORD button); static const DWORD PRESS_FN = 0x12090d0u, CLICK_FN = 0x1209430u, GIVE_FN = 0xbd77a0u;
 static void Let();
 static void __fastcall Press(DWORD panel, void* edx, DWORD button) { // interface thread: an order button or its key
@@ -365,7 +368,7 @@ static void __fastcall Press(DWORD panel, void* edx, DWORD button) { // interfac
         DWORD view = *(DWORD*)(panel + 0x10), selection = ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(view, nullptr); const Ids* l = selection ? ((const Ids* (__fastcall*)(DWORD, void*))0x1318dc0u)(selection, nullptr) : nullptr;
         // Not through the Move button: the game refuses that button for helicopters. Start "choose a place" directly.
         if (AllInAir(l)) {
-            Let(); g_armed = (LONG)type; if (++g_said <= 500) Log("%s: choose a place\r\n", type == LAND ? "land" : "unload"); DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr);
+            Let(); g_armed = (LONG)type; if (++g_said <= 3000) Log("%s: choose a place\r\n", type == LAND ? "land" : "unload"); DWORD manager = ((DWORD (__fastcall*)(DWORD, void*))0x51a500u)(view, nullptr);
             ((void (__fastcall*)(DWORD, void*, DWORD))0x1358d50u)(manager, edx, MOVE); return;
         } else if (type == UNLOAD) Refused(l);
     }
@@ -373,7 +376,7 @@ static void __fastcall Press(DWORD panel, void* edx, DWORD button) { // interfac
 }
 static void __fastcall Picture(DWORD manager, void* edx, DWORD type) { // interface thread: a click on the picture of the cargo
     DWORD selection = ((DWORD (__fastcall*)(DWORD, void*))0x59d510u)(*(DWORD*)(manager + 8), nullptr); const Ids* l = selection ? ((const Ids* (__fastcall*)(DWORD, void*))0x1318dc0u)(selection, nullptr) : nullptr;
-    LONG arm = type == UNLOAD && AllInAir(l) ? (LONG)UNLOAD : 0; Let(); g_armed = arm; if (arm) { type = MOVE; if (++g_said <= 500) Log("unload: choose a place (picture)\r\n"); } else Refused(l);
+    LONG arm = type == UNLOAD && AllInAir(l) ? (LONG)UNLOAD : 0; Let(); g_armed = arm; if (arm) { type = MOVE; if (++g_said <= 3000) Log("unload: choose a place (picture)\r\n"); } else Refused(l);
     ((void (__fastcall*)(DWORD, void*, DWORD))0x1358d50u)(manager, edx, type);
 }
 // Press, pull, release: the plane stops where the button went down and lands in the direction of the pull.
@@ -400,7 +403,7 @@ static void __fastcall Click(DWORD policy, void* edx, const float* at, DWORD que
     float to[3] = {at[0], at[1], at[2]}; if (!g_armed) if (const int used = RouteClick(policy, at, queue, to)) { if (used == 2) ((void (__fastcall*)(DWORD, void*, const float*, DWORD))CLICK_FN)(policy, edx, to, 0); return; }
     if (const LONG what = InterlockedExchange(&g_armed, 0)) {
         g_last_order[g_in & 15] = (DWORD)what; float* w = g_way[g_in & 15]; w[0] = w[1] = 0; if (g_arrows) { EnterCriticalSection(&g_lock); if (g_drag.held && Abs(at[0]) < 1e7f && Abs(at[1]) < 1e7f && Pull(at[0], at[1])) { w[0] = g_drag.dx; w[1] = g_drag.dy; to[0] = g_drag.x; to[1] = g_drag.y; } LeaveCriticalSection(&g_lock); }
-        if (++g_said <= 500) Log(w[0] || w[1] ? "unload: place and direction chosen\r\n" : "unload: place clicked\r\n"); InterlockedIncrement(&g_in);
+        if (++g_said <= 3000) Log(w[0] || w[1] ? "unload: place and direction chosen\r\n" : "unload: place clicked\r\n"); InterlockedIncrement(&g_in);
     }
     Let(); ((void (__fastcall*)(DWORD, void*, const float*, DWORD))CLICK_FN)(policy, edx, to, queue);
 }
@@ -408,15 +411,15 @@ static DWORD __cdecl Give(DWORD type, DWORD a, DWORD b, DWORD companies, DWORD t
     const bool unload = type == MOVE && g_out != g_in, jump = unload && g_last_order[g_out & 15] != LAND && AllJump((const Ids*)companies); float second[2]; // every order has a second point (for lines of units). It carries the direction here; Exec takes it out again.
     if (unload) { const float* w = g_way[g_out & 15]; const float mark = jump ? JUMP : MARK; second[0] = mark + w[0] * SPAN; second[1] = mark + w[1] * SPAN; b = (DWORD)second; type = 0x20; } // 0x20: the same order as a plain right click, which helicopters accept
     DWORD r = ((DWORD (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD, DWORD))GIVE_FN)(type, a, b, companies, targets, queue);
-    if (jump) { InterlockedIncrement(&g_out); if (++g_said <= 500) Log("drop: fly there and jump\r\n"); } // no order to land behind it
-    else if (unload) { const DWORD what = g_last_order[g_out & 15] == LAND ? LAND : UNLOAD; InterlockedIncrement(&g_out); ((void (__cdecl*)(DWORD, DWORD, DWORD))0xcfe1d0u)(what, companies, 1); if (++g_said <= 500) Log(what == LAND ? "land: fly there and land\r\n" : "unload: fly there and unload\r\n");
+    if (jump) { InterlockedIncrement(&g_out); if (++g_said <= 3000) Log("drop: fly there and jump\r\n"); } // no order to land behind it
+    else if (unload) { const DWORD what = g_last_order[g_out & 15] == LAND ? LAND : UNLOAD; InterlockedIncrement(&g_out); ((void (__cdecl*)(DWORD, DWORD, DWORD))0xcfe1d0u)(what, companies, 1); if (++g_said <= 3000) Log(what == LAND ? "land: fly there and land\r\n" : "unload: fly there and unload\r\n");
         const Ids* l = (const Ids*)companies; const float* at = (const float*)a; if (g_arrows && l && l->at && at) { EnterCriticalSection(&g_lock); for (DWORD i = 0; i < l->count && i < 16; ++i) { for (auto& w : g_wish) if (w.id == l->at[i]) w.id = 0; g_wish[g_next++ & 15] = {l->at[i], at[0], at[1]}; } LeaveCriticalSection(&g_lock); }
     }
     return r;
 }
 static bool g_place; // the order that is being carried out is "Unload" or "Land" and a place
 static void Ordered(const DWORD* at, DWORD count, const float* a) { // which of our planes does this order reach? at: numbers of units or of their companies
-    if (!at || !count || count > 512) return; for (const auto& p : P) if (p.o) { const DWORD m = CompanyModule(p.unit), group = m ? *(DWORD*)(m + 0x10) : ~0u; for (DWORD i = 0; i < count; ++i) if (at[i] == p.unit || (group != ~0u && at[i] == group)) { Called(p.unit, a[0], a[1], g_place); if (++g_said <= 500) Log("CARGO unit %08x gets an order for %d,%d%s\r\n", p.unit, (int)a[0], (int)a[1], g_place ? ", place to land" : ""); break; } }
+    if (!at || !count || count > 512) return; for (const auto& p : P) if (p.o) { const DWORD m = CompanyModule(p.unit), group = m ? *(DWORD*)(m + 0x10) : ~0u; for (DWORD i = 0; i < count; ++i) if (at[i] == p.unit || (group != ~0u && at[i] == group)) { Called(p.unit, a[0], a[1], g_place); if (++g_said <= 3000) Log("CARGO unit %08x gets an order for %d,%d%s\r\n", p.unit, (int)a[0], (int)a[1], g_place ? ", place to land" : ""); break; } }
 }
 static void NewBattle(); static void __fastcall Exec(DWORD item, void* edx, DWORD units, DWORD targets, const float* a, const float* b, DWORD c, DWORD d, DWORD e) { // simulation thread of every computer: the order is carried out
     NewBattle(); float plain[2]; const bool jump = b[0] > JUMP - 3 * SPAN && b[0] < JUMP + 3 * SPAN && b[1] > JUMP - 3 * SPAN && b[1] < JUMP + 3 * SPAN, place = jump || (b[0] > MARK / 2 && b[0] < 2 * MARK && b[1] > MARK / 2 && b[1] < 2 * MARK); g_place = place;

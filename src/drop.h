@@ -26,7 +26,7 @@ static void Down(const Fall& f) { // out of the plane (or of its vehicle), onto 
         DWORD rest[32]; const int left = Loads(f.in, rest, 32); Place_(t) = one != unit[i] ? one : left ? rest[0] : ~0u; if (Place_(m) != ~0u) continue;
         const DWORD to = In(All(0xac), unit[i]); if (!to) continue; float at[3] = {f.x + 1500.0f * i, f.y, 0}, free[3]; if (!OnMap(at[0], at[1])) at[0] = f.x; at[2] = Ground(at[0], at[1]); memcpy(free, at, 12); const DWORD can = ((DWORD (__cdecl*)(const DWORD*))0xb9c000u)(unit + i);
         ((void (__fastcall*)(DWORD, void*, float*, const float*, DWORD, DWORD, DWORD))0xaedb10u)(*(DWORD*)(*(DWORD*)WORLD + 0x28), nullptr, free, at, can, 0xff, 0); free[2] = Ground(free[0], free[1]); ((void (__fastcall*)(DWORD, void*, const float*))0xb543d0u)(to, nullptr, free);
-        if (++g_said <= 500) Log("drop: unit %08x is down at %d,%d (moved by %d,%d), %d left inside\r\n", unit[i], (int)free[0], (int)free[1], (int)(free[0] - at[0]), (int)(free[1] - at[1]), left);
+        if (++g_said <= 3000) Log("drop: unit %08x is down at %d,%d (moved by %d,%d), %d left inside\r\n", unit[i], (int)free[0], (int)free[1], (int)(free[0] - at[0]), (int)(free[1] - at[1]), left);
     }
     if (const DWORD now = In(All(HOLDER), group)) { DWORD rest[32]; const int left = Loads(f.in, rest, 32); Place_(now) = was != f.load ? was : left ? CompanyOf(rest[0]) : ~0u; }
 }
@@ -37,7 +37,7 @@ static void Rescue(DWORD id) { // its plane is lost: who is outside already come
 }
 static void Out(DWORD unit, DWORD in, const float* at, float hx, float hy, int now, int late) { // one parachute
     if (g_falls >= 64) return; const DWORD c = CompanyOf(unit), u = UnitAt(unit); if (c == ~0u || !u) return; const bool foot = ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1; const float far_ = THROWN - 6000.0f * late; float p[3] = {at[0] + hx * far_, at[1] + hy * far_, at[2]};
-    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float over = p[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_fall[g_falls - 1].at += dive; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, foot ? 0 : 1, dive); if (++g_said <= 500) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
+    if (!OnMap(p[0], p[1])) { p[0] = at[0]; p[1] = at[1]; } g_fall[g_falls++] = {c, NetName(c), in, now + FALL_ + late, p[0], p[1]}; float to[3] = {p[0], p[1], Ground(p[0], p[1])}; const float over = p[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_fall[g_falls - 1].at += dive; const float door[3] = {p[0] - hx * THROWN, p[1] - hy * THROWN, at[2]}; Chute(door, to, hx, hy, foot ? 0 : 1, dive); if (++g_said <= 3000) Log("drop: %s %08x jumps at %d,%d, %d above the ground\r\n", foot ? "squad" : "vehicle", unit, (int)p[0], (int)p[1], (int)(p[2] - Ground(p[0], p[1])));
     DWORD l[8]; for (int i = 0, n = Loads(unit, l, 8); i < n; ++i) Out(l[i], unit, p, hx, hy, now, late + 1 + i); // the squad of the vehicle, behind it
 }
 static int CratesIn(DWORD plane); static bool OutCrate(DWORD plane, const float* at, float hx, float hy, int now);

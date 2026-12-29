@@ -108,7 +108,20 @@ static void EvacStep(int now) {
     }
 }
 static int Lines_(float (*to)[4], int most) { int c = 0; const DWORD w = *(DWORD*)WORLD; if (!w || g_dest_world != w || Phase() != 1) return 0; const DWORD me = *(DWORD*)(w + 0x64); for (int i = 0; i < g_dests && c < most; ++i) { const Dest& d = g_dest[i]; if (d.player == me && Waits(d)) { to[c][0] = d.sx; to[c][1] = d.sy; to[c][2] = d.x; to[c++][3] = d.y; } } return c; }
+// The game's search for a free place for a flying unit that starts on the ground (0xae2d20) goes outwards in a spiral until it finds one. Its step is half the width of the unit's model. When that width is
+// not a number (or 0), or there is no free place at all, it never ends: the battle stood still for ever when a cargo plane was put down (29 Dec, step 16). The same search with a sound step and an end.
+typedef bool (__cdecl *StandsFn)(const float* at, const float* dir, DWORD body, float wide, DWORD how); static const DWORD SPIRAL_FN = 0xae2d20u, SPIRAL_CALLS[4] = {0xae2d0bu, 0xae66e0u, 0xae67aau, 0xcf0430u};
+static float* __fastcall Spiral(DWORD body, void*, float* out, const float* from, const float* dir, float wide, float step, DWORD how) {
+    const StandsFn stands = (StandsFn)0xae4de0u; auto sound = [](float v) { return v > -1e8f && v < 1e8f; }; alignas(16) float at[4] = {from[0], from[1], 0, 0}; static int said;
+    if (!sound(at[0]) || !sound(at[1]) || !sound(dir[0]) || !sound(dir[1])) { if (++said <= 20) Log("free place: asked at %x %x, direction %x %x: not a number\r\n", *(DWORD*)from, *(DWORD*)(from + 1), *(DWORD*)dir, *(DWORD*)(dir + 1)); out[0] = from[0]; out[1] = from[1]; return out; }
+    if (stands(at, dir, body, wide, how)) { out[0] = at[0]; out[1] = at[1]; return out; } const float was = step; if (!(step >= 500 && step <= 20000)) step = 5000; if (!(wide >= 0 && wide <= 20000)) wide = 5000;
+    float x = -dir[0] * step, y = -dir[1] * step; if (x * x + y * y < 1) x = -step, y = 0; int n = 0; bool found = false; for (; n < 6000 && x * x + y * y < 1e12f; ++n) { at[0] = from[0] + x; at[1] = from[1] + y; if (stands(at, dir, body, wide, how)) { found = true; break; } const float l = step / Root(x * x + y * y), a = -y * l, b = x * l; x += a; y += b; }
+    if ((was != step || !found) && ++said <= 20) Log("free place: from %d,%d, step %x became %d, %s after %d tries\r\n", (int)from[0], (int)from[1], *(const DWORD*)&was, (int)step, found ? "found" : "NOT FOUND", n);
+    out[0] = found ? at[0] : from[0]; out[1] = found ? at[1] : from[1]; return out;
+}
+static void Spirals() { BYTE b[5]; for (DWORD c : SPIRAL_CALLS) if (!Rd(c, b, 5) || b[0] != 0xe8 || c + 5 + *(DWORD*)(b + 1) != SPIRAL_FN) { Log("free place: off, unexpected game version\r\n"); return; } for (DWORD c : SPIRAL_CALLS) SwapCall(c, SPIRAL_FN, (void*)&Spiral); Log("free place: the search has an end\r\n"); }
 static void Deployment() {
+    Spirals();
     BYTE b[5]; for (DWORD c : ZONE_CALLS) if (!Rd(c, b, 5) || b[0] != 0xe8 || c + 5 + *(DWORD*)(b + 1) != ZONE_FN) { Log("deployment anywhere off: unexpected game version\r\n"); return; }
     if (!SwapCall(MAKE_CALL, MAKE_FN, (void*)&Make)) { Log("deployment anywhere off: unexpected game version\r\n"); return; } for (DWORD c : ZONE_CALLS) SwapCall(c, ZONE_FN, (void*)&Anywhere); g_deploy = true; Log("deployment anywhere on\r\n");
 }

@@ -79,7 +79,7 @@ static bool RoomCall(int side) {
 static const DWORD JOIN = 0xd90e1au, JOIN_YES = 0xd90e24u, JOIN_NO = 0xd91148u; // compare and jump, 10 bytes
 static bool __cdecl Join(DWORD load, DWORD module) {
     if (Place_(module) == ~0u) return true; if (Place_(module) == load) return false; const Units mine = Of(load); if (const DWORD m = mine.count ? In(All(LOADED), mine.at[0]) : 0; m && Place_(m) != ~0u) return false; /* already inside */ const DWORD holder = *(DWORD*)(module + 8); if (!PlaneCompany(holder) || !Fits(load, holder)) return false;
-    if (++g_said <= 500) Log("hold: one more unit, %d of %d slots were taken\r\n", Used(Of(holder).at[0], load), RoomOf(Of(holder).at[0])); return true;
+    if (++g_said <= 3000) Log("hold: one more unit, %d of %d slots were taken\r\n", Used(Of(holder).at[0], load), RoomOf(Of(holder).at[0])); return true;
 }
 static bool JoinJump() {
     BYTE* const c = (BYTE*)VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE), *p = c; DWORD old; if (!c || !VirtualProtect((void*)JOIN, 10, PAGE_EXECUTE_READWRITE, &old)) return false;
@@ -91,21 +91,43 @@ static bool JoinJump() {
 // A company with the order to get into one of our planes gets in as soon as it is next to it: the same message the game sends itself (0xd17900), so everything after it is the game's own code.
 static const float DOOR = 9500, DOOR_FAR = 17000; // a C-17 is about 11000 long and 11000 wide
 static struct Boarder { DWORD id; int seen, sent, still; float x, y; } g_board[64];
+// The game gives such an order up when the company comes to a stop before it is inside (the meeting point is never free), and the player had to click again. The wish is kept: who stands without any other order near the plane it was sent to gets in.
+static struct Wish_ { DWORD id, name, holder; int at; } g_wishes[64]; static const float DOOR_WISH = 30000; static DWORD g_wish_world;
+static void Wished(DWORD id, DWORD holder, int now) { Wish_* w = nullptr; for (auto& q : g_wishes) if (q.name && q.id == id) w = &q; if (!w) for (auto& q : g_wishes) if (!w && (!q.name || now - q.at > 600)) w = &q; if (w) *w = {id, NetName(id), holder, now}; }
+// Whose place or direction in the world is not a number? Told once for each of the first ones, with what it does
+static void Numbers(const Mods& places, int now) {
+    static int said; if (said >= 20) return; static DWORD last; for (DWORD i = 0; places.at && i < places.count; ++i) {
+        const DWORD m = places.at[i]; if (!m) continue; static const int OF[9] = {0x30, 0x34, 0x38, 0x50, 0x54, 0x58, 0x70, 0x74, 0x78}; for (int k = 0; k < 9; ++k) { const float v = *(float*)(m + OF[k]); if (v > -1e9f && v < 1e9f) continue; const DWORD id = *(DWORD*)(m + 8); if (id == last) break; last = id; const DWORD c = CompanyOf(id), l = In(All(LOADED), id);
+            ++said; Log("NOT A NUMBER: unit %08x, network %08x, value %x at %x, step %d, company %08x, inside %08x, plane %d\r\n", id, NetName(id), *(DWORD*)(m + OF[k]), OF[k], now, c, l ? Place_(l) : ~0u, (int)PlaneCompany(c)); break; }
+    }
+}
 static void HoldStep(int now) {
-    if (g_slots < 1) return; DWORD going = 0; ((void (__cdecl*)(DWORD*))0xb6f160u)(&going); const Mods orders = All(0xc8), places = All(0xac);
+    if (g_slots < 1) return; DWORD going = 0; ((void (__cdecl*)(DWORD*))0xb6f160u)(&going); const Mods orders = All(0xc8), places = All(0xac); Numbers(places, now);
     struct Way_ { DWORD name, m; }; static Way_ who_[256]; int all = 0; // two that want the last room: the order must be the same on every computer
     for (int part = 0; part < 2; ++part) { DWORD* const at = part ? orders.idle : orders.at; for (DWORD i = 0, c = part ? orders.idles : orders.count; at && i < c && all < 256; ++i) if (at[i] && *(DWORD*)(at[i] + 0x10) == going) who_[all++] = {NetName(*(DWORD*)(at[i] + 8)), at[i]}; }
     for (int i = 1; i < all; ++i) for (int k = i; k && who_[k].name < who_[k - 1].name; --k) { const Way_ t = who_[k]; who_[k] = who_[k - 1]; who_[k - 1] = t; }
     { for (int i = 0; i < all; ++i) {
         const DWORD m = who_[i].m; if (!m || *(DWORD*)(m + 0x10) != going || !*(DWORD*)(m + 0x18)) continue; const DWORD id = *(DWORD*)(m + 8), holder = *(DWORD*)(*(DWORD*)(m + 0x18) + 0x10); if (holder == ~0u || holder == id || !PlaneCompany(holder)) continue;
+        Wished(id, holder, now);
         const Units u = Of(id); const DWORD plane = Of(holder).at[0], pm = In(places, plane), l = u.count ? In(All(LOADED), u.at[0]) : 0; if (!pm || !l || Place_(l) != ~0u) continue;
         const Plane* p = nullptr; for (const auto& q : P) if (q.o && q.unit == plane && now - q.seen < 20) p = &q; float far_ = 0, x = 0, y = 0; bool there = true;
         for (int k = 0; k < u.count; ++k) { const DWORD um = In(places, u.at[k]); if (!um) { there = false; break; } x = *(float*)(um + 0x30); y = *(float*)(um + 0x34); const float a = x - *(float*)(pm + 0x30), b = y - *(float*)(pm + 0x34), d = Root(a * a + b * b); if (d > far_) far_ = d; } if (!there) continue;
         Boarder* b = nullptr; for (auto& q : g_board) if (q.id == id && now - q.seen < 10) b = &q; if (!b) for (auto& q : g_board) if (!q.id || now - q.seen >= 10) { q = {}; q.id = id; q.sent = -1000; q.x = x; q.y = y; b = &q; break; } if (!b) continue;
         const int before = b->still; b->seen = now; if (Abs(b->x - x) + Abs(b->y - y) > 60) { b->still = 0; b->x = x; b->y = y; } else ++b->still; const bool down = p && p->mode == GROUND, room = Fits(id, holder);
         static int said; if (((now % 10 == 0 && b->still < 30) || (before == 14 && b->still == 15)) && ++said <= 300) Log("hold: company %08x is %d from the plane, stands for %d steps, plane %s, %s\r\n", id, (int)far_, b->still, down ? "ready" : "not ready", room ? "room" : "no room");
-        if (!down || !room || now - b->sent < 15 || !(far_ < DOOR || (far_ < DOOR_FAR && b->still >= 10))) continue; b->sent = now; DWORD who = id; ((void (__cdecl*)(DWORD*))0xd17900u)(&who); if (++g_said <= 500) Log("hold: company %08x gets in, %d away\r\n", id, (int)far_);
+        if (!down || !room || now - b->sent < 15 || !(far_ < DOOR_FAR)) continue; b->sent = now; DWORD who = id; ((void (__cdecl*)(DWORD*))0xd17900u)(&who); if (++g_said <= 3000) Log("hold: company %08x gets in, %d away\r\n", id, (int)far_);
     } }
+    // Those whose order is over
+    if (g_wish_world != *(DWORD*)WORLD) { g_wish_world = *(DWORD*)WORLD; memset(g_wishes, 0, sizeof g_wishes); } DWORD none = 0; ((void (__cdecl*)(DWORD*))0xb6f190u)(&none); int order[64], c = 0;
+    for (int i = 0; i < 64; ++i) if (g_wishes[i].name) { int k = c++; while (k && g_wishes[order[k - 1]].name > g_wishes[i].name) { order[k] = order[k - 1]; --k; } order[k] = i; } // the same order on every computer
+    for (int i = 0; i < c; ++i) {
+        Wish_& w = g_wishes[order[i]]; if (now == w.at) continue; if (now < w.at || now - w.at > 600 || NetName(w.id) != w.name || !PlaneCompany(w.holder)) { w.name = 0; continue; }
+        const DWORD m = In(orders, w.id); const Units u = Of(w.id); if (!m || !u.count) { w.name = 0; continue; } const DWORD does = *(DWORD*)(m + 0x10); if (does == going) continue; if (does != none) { w.name = 0; continue; } // it has another order now
+        const DWORD plane = Of(w.holder).at[0], pm = In(places, plane), l = In(All(LOADED), u.at[0]); if (!pm || !l || Place_(l) != ~0u) { w.name = 0; continue; } const Plane* p = nullptr; for (const auto& q : P) if (q.o && q.unit == plane && now - q.seen < 20) p = &q;
+        float far_ = 0; bool there = true; for (int k = 0; k < u.count; ++k) { const DWORD um = In(places, u.at[k]); if (!um) { there = false; break; } const float a = *(float*)(um + 0x30) - *(float*)(pm + 0x30), b = *(float*)(um + 0x34) - *(float*)(pm + 0x34), d = Root(a * a + b * b); if (d > far_) far_ = d; }
+        if (!there || far_ > DOOR_WISH) { w.name = 0; continue; } if (!p || p->mode != GROUND || !Fits(w.id, w.holder)) continue;
+        DWORD who = w.id; w.name = 0; static int said; if (++said <= 100) Log("hold: company %08x stands %d from the plane without an order, gets in\r\n", who, (int)far_); ((void (__cdecl*)(DWORD*))0xd17900u)(&who);
+    }
 }
 // The messages behind loading and unloading of single units and whole companies. A message is a list of named values.
 static DWORD* Value(DWORD message, DWORD name) { DWORD* const at = *(DWORD**)(message + 0x7c); for (DWORD i = 0, n = *(DWORD*)(message + 0x80); at && i < n && i < 32; ++i) if (*(DWORD*)(at[i] + 4) == name) return (DWORD*)(at[i] + 8); return nullptr; }
@@ -119,14 +141,14 @@ static void __cdecl Free(DWORD message) { // unit out of the transporter: it app
     const DWORD was = Place_(m); Place_(m) = load; g_free(message); const bool out = Place_(k) == ~0u; if (!out) { Place_(m) = was; return; }
     DWORD rest[32]; const int left = Loads(plane, rest, 32); Place_(m) = was != load ? was : left ? rest[0] : ~0u; const int way = (left % 8) * 2 + (left / 8 & 1); const DWORD from = In(All(0xac), plane), to = In(All(0xac), load); if (!from || !to) return; const float r = left < 8 ? 3300.0f : 5400.0f;
     float at[3] = {*(float*)(from + 0x30) + DIR[way][0] * r, *(float*)(from + 0x34) + DIR[way][1] * r, *(float*)(from + 0x38)}, free[3] = {at[0], at[1], at[2]}; if (!OnMap(at[0], at[1])) return; const DWORD can = ((DWORD (__cdecl*)(const DWORD*))0xb9c000u)(&load);
-    ((void (__fastcall*)(DWORD, void*, float*, const float*, DWORD, DWORD, DWORD))0xaedb10u)(*(DWORD*)(*(DWORD*)WORLD + 0x28), nullptr, free, at, can, 0xff, 0); free[2] = Ground(free[0], free[1]); ((void (__fastcall*)(DWORD, void*, const float*))0xb543d0u)(to, nullptr, free);
-    if (++g_said <= 500) Log("hold: unit %08x leaves, %d left inside, place %d,%d\r\n", load, left, (int)(free[0] - at[0]), (int)(free[1] - at[1]));
+    ((void (__fastcall*)(DWORD, void*, float*, const float*, DWORD, DWORD, DWORD))0xaedb10u)(*(DWORD*)(*(DWORD*)WORLD + 0x28), nullptr, free, at, can, 0xff, 0); if (!(Abs(free[0] - at[0]) < 60000 && Abs(free[1] - at[1]) < 60000)) { static int said; if (++said <= 20) Log("hold: the free place for %08x is far or not a number (%x %x)\r\n", load, *(DWORD*)free, *(DWORD*)(free + 1)); free[0] = at[0]; free[1] = at[1]; } free[2] = Ground(free[0], free[1]); ((void (__fastcall*)(DWORD, void*, const float*))0xb543d0u)(to, nullptr, free);
+    if (++g_said <= 3000) Log("hold: unit %08x leaves, %d left inside, place %d,%d\r\n", load, left, (int)(free[0] - at[0]), (int)(free[1] - at[1]));
 }
 static void __cdecl Empty(DWORD message) { // a company leaves its transporter: with a plane everything leaves
     DWORD* const h = Value(message, 0x2040488u), *l = Value(message, 0x2040489u); if (!h || !l || !PlaneCompany(*h)) return g_empty(message);
     const DWORD first = *l, holder = *h; DWORD other[32]; int n = 0; const Units u = Of(holder); for (int i = 0; i < u.count; ++i) { DWORD in[32]; const int c = Loads(u.at[i], in, 32); for (int k = 0; k < c && n < 32; ++k) { const DWORD q = CompanyOf(in[k]); bool twice = q == first || q == ~0u; for (int j = 0; j < n; ++j) twice |= other[j] == q; if (!twice) other[n++] = q; } }
     DWORD air = ~0u; int went = 0; for (int i = -1; i < n; ++i) { const DWORD q = i < 0 ? first : other[i], m = In(All(HOLDER), holder); if (!m) break; if (Falling(q)) { air = q; continue; } /* outside already, under its parachute */ Place_(m) = q; *l = q; g_empty(message); ++went; }
-    *l = first; if (air != ~0u) if (const DWORD m = In(All(HOLDER), holder)) Place_(m) = air; if (went > 1 && ++g_said <= 500) Log("hold: %d companies leave the plane\r\n", went);
+    *l = first; if (air != ~0u) if (const DWORD m = In(All(HOLDER), holder)) Place_(m) = air; if (went > 1 && ++g_said <= 3000) Log("hold: %d companies leave the plane\r\n", went);
 }
 // A plane is lost, or given away: what happens to it happens to all that is inside.
 static const DWORD LOST_CALL = 0xbb8e8du, LOST_FN = 0xd90a90u;
@@ -134,7 +156,7 @@ static void __cdecl Lost(DWORD* id, DWORD how) {
     Rescue(*id); DWORD more[64]; int n = 0; const Mods lm = All(HOLDER);
     if (const DWORD m = In(All(TRANSPORTER), *id)) { const DWORD own = Place_(m); DWORD in[32]; const int c = Loads(*id, in, 32); for (int i = 0; i < c; ++i) if (in[i] != own) more[n++] = in[i]; } // only our planes ever have more than one
     else if (const DWORD h = In(lm, *id)) { const DWORD own = Place_(h); const Units u = Of(*id); for (int i = 0; i < u.count; ++i) { DWORD in[32]; const int c = Loads(u.at[i], in, 32); for (int k = 0; own != ~0u && k < c && n < 64; ++k) { const DWORD q = CompanyOf(in[k]); bool twice = q == own || q == ~0u; for (int j = 0; j < n; ++j) twice |= more[j] == q; if (!twice) more[n++] = q; } } }
-    ((void (__cdecl*)(DWORD*, DWORD))LOST_FN)(id, how); for (int i = 0; i < n; ++i) ((void (__cdecl*)(DWORD*, DWORD, DWORD))0xb7f870u)(&more[i], *(DWORD*)(how + 0xc), 0); if (n && ++g_said <= 500) Log("hold: %d more inside a lost plane\r\n", n);
+    ((void (__cdecl*)(DWORD*, DWORD))LOST_FN)(id, how); for (int i = 0; i < n; ++i) ((void (__cdecl*)(DWORD*, DWORD, DWORD))0xb7f870u)(&more[i], *(DWORD*)(how + 0xc), 0); if (n && ++g_said <= 3000) Log("hold: %d more inside a lost plane\r\n", n);
 }
 static MessageFn Jump(DWORD at, void* to, const BYTE (&first)[5]) { // the first five bytes are whole instructions
     BYTE b[5]; DWORD old; if (!Rd(at, b, 5) || memcmp(b, first, 5)) return nullptr; BYTE* const c = (BYTE*)VirtualAlloc(nullptr, 32, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE); if (!c || !VirtualProtect((void*)at, 5, PAGE_EXECUTE_READWRITE, &old)) return nullptr;

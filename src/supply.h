@@ -30,7 +30,7 @@ static void Siphon(int now) { // trucks next to a plane
             if (g->seen != now) { if (Abs(g->x - x) + Abs(g->y - y) > 60) { g->still = 0; g->x = x; g->y = y; } else ++g->still; g->seen = now; } if (g->still < 10) continue; const DWORD name = NetName(id); if (name < best_name) { best_name = name; best = m; } // it stands for two seconds
         }
         if (!best) continue; Stock* s = StockOf(p.unit, true); if (!s) continue; const int free_ = (RoomOf(p.unit) - Used(p.unit, ~0u)) * BAR + Bars(p.unit) * BAR - s->amount; int take = (int)*(float*)(best + 0x18); if (take > FLOW) take = FLOW; if (take > free_) take = free_; if (take <= 0) continue;
-        if (!s->amount || s->amount / BAR != (s->amount + take) / BAR) if (++g_said <= 500) Log("supplies: plane %08x takes them from %08x, %d inside\r\n", p.unit, *(DWORD*)(best + 8), s->amount + take); s->amount += take; SetSupply(best, *(float*)(best + 0x18) - take);
+        if (!s->amount || s->amount / BAR != (s->amount + take) / BAR) if (++g_said <= 3000) Log("supplies: plane %08x takes them from %08x, %d inside\r\n", p.unit, *(DWORD*)(best + 8), s->amount + take); s->amount += take; SetSupply(best, *(float*)(best + 0x18) - take);
     }
 }
 static DWORD MakeUnit(DWORD kind, DWORD player, float x, float y) { // as if the player had bought it, at this place. Returns its number or ~0
@@ -45,13 +45,13 @@ static void Live(DWORD company) {
 }
 static void SupplyStep(int now) {
     if (!g_crate_holds || !CrateKinds()) return; Siphon(now);
-    for (int i = 0; i < g_newborns; ++i) { Fresh& f = g_newborn[i]; const Units u = Of(f.id); const DWORD unit = u.count ? u.at[0] : f.id, m = SupplyOf(unit); if (m) SetSupply(m, (float)f.amount); if (m && u.count) Live(f.id); if (m || ++f.tries > 10) { if (++g_said <= 500) Log("supplies: crate %08x has %d%s\r\n", unit, f.amount, m ? "" : ", but no place for them"); g_newborn[i--] = g_newborn[--g_newborns]; } }
-    for (int i = 0; i < g_crates; ++i) if (now >= g_crate[i].at) { const Crate c = g_crate[i]; for (int k = i; k + 1 < g_crates; ++k) g_crate[k] = g_crate[k + 1]; --g_crates; --i; const DWORD id = MakeUnit(c.kind, c.player, c.x, c.y); if (++g_said <= 500) Log("supplies: crate with %d is down at %d,%d, unit %08x\r\n", c.amount, (int)c.x, (int)c.y, id);
+    for (int i = 0; i < g_newborns; ++i) { Fresh& f = g_newborn[i]; const Units u = Of(f.id); const DWORD unit = u.count ? u.at[0] : f.id, m = SupplyOf(unit); if (m) SetSupply(m, (float)f.amount); if (m && u.count) Live(f.id); if (m || ++f.tries > 10) { if (++g_said <= 3000) Log("supplies: crate %08x has %d%s\r\n", unit, f.amount, m ? "" : ", but no place for them"); g_newborn[i--] = g_newborn[--g_newborns]; } }
+    for (int i = 0; i < g_crates; ++i) if (now >= g_crate[i].at) { const Crate c = g_crate[i]; for (int k = i; k + 1 < g_crates; ++k) g_crate[k] = g_crate[k + 1]; --g_crates; --i; const DWORD id = MakeUnit(c.kind, c.player, c.x, c.y); if (++g_said <= 3000) Log("supplies: crate with %d is down at %d,%d, unit %08x\r\n", c.amount, (int)c.x, (int)c.y, id);
         if (id != ~0u && g_newborns < 32) g_newborn[g_newborns++] = {id, NetName(id), c.amount, 0}; }
 }
 static bool CanCrate(DWORD plane) { const Stock* s = StockOf(plane, false); return s && s->amount > 0 && CrateFor(plane); }
 static int CratesIn(DWORD plane) { const Stock* s = CanCrate(plane) ? StockOf(plane, false) : nullptr; return s ? (s->amount + g_crate_holds - 1) / g_crate_holds : 0; }
 static bool OutCrate(DWORD plane, const float* at, float hx, float hy, int now) {
     Stock* s = CanCrate(plane) ? StockOf(plane, false) : nullptr; const DWORD owner = OwnerOf(plane); if (!s || !owner || g_crates >= 64) return false; const int n = s->amount < g_crate_holds ? s->amount : g_crate_holds; float to[3] = {at[0] + hx * THROWN, at[1] + hy * THROWN, 0}; if (!OnMap(to[0], to[1])) { to[0] = at[0]; to[1] = at[1]; } to[2] = Ground(to[0], to[1]);
-    const float over = at[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_crate[g_crates++] = {now + FALL_ + dive, n, to[0], to[1], owner, CrateFor(plane)}; s->amount -= n; Chute(at, to, hx, hy, 2, dive); if (++g_said <= 500) Log("supplies: crate with %d jumps at %d,%d, %d left\r\n", n, (int)at[0], (int)at[1], s->amount); return true;
+    const float over = at[2] - to[2] - OPEN_AT; const int dive = over > DIVE ? (int)(over / DIVE) : 0; g_crate[g_crates++] = {now + FALL_ + dive, n, to[0], to[1], owner, CrateFor(plane)}; s->amount -= n; Chute(at, to, hx, hy, 2, dive); if (++g_said <= 3000) Log("supplies: crate with %d jumps at %d,%d, %d left\r\n", n, (int)at[0], (int)at[1], s->amount); return true;
 }
