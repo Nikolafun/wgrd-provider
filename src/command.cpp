@@ -308,6 +308,14 @@ static void __fastcall Killed(DWORD body, void* edx, DWORD a, DWORD b, DWORD c) 
     const DWORD ammo = *(DWORD*)(what + 0x48); if (!ammo) return; const DWORD team = ((DWORD (__fastcall*)(DWORD, void*, DWORD))0xbb1330u)(*(DWORD*)WORLD, nullptr, *(DWORD*)(unit + 0x3c)); float at[3]; memcpy(at, (const void*)(place + 0x30), 12);
     Boom(hits, ammo, team, what, at, 0.2f, 0, 1); Boom(hits, ammo, team, what, at, 0.2f, SHIP | BIG, 6); static int said; if (++said <= 10) Log("building: destroyed, explodes\r\n");
 }
+// A steerable missile is a unit with a price, so one that was shot down stood among the losses after the battle and gave its enemy points. The game counts a dead unit in one place (losses, kills, points of
+// the destruction mode); a missile is left out there. The experience of the air defence comes from the damage it does times the price of its target, in another place, and stays.
+static const DWORD COUNT_SLOTS[2] = {0x1994448u, 0x19a98c8u}, COUNT_FN = 0xb9b680u, GUIDED_VT = 0x19b9d54u;
+static bool Guided(DWORD kind) { const DWORD list = kind ? *(DWORD*)(kind + 0x2c) : 0, n = list ? *(DWORD*)(kind + 0x30) : 0; for (DWORD i = 0; i < n && i < 64; ++i) { const DWORD m = *(DWORD*)(list + 8 * i + 4); if (m && *(DWORD*)m == GUIDED_VT) return true; } return false; }
+static void __fastcall Counted(DWORD unit, void* edx, DWORD why) {
+    if (Guided(*(DWORD*)(unit + 0xdc))) { static int said; if (++said <= 20) Log("missile: not counted as a loss\r\n"); return; }
+    ((void (__fastcall*)(DWORD, void*, DWORD))COUNT_FN)(unit, edx, why);
+}
 static int __cdecl Where(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const int w = ((int (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))WHERE_FN)(hit, b, c, d, e); return *(DWORD*)(hit + 0x50) & (BURST | POP) ? 5 : w; } // 5: in the air
 // How big: the game's own size is that of a small missile (some 5 m), nothing to see from a missile that is shot down 2 km above the ground.
 static float __cdecl Power(DWORD hit, DWORD b, DWORD c, DWORD d, DWORD e) { const DWORD m = *(DWORD*)(hit + 0x50); if (m & SHIP) return m & BIG ? 25 : 3; /* 25 is the most the effect takes */ if (m & BIG) return 30; if (m & BURST) return 12; if (m & DUST) return 7; if (m & POP) return m & BITE ? 4.5f : 8; return ((float (__cdecl*)(DWORD, DWORD, DWORD, DWORD, DWORD))POWER_FN)(hit, b, c, d, e); }
@@ -729,6 +737,7 @@ static bool On() {
     if (booms) DestructStart();
     Log("explosion of supply bases %s\r\n", booms && Call(KILLED_CALL, KILLED_FN, (void*)&Killed, nullptr) ? "on" : "off: unexpected game version");
     TipsStart();
+    for (DWORD slot : COUNT_SLOTS) Swap(slot, COUNT_FN, (void*)&Counted, "missiles are no losses");
     Log("impact picture ahead of missiles %s\r\n", Call(SOON_CALL, SOON_FN, (void*)&Soon, nullptr) ? "off" : "on: unexpected game version");
     const bool orders = TakeOrders(); Log("waypoints with Shift %s\r\n", orders ? "on" : "off: unexpected game version");
     InitializeCriticalSection(&g_own_lock); Watched(&g_own_lock, "own units"); g_own_on = true; InitializeCriticalSection(&g_cs); Watched(&g_cs, "routes"); g_routes = orders && Call(PLACE_CALL, PLACE_FN, (void*)&TakePlace, nullptr); Viewing(); Swap(CHOICE_SLOT, CHOICE_FN, (void*)&ChoiceDraw, "unit panel with Tab"); Swap(VIEWER_SLOT, VIEWER_FN, (void*)&ViewerDraw, "fire in the unit view"); Log("planned missile routes %s\r\n", g_routes ? "on" : "off: unexpected game version");

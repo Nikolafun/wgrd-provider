@@ -1,4 +1,4 @@
-# WGRD provider 0.76.0-test
+# WGRD provider 0.76.1-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -62,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    25e3a366ebf0f3867ca3b95d39174fd89f0db28606bad12cf483a9ea20b2c964
+    5156838f72b09a30c0a71e123d00d7e41fcf7d4412d8c6a831cb13856383da0c
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 
@@ -85,6 +85,7 @@ The table holds the places of the first features. Later ones are named on the pa
 | 0x19ba194 | plane placement (pointer) | Airfield |
 | 0x19ba19c | plane movement step (pointer) | Airfield |
 | 0xd2d850 | "has the evacuated group left" test (jump at the start) | Airfield |
+| 0x1994448, 0x19a98c8 | table entries of the function that counts a dead unit (losses, kills, points): a steerable missile is left out, the experience for shooting it down stays | Missiles |
 | 0xcf4019 | call to the guided missile step: missiles that belong to a company are not given up as "past the target" while they climb or turn | Command units (test) |
 | 0xd07ea0 | place of the unit in the armory (jump at the start) | Showroom |
 
