@@ -10,7 +10,7 @@
 // for the launcher. The last copy says "route complete" and is then carried out as a plain "fire position" order.
 static const int PLACES = 5, SHOTS = 8; static const DWORD FIRE = 2;
 struct Way { int n; float p[PLACES][2]; bool own; float goal[2]; }; // own: this missile has its own attack marker, sent apart from the order
-struct Rack { DWORD id; Way next[SHOTS], way[SHOTS]; int count, taken, mine[SHOTS], quota; bool hold, seen; float aim[2]; int last; float close; }; static Rack R[64]; // one per launcher, by unit number
+struct Rack { DWORD id; Way next[SHOTS], way[SHOTS]; int count, taken, mine[SHOTS], quota; bool hold, seen; float aim[2]; int last; float close, real, held; }; static Rack R[64]; // one per launcher, by unit number
 static DWORD g_rack_kind[64]; static int g_rack_points[64], g_rack_kinds; static bool g_rack_live[64]; // live: the player may take over the missile in flight
 static bool RackUnit(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; if (!d) return false; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return true; return false; }
 static bool LiveOf(DWORD unit) { DWORD d = unit ? *(DWORD*)(unit + 0xdc) : 0; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == d) return g_rack_live[i]; return false; }
@@ -29,6 +29,13 @@ static bool Unpack(const float* b, int& slot, int& x, int& y) {
 // parts per shot, shots of one salvo (the launcher stops after so many), total, parts per salvo; time until it is ready, state (1: reloading).
 struct Stock { DWORD rest, going, magazine, shown, part, burst, total, salvo; float ready, ready2; DWORD state, used; }; struct Gun { Stock* stock; DWORD turret; };
 static DWORD Both(DWORD kind, DWORD id) { const DWORD m = Of(Active(kind), id); return m ? m : Of(Idle(kind), id); } // also planes that are not on the map yet
+// The launcher has fired what was asked for and waits for its next target. It is kept back with the clock of the reload, and the time at which the game itself would have it loaded is kept (real).
+// State 4 is an empty launcher: nothing to hold. When a truck has brought a missile the game starts the clock (state 1), and only then it says something. Loaded otherwise: ready now.
+static void Wait(Stock* s, float& real, float& held, float now) {
+    if (s->state == 4) { real = held = 0; return; } if (s->state != 1) real = now; else if (s->ready2 != held) real = s->ready2;
+    s->state = 1; held = real > now + 2 ? real : now + 2; s->ready = s->ready2 = held;
+}
+static void Free(Stock* s, float real, float held, float now) { if (s->state == 1 && s->ready2 == held) s->ready = s->ready2 = real > now ? real : now; } // the next order: the rest of the reload still has to pass
 static Gun GunOf(DWORD id) { // the weapon with the planned missiles: indirect missile ammunition
     Gun g = {}; const DWORD m = Both(0x208, id); if (!m || *(DWORD*)m != 0x19bf3a8u) return g; const DWORD* t = *(const DWORD**)(m + 0x20);
     for (DWORD i = 0, n = *(DWORD*)(m + 0x24); t && i < n && i < 16; ++i) for (DWORD k = 0, at = *(DWORD*)(t[i] + 0x20), c = *(DWORD*)(t[i] + 0x24); at && k < c && k < 16; ++k, at += 0x70) {
@@ -53,7 +60,7 @@ static void RoutesNew(); static DWORD __cdecl TakePlace(const List* units, const
             for (DWORD j = 0; units && j < units->count; ++j) if (units->at[j] == id || (group && units->at[j] == group)) in = (int)j; if (in < 0) continue;
             Rack* r = RackOf(id, ours); if (!r || hit >= 64) continue; bool twice = false; for (int j = 0; j < hit; ++j) if (given[j] == r) twice = true; if (twice) continue; from[hit] = in; given[hit++] = r;
             if (!ours) { r->count = r->taken = r->quota = 0; r->hold = false; Burst(GunOf(id), 0); } // any other order: the route is dropped
-            else if (slot == DONE) { if (r->hold && r->taken >= r->quota) { const Gun g = GunOf(id); if (g.stock && g.stock->state == 1) g.stock->ready = g.stock->ready2 = Now(); } r->count = (y >> 9 & 7) + 1; for (int j = 0; j < SHOTS; ++j) { r->next[j].n = (j < 5 ? x >> 3 * j : y >> 3 * (j - 5)) & 7; if (r->next[j].n > PLACES) r->next[j].n = 0; r->next[j].own = j > 0; } memcpy(r->way, r->next, sizeof r->way); r->taken = r->quota = 0; r->hold = true; r->seen = false; r->close = 0; r->aim[0] = a[0]; r->aim[1] = a[1]; }
+            else if (slot == DONE) { if (r->hold && r->taken >= r->quota) { const Gun g = GunOf(id); if (g.stock) Free(g.stock, r->real, r->held, Now()); } r->count = (y >> 9 & 7) + 1; for (int j = 0; j < SHOTS; ++j) { r->next[j].n = (j < 5 ? x >> 3 * j : y >> 3 * (j - 5)) & 7; if (r->next[j].n > PLACES) r->next[j].n = 0; r->next[j].own = j > 0; } memcpy(r->way, r->next, sizeof r->way); r->taken = r->quota = 0; r->hold = true; r->seen = false; r->close = 0; r->aim[0] = a[0]; r->aim[1] = a[1]; }
             else if (slot < 6 * SHOTS) { Way& w = r->next[slot / 6]; float* q = slot % 6 < PLACES ? w.p[slot % 6] : w.goal; q[0] = x * STEP64; q[1] = y * STEP64; }
         } }
         if (ours && slot == DONE && hit) { // the launchers take turns; nobody gets more targets than missiles

@@ -230,7 +230,7 @@ static void Routes() {
         const DWORD at = Of(p, r.id), unit = Unit(r.id); if (at) r.seen = true; bool off = !unit || (at ? dead(r.id, unit, at) : r.seen);
         if (off) r.hold = false; else if (at) {
             // It has fired what was asked for: it may not go on, until it gets another target.
-            const Gun g = GunOf(r.id); if (g.stock && r.taken >= r.quota) { const float* t = (const float*)(g.turret + 0xc0); const float x = t[0] - r.aim[0], y = t[1] - r.aim[1]; if (*(DWORD*)(g.turret + 0x120) != ~0u && x * x + y * y > 4e8f) { r.hold = false; Burst(g, 0); } else if (now - r.last > 2) { g.stock->state = 1; g.stock->ready = g.stock->ready2 = Now() + 2; } }
+            const Gun g = GunOf(r.id); if (g.stock && r.taken >= r.quota) { const float* t = (const float*)(g.turret + 0xc0); const float x = t[0] - r.aim[0], y = t[1] - r.aim[1]; if (*(DWORD*)(g.turret + 0x120) != ~0u && x * x + y * y > 4e8f) { r.hold = false; Burst(g, 0); } else if (now - r.last > 2) Wait(g.stock, r.real, r.held, Now()); }
             if (PointsOf(unit)) { const float x = r.aim[0] - *(float*)(at + 0x30), y = r.aim[1] - *(float*)(at + 0x34), q = Root(x * x + y * y) + 1; if (!r.close || q < r.close) r.close = q; off = q > r.close + 250000 || (r.taken && now - r.last > 100); if (off && r.count) { r.quota = r.taken; if (!r.last) r.last = now; } }
         }
         if (off && r.count) { r.count = 0; static int said; if (++said <= 40) Log("route: launcher %08x has none any more, %d of its missiles flew\r\n", r.id, r.taken); }
