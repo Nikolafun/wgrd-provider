@@ -106,12 +106,26 @@ static int MenuOf(DWORD u) { Spot s; return Find(u, s) ? s.menu : -1; }
 static bool OnePart(DWORD a, DWORD b) { Spot s, t; return Find(a, s) && Find(b, t) && s.menu == t.menu; } // the tanks of a shared card, too: two cards for K1A1 and M1A1(HA) together, not two for each
 
 // Replaces the game's "does this deck card contain this unit" test, which it uses only to count cards against
-// the unit's card limit. All units of one menu count as the same unit, so they share one limit.
-static const DWORD SAME_FN = 0xbcc220u;
-static bool __fastcall SameUnit(const DWORD* card, void*, DWORD unit) {
-    if (!unit) return false;
-    if (card[0] == unit || card[1] == unit || card[2] == unit) return true;
-    Refresh(); int m = MenuOf(unit); return m >= 0 && (OnePart(unit, card[0]) || OnePart(unit, card[1]) || OnePart(unit, card[2]));
+// the unit's card limit. All units of one menu share one limit, the highest one among them, and each unit keeps its own limit inside it: after two M-80A (3) there is still room for the one M-96 (1).
+// The game counts the cards and compares with the limit of the unit asked for, so the first cards of the others that leave this one its room are not counted. That needs the start of the list of cards.
+static const DWORD SAME_FN = 0xbcc220u; static const DWORD* g_first_card;
+static bool Holds(const DWORD* card, DWORD unit) { return card[0] == unit || card[1] == unit || card[2] == unit; }
+static bool Partner(const DWORD* card, DWORD unit) { return OnePart(unit, card[0]); } // transports never share: three M-80A leave the M-80A1 its own three cards
+static int Packs(DWORD unit) { return (int)*(DWORD*)(unit + 0x90); }
+static int Most(int menu) { int most = 0; for (int k = 0; k <= MOST; ++k) if (const DWORD u = M[menu].unit[k]) if (Packs(u) > most) most = Packs(u); return most; }
+static bool Counts(const DWORD* card, DWORD unit, const DWORD* first) {
+    if (!unit) return false; if (Holds(card, unit)) return true;
+    Refresh(); const int m = MenuOf(unit); if (m < 0 || !Partner(card, unit)) return false;
+    const int spare = Most(m) - Packs(unit); if (spare <= 0 || !first || card < first || card - first > 4 * 200 || (card - first) % 4) return true;
+    int before = 0; for (const DWORD* c = first; c < card; c += 4) before += !Holds(c, unit) && Partner(c, unit); return before >= spare;
+}
+static bool __fastcall SameUnit(const DWORD* card, void*, DWORD unit) { return Counts(card, unit, g_first_card); }
+extern "C" bool __cdecl SameInList(const DWORD* card, DWORD unit, const DWORD* first) { return Counts(card, unit, first); }
+__attribute__((naked)) static void ListStub() { // the check of a whole deck: the cards it has kept so far are at [ebp - 0xac]
+    __asm__("movl 4(%esp), %eax\n pushl -0xac(%ebp)\n pushl %eax\n pushl %ecx\n call _SameInList\n addl $12, %esp\n ret $4");
+}
+static bool __fastcall MayAdd(DWORD deck, void*, DWORD card) { // may this card go into the open deck?
+    const DWORD* const was = g_first_card; g_first_card = *(const DWORD**)(deck + 0x28); const bool r = ((bool (__fastcall*)(DWORD, void*, DWORD))0xbeee20u)(deck, nullptr, card); g_first_card = was; return r;
 }
 
 static bool ShareLimit() {
@@ -119,13 +133,15 @@ static bool ShareLimit() {
     BYTE cur[32]; DWORD old; if (!Rd(SAME_FN, cur, 32) || memcmp(cur, want, 32)) { Log("shared limit off: unexpected game version\r\n"); return false; }
     if (!VirtualProtect((void*)SAME_FN, 5, PAGE_EXECUTE_READWRITE, &old)) return false;
     *(volatile DWORD*)(SAME_FN + 1) = (DWORD)&SameUnit - (SAME_FN + 5); *(volatile BYTE*)SAME_FN = 0xe9;
-    VirtualProtect((void*)SAME_FN, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)SAME_FN, 5); Log("shared limit on\r\n"); return true;
+    VirtualProtect((void*)SAME_FN, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)SAME_FN, 5);
+    BYTE c[5]; const DWORD at[3] = {0xbebf34u, 0xbebf45u, 0xbebf56u}; bool ok = Rd(0x134e41fu, c, 5) && c[0] == 0xe8 && 0x134e41fu + 5 + *(DWORD*)(c + 1) == 0xbeee20u; for (DWORD x : at) ok = ok && Rd(x, c, 5) && c[0] == 0xe8 && x + 5 + *(DWORD*)(c + 1) == SAME_FN;
+    if (ok) { for (DWORD x : at) SwapCall(x, SAME_FN, (void*)&ListStub); SwapCall(0x134e41fu, 0xbeee20u, (void*)&MayAdd); } Log("shared limit on%s\r\n", ok ? "" : ", one number for all"); return true;
 }
 
 // The "1/2" number in the unit list has its own loop over the deck. eax = deck card, edx = unit, esi = count.
-extern "C" bool __cdecl SameForCounter(const DWORD* card, DWORD unit) { return SameUnit(card, nullptr, unit); }
+extern "C" bool __cdecl SameForCounter(const DWORD* card, DWORD unit, const DWORD* first) { return Counts(card, unit, first); }
 __attribute__((naked)) static void CounterStub() {
-    __asm__("pushal\n pushl %edx\n pushl %eax\n call _SameForCounter\n addl $8, %esp\n cmpb $1, %al\n popal\n ret");
+    __asm__("pushal\n pushl -0x78(%ebp)\n pushl %edx\n pushl %eax\n call _SameForCounter\n addl $12, %esp\n cmpb $1, %al\n popal\n ret");
 }
 static bool ShareCounter() {
     static const DWORD AT = 0x12bfbd2u; static const BYTE want[14] = {0x39,0x10,0x74,0x0a,0x39,0x50,0x04,0x74,0x05,0x39,0x50,0x08,0x75,0x01};
@@ -252,7 +268,8 @@ static void SwapCard(int menu, int from, int to) {
     Deck d; if (!OpenDeck(d) || *(BYTE*)(d.manager + 0x14)) return; // 0x14: deck cannot be edited
     int used = 0, hit = -1; bool exact = false; const Menu& e = M[menu];
     for (int i = 0; i < d.count; ++i) if (OnePart(d.card[i].unit, e.unit[to])) { ++used; if (!exact) { hit = i; exact = from >= 0 && d.card[i].unit == e.unit[from]; } }
-    if (hit < 0 || used < (int)*(DWORD*)(e.unit[to] + 0x90)) { Log("deck: %d card(s), not changed\r\n", used); return; }
+    int own = 0; for (int i = 0; i < d.count; ++i) own += Holds((const DWORD*)&d.card[i], e.unit[to]); const int most = Most(menu);
+    if (hit < 0 || own >= Packs(e.unit[to]) || used < most) { Log("deck: %d card(s), not changed\r\n", used); return; }
     d.card[hit].unit = e.unit[to]; const DWORD rank = Rank(e.unit[to], d.card[hit].rank); const bool other = rank != d.card[hit].rank; d.card[hit].rank = rank; ++*(DWORD*)(d.manager + 0x10); Log("deck: card %d changed%s\r\n", hit, other ? ", with another veterancy" : "");
 }
 // The same for the transport of the selected unit.
@@ -263,7 +280,9 @@ static void SwapRide(int menu, int from, int to) {
         const Card& c = d.card[i]; if (c.unit == unit || (mine >= 0 && OnePart(c.unit, unit))) ++units;
         if (MenuOf(c.transport[0]) == menu) { ++rides; if (c.unit == unit && c.transport[0] == e.unit[from]) hit = i; }
     }
-    if (hit < 0 || (units < (int)*(DWORD*)(unit + 0x90) && rides < (int)*(DWORD*)(e.unit[to] + 0x90))) { Log("deck: %d and %d card(s), not changed\r\n", units, rides); return; }
+    int own = 0; for (int i = 0; i < d.count; ++i) own += Holds((const DWORD*)&d.card[i], e.unit[to]);
+    int same = 0; for (int i = 0; i < d.count; ++i) same += d.card[i].unit == unit;
+    if (hit < 0 || own >= Packs(e.unit[to]) || (same < Packs(unit) && units < (mine >= 0 ? Most(mine) : Packs(unit)))) { Log("deck: %d and %d card(s), not changed\r\n", units, rides); return; }
     d.card[hit].transport[0] = e.unit[to]; ++*(DWORD*)(d.manager + 0x10); Log("deck: transport of card %d changed\r\n", hit);
 }
 #include "columns.h"
@@ -284,7 +303,7 @@ static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
             Log("menu %d: option %d -> %d%s\r\n", menu, now.option, k, w ? ", transport" : ""); if (w) SwapRide(menu, now.option, k); else SwapCard(menu, now.option, k);
             M[menu].listed = k; g_rebuild = true;
             const DWORD unit = w ? Selected() : M[menu].unit[k]; DWORD ride = w ? M[menu].unit[k] : Selected(1); if (ride && !Carries(unit, ride)) ride = 0;
-            ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, *(DWORD*)(g_screen + (g_viewer ? 0xa4 : 0xa0)), 0);
+            ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, Rank(unit, *(DWORD*)(g_screen + (g_viewer ? 0xa4 : 0xa0))), 0); // a veterancy it is not offered with would put a card with 0 units into the deck
         }
     }
     return CallNextHookEx(g_hook, code, w, l);
