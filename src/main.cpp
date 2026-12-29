@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.83.0-test"
+#define PROVIDER "0.84.0-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -103,8 +103,11 @@ static DWORD WINAPI Memory(LPVOID) { // only counts. No HeapValidate here: a hea
     int times = 0; for (Sleep(20000);; Sleep(120000)) { const DWORD clock = *(DWORD*)0x201d318u; int step = -1; if (!clock || !Rd(clock + 0xd0, &step, 4)) continue; if (++times <= 40) Room("memory at step ", step); }
 }
 static DWORD WINAPI Watch(LPVOID) {
-    DWORD since = 0; int said = 0; bool told = false;
-    for (;; Sleep(1000)) { HWND w = nullptr; EnumWindows(Mine, (LPARAM)&w); const bool hung = w && IsHungAppWindow(w); const DWORD now = GetTickCount();
+    DWORD since = 0, stood = 0; int said = 0, stands = 0; bool told = false;
+    for (;; Sleep(1000)) { HWND w = nullptr;
+        // The window can answer while the battle stands still: 0.82.0 stopped in step 16 of a battle and nothing was in the log. A break of the player looks the same from here, so this is only told a few times.
+        const DWORD beat = g_beat[0]; if (beat && beat != stood && GetTickCount() - beat > 8000 && *(DWORD*)0x201d318u && stands < 8) { stood = beat; ++stands; Log("STANDS: no simulation step for 8 s (a break, or it hangs)\r\n"); Report(GetTickCount() - beat); }
+        EnumWindows(Mine, (LPARAM)&w); const bool hung = w && IsHungAppWindow(w); const DWORD now = GetTickCount();
         if (!hung) { if (told) Log("FREEZE: over after %d s\r\n", (now - since) / 1000); since = now; told = false; } else if (!told && now - since > 5000 && said < 6) { told = true; ++said; Report(now - since); Sleep(3000); Report(GetTickCount() - since); } } // twice: a thread that runs in a circle is at another place then
 }
 // Short standstills: when the window does not answer for 0.6 s, the log gets where its thread is, every 0.4 s until it answers again.
