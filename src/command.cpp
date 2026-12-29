@@ -163,9 +163,10 @@ static bool Board(Arc* a, const float* p) {
     static int said; if (++said <= 60) Log("route: missile %08x of launcher %08x flies %d places%s\r\n", a->id, best, a->way.n, a->way.own ? " to its own marker" : ""); return true;
 }
 // The spread of the mod's data (DispersionAtMinRange, DispersionAtMaxRange): the place it flies to lies somewhere in a circle of that size around the marker. Worked out from the step, the place of the launch and the marker, so it is the same on every computer (the missile's number is not).
+static const float SPREAD_FULL = 8000 * METRE; // the whole circle from 8 km on. Up to 0.97 only from 20 km on: at the distances of a battle most of them hit their marker
 static void Scatter(const Arc* a, const float* p, float* to) {
     float near_, far_; if (!a->ammo || !Rd(a->ammo + 0x9c, &near_, 4) || !Rd(a->ammo + 0xa0, &far_, 4) || !(near_ >= 0 && near_ < 40000 && far_ >= 0 && far_ < 40000)) return;
-    float way = Root((to[0] - p[0]) * (to[0] - p[0]) + (to[1] - p[1]) * (to[1] - p[1])) / 1500000; if (way > 1) way = 1; const float most = near_ + (far_ - near_) * way; if (most < 2) return;
+    float way = Root((to[0] - p[0]) * (to[0] - p[0]) + (to[1] - p[1]) * (to[1] - p[1])) / SPREAD_FULL; if (way > 1) way = 1; const float most = near_ + (far_ - near_) * way; if (most < 2) return;
     DWORD h = ((DWORD)a->born * 31u + (DWORD)(int)p[0] * 7919u + (DWORD)(int)p[1] * 104729u + (DWORD)a->which) * 2654435761u ^ (DWORD)(int)to[0] * 40503u ^ (DWORD)(int)to[1] * 69069u; float x = 0, y = 0;
     for (int i = 0; i < 16; ++i) { h ^= h << 13; h ^= h >> 17; h ^= h << 5; x = (float)(int)(h & 0xffff) / 32768 - 1; y = (float)(int)(h >> 16) / 32768 - 1; if (x * x + y * y <= 1) break; x = y = 0; }
     { const float q = Root(x * x + y * y), w = q > 0.01f ? (0.35f + 0.65f * q) / q : 1; x *= w; y *= w; } // never closer than a third of the circle
@@ -492,11 +493,11 @@ static void __fastcall SetKind(DWORD place, void* edx, const int* kind) { const 
 // Which weapon may shoot at which missile? A ballistic missile (fall) falls far too fast for a gun or a short missile: only missiles with MISSILES_ONLY or more range
 // against missiles (PorteeMaximaleProjectile) get a chance. Cruise missiles and slow old rockets (Maxspeed below EASY) are fair game for every weapon that has such a range, also the radar guns.
 static bool Ballistic(DWORD id);
-// Long(): the missiles that may try it. Air defence with several missiles per salvo from 2200 m on (286000), and the long air to air missiles from 2800 m on. PorteeMaximaleProjectile is at +0x84 (+0x88 is the
+// Long(): the missiles that may try it. Air defence with several missiles per salvo from 2200 m on (286000). Planes (one missile per salvo) no longer since 0.98: they shot down too many. PorteeMaximaleProjectile is at +0x84 (+0x88 is the
 // smallest range: up to 0.89 this was mixed up, and nobody could shoot at a ballistic missile). A ballistic missile is in reach for two or three seconds only, so against it their range is REACH times as long,
-// and a hit is at least as likely as SURE (air defence) or SURE_AIR (one missile per salvo: planes). Other missiles: range and chance as in the mod's data.
-static const float LONG_ARM = 280000, LONG_AIR = 360000, REACH = 1.5f, SURE = 0.65f, SURE_AIR = 0.5f;
-extern "C" bool __cdecl Long(DWORD ammo) { return ammo && *(DWORD*)(ammo + 0xec) == 5 && !*(BYTE*)(ammo + 0xf1) && *(float*)(ammo + 0x84) >= (*(DWORD*)(ammo + 0xdc) > 1 ? LONG_ARM : LONG_AIR); }
+// and a hit is at least as likely as SURE. Other missiles: range and chance as in the mod's data.
+static const float LONG_ARM = 280000, REACH = 1.5f, SURE = 0.65f;
+extern "C" bool __cdecl Long(DWORD ammo) { return ammo && *(DWORD*)(ammo + 0xec) == 5 && !*(BYTE*)(ammo + 0xf1) && *(DWORD*)(ammo + 0xdc) > 1 && *(float*)(ammo + 0x84) >= LONG_ARM; }
 extern "C" float __cdecl RangeOfLong(DWORD ammo) { const float r = *(float*)(ammo + 0x84); return Long(ammo) ? r * REACH : r; }
 // The two places where the game reads the range against missiles (kind 6): cases of a table. First: ecx ammunition. Second: esi ammunition, the function has saved esi.
 __attribute__((naked)) static void RangeStub() { __asm__("pushl %ecx\n call _RangeOfLong\n addl $4, %esp\n ret $4"); }
@@ -504,7 +505,7 @@ __attribute__((naked)) static void RangeStub2() { __asm__("pushl %esi\n call _Ra
 static const DWORD ROLL_SLOT = 0x19b4834u, ROLL_FN = 0xc8f700u; // how likely is a hit: out[1], and out[2] for a critical one
 static void __fastcall Roll(DWORD rule, void* edx, DWORD ammo, DWORD shooter, DWORD target, float far_, float* out) {
     ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, float, float*))ROLL_FN)(rule, edx, ammo, shooter, target, far_, out); if (!target || !out || !Long(ammo) || !Ballistic(*(DWORD*)(target + 0x60))) return;
-    const float was = out[1], least = *(DWORD*)(ammo + 0xdc) > 1 ? SURE : SURE_AIR; if (out[1] < least) out[1] = least; static int said; if (++said <= 60) Log("interception: missile %08x, %d away, hit %d%%, was %d%%\r\n", *(DWORD*)(target + 0x60), (int)far_, (int)(out[1] * 100), (int)(was * 100));
+    const float was = out[1], least = SURE; if (out[1] < least) out[1] = least; static int said; if (++said <= 60) Log("interception: missile %08x, %d away, hit %d%%, was %d%%\r\n", *(DWORD*)(target + 0x60), (int)far_, (int)(out[1] * 100), (int)(was * 100));
 }
 static bool Case(DWORD at, DWORD want, void* to) { DWORD v, old; if (!Rd(at, &v, 4) || v != want || !VirtualProtect((void*)at, 4, PAGE_EXECUTE_READWRITE, &old)) return false; *(volatile DWORD*)at = (DWORD)to; VirtualProtect((void*)at, 4, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 4); return true; }
 static void Farther() { const bool a = Case(0xc2baa8u + 20, 0xc2ba8du, (void*)&RangeStub), b = Case(0xc2bb48u + 20, 0xc2bb06u, (void*)&RangeStub2), c = Swap(ROLL_SLOT, ROLL_FN, (void*)&Roll, "hits on missiles"); Log("interception: range %d %d, chance %d\r\n", a, b, c); }
