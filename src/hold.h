@@ -1,7 +1,7 @@
 // The cargo hold (part of cargo.cpp): a plane carries several units, up to a number of slots. The game knows exactly one load for each transporter: a
 // handle in the transporter (unit and company) and one in the load that points back. The handle in the load is enough to find all loads of a plane, so
 // nothing else is remembered here. While the game's own code loads or unloads something, its single place is lent to that load and given back after it.
-// All of it runs in the simulation step with the same values on every computer. Only Kinds() is read by the interface.
+// All of it runs in the simulation step with the same values on every computer. Only Kinds() (supply.h) is read by the interface.
 static const DWORD TRANSPORTER = 0x1f4, HOLDER = 0x1f0, LOADED = 0x1ec, COMPANY_OF = 0x148; // modules: transporter, its company, a unit that can be loaded, the company of a unit
 struct Mods { DWORD* at; DWORD count; DWORD* idle; DWORD idles; };
 static Mods All(DWORD kind) {
@@ -168,12 +168,4 @@ static bool Hold() {
     if (!Rd(JOIN, b, 10) || memcmp(b, J, 10) || !Rd(0xd8c290u, b, 5) || memcmp(b, A, 5) || !Rd(0xd8c480u, b, 5) || memcmp(b, A, 5) || !Rd(0xd8c770u, b, 5) || memcmp(b, B, 5)) { Log("hold off: unexpected game version\r\n"); return false; }
     if (!(g_link = Jump(0xd8c290u, (void*)&Link, A)) || !(g_free = Jump(0xd8c480u, (void*)&Free, A)) || !(g_empty = Jump(0xd8c770u, (void*)&Empty, B))) return false;
     bool r = SwapCall(READY_CALL, READY_FN, (void*)&Ready) && RoomCall(0) && RoomCall(1) && JoinJump() && SwapCall(LOST_CALL, LOST_FN, (void*)&Lost); for (DWORD c : CAN) r = SwapCall(c, CAN_FN, (void*)&Can) && r; Log("hold %s: %d slots\r\n", r ? "on" : "incomplete", g_slots); return r;
-}
-// For the inventory next to the name label: everything inside. to: 0 infantry, 1 vehicle, 2 tank, 3 supplies; size: slots. Returns -1 for a unit that is no such plane.
-static int Kinds(DWORD plane, BYTE* to, BYTE* size, int most) {
-    if (g_slots < 1 || !Plane_(plane) || !In(All(TRANSPORTER), plane)) return -1; /* a plane that carries supplies of its own shows them in its name plate, like a truck */ DWORD in[32]; const int c = Loads(plane, in, 32); int n = 0;
-    auto add = [&](DWORD id) { if (n >= most) return; const int s = Bare(id); const DWORD u = UnitAt(id); size[n] = (BYTE)s; to[n++] = u && ((int (__fastcall*)(DWORD, void*))0xa72d10u)(u, nullptr) == 1 ? 0 : s >= 3 ? 2 : 1; };
-    for (int i = 0; i < c; ++i) { if (Falling(CompanyOf(in[i]))) continue; add(in[i]); DWORD l[8]; for (int k = 0, m = Loads(in[i], l, 8); k < m; ++k) add(l[k]); } // a vehicle, then who sits in it
-    if (const int bars = Bars(plane); bars && n < most) { size[n] = (BYTE)bars; to[n++] = 3; } // supplies, 1000 in each slot
-    return n;
 }

@@ -1,7 +1,7 @@
 // More alliances than the data can hold. The game's list of coalitions for deck codes has room for 31 names (five bits), and with one more the toolkit leaves out all of the mod's own. Our deck codes do not need a place in
 // that list (see Pack in specs.cpp), so the alliances below exist only here: once the game has read its data, their names, their nations and their place among the coalitions of the side are put into the game's own lists,
 // with the game's own functions. What an alliance costs and the flag the game asks for come from another one with the same numbers (like); the picture that is shown is its own (OwnFlag).
-struct Extra { const char *code, *like; int points; WORD id, base; DWORD text[9], entry[2]; Rule rule; }; static Extra g_extra[] = {{"CHIURS", "URSRDA"}, {"YUGPOL", "YUGVAK"}, {"BOROTO", "RFAITA", -10}, {"YUGFIN", "YUGVAK"}}; // points: activation points of its own (0: the same as the other one)
+struct Extra { const char *code, *like; int points; WORD id, base; DWORD text[9], entry[2]; Rule rule; }; static Extra g_extra[] = {{"CHIURS", "URSRDA"}, {"YUGPOL", "YUGVAK"}, {"BOROTO", "RFAITA", -10}, {"YUGFIN", "YUGVAK"}, {"YUGROM", "YUGVAK"}, {"YUGBUL", "YUGVAK"}, {"ROMBUL", "YUGVAK"}}; // points: activation points of its own (0: the same as the other one)
 struct Words { DWORD room, x; WORD* at; DWORD n; }; // the game's list of names
 static const DWORD NATIONS_OF = 0x203bfec, INSERT_FN = 0xbbd3b0u, GROW_FN = 0x1092f00u, ROOM_FN = 0x51f320u, NAME_ID_FN = 0x4e8ba0u, FIND_FN = 0x5abcd0u, FIND_AT = 0xbea9fdu, TOLD_FN = 0xbec4e0u, TOLD_AT = 0x118aac7u;
 static bool In(const Words* l, WORD w) { for (DWORD i = 0; i < l->n; ++i) if (l->at[i] == w) return true; return false; }

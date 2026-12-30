@@ -704,10 +704,10 @@ static void Smiley(const Pen& p) {
     for (int i = 0; i < 9; ++i) { float a = 0.42f + i * (3.14159265f - 0.84f) / 8; Box(p, 0.54f * Sin(a + 1.57079633f), 0.02f + 0.52f * Sin(a), 0.1f, 0.08f, DARK); }
 }
 // What a cargo plane carries: an inventory next to the name, one cell for each slot. A unit fills as many cells as it needs and has its sign in the middle of them.
-static struct Freight { DWORD label, name[2]; int n, room; BYTE kind[13], size[13]; } F_[16]; static int g_freights;
+static struct Freight { DWORD label, name[2]; int n, room; BYTE kind[13], size[13], full[13]; } F_[16]; static int g_freights;
 static void Freights(DWORD world) { // in every step
     static Freight f[16]; int n = 0; const Arr p = Active(PLACE), l = Active(LABEL, 0x40), c = Active(COMPANY); const int mine = Side(*(DWORD*)(world + 0x64));
-    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, 13); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); const DWORD k = Of(c, id); f[n].name[0] = Named2(id); f[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; if ((f[n].label = LabelOf(l, c, id))) ++n; }
+    for (DWORD i = 0; i < p.count && n < 16; ++i) if (p.at[i]) { const DWORD id = *(DWORD*)(p.at[i] + 8); f[n].n = CargoKinds(id, f[n].kind, f[n].size, f[n].full, 13); if (f[n].n < 0) continue; const DWORD u = Unit(id); if (!u || Side(Player(u)) != mine) continue; f[n].room = CargoSlots(id); const DWORD k = Of(c, id); f[n].name[0] = Named2(id); f[n].name[1] = k ? Named2(*(DWORD*)(k + 0x10)) : 0; if ((f[n].label = LabelOf(l, c, id))) ++n; }
     EnterCriticalSection(&g_lock); memcpy(F_, f, sizeof f); g_freights = n; LeaveCriticalSection(&g_lock);
 }
 static void Sign(const Pen& p, int kind) {
@@ -723,7 +723,7 @@ static float Inventory(Pen p, const Freight& f, float h) { // from the left edge
     const int slots = f.room; const float cell = h * 0.31f, half = h * 0.33f, left = p.x, mid = p.y, gap = h * 0.022f; float x = left; static const DWORD BACK = 0x0c1410, NONE = 0x33423a, FULL[4] = {0x3f7d4a, 0x4a6f8a, 0x8a6a3a, 0x9a8a2e}; // infantry green, vehicles blue, tanks brown
     auto box = [&](float x0, float x1, float y, DWORD rgb) { p.r = 1; p.x = (x0 + x1) / 2; p.y = mid; Box(p, 0, 0, (x1 - x0) / 2, y, rgb); };
     box(left - gap * 1.5f, left + cell * slots + gap * 1.5f, half + gap * 1.5f, BACK); int used = 0;
-    for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 3 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); x += w; used += s; }
+    for (int i = 0; i < f.n && used < slots; ++i) { int s = f.size[i] < 1 ? 1 : f.size[i]; if (used + s > slots) s = slots - used; const float w = cell * s; const int k = f.kind[i] > 3 ? 1 : f.kind[i]; box(x + gap, x + w - gap, half - gap, FULL[k]); p.x = x + w / 2; p.y = mid; p.r = s == 1 ? cell * 0.52f : h * 0.27f; if (p.r > w * 0.48f && s > 1) p.r = w * 0.48f; Sign(p, k); if (f.full[i] <= 100) { const float a = x + gap * 2.5f, b = x + w - gap * 2.5f, q = f.full[i] / 100.0f, was = p.y; auto bar = [&](float x0, float x1, float thick, DWORD rgb) { if (x1 - x0 < 0.5f) return; p.r = 1; p.x = (x0 + x1) / 2; p.y = mid + half - gap * 3.2f; Box(p, 0, 0, (x1 - x0) / 2, thick, rgb); }; bar(a - gap * 0.8f, b + gap * 0.8f, gap * 2.4f, 0x0c1410); bar(a, a + (b - a) * q, gap * 1.5f, q > 0.5f ? 0x8fe08a : q > 0.2f ? 0xf0c040 : 0xe05040); p.y = was; } x += w; used += s; } // the bar: the supplies that are left
     for (; used < slots; ++used, x += cell) box(x + gap, x + cell - gap, half - gap, NONE); return left + cell * slots + gap * 1.5f;
 }
 static bool InUse(const Freight& f) { // interface thread: the inventory is only shown for a selected plane, and for five seconds after something went in or out
