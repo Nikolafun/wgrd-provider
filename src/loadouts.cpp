@@ -399,6 +399,7 @@ static int PanelAt(DWORD p, int& w) { // number of the panel; w: 1 for the lower
 }
 static bool Chosen(Spot& s, int w) { // selected menu and option, false when no variant is selected on a visible deck screen
     if (!ScreenAlive() || !g_drawn || GetTickCount() - g_drawn > 200) return false;
+    if (g_viewer && Comparing()) return false; // the menu would cover the second unit's values
     if (!Find(Selected(w), s)) return false;
     if (s.option == MOST) s.option = 0;
     return true;

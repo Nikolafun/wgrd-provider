@@ -403,7 +403,7 @@ static bool On() {
 }
 void SpecSettings(const SpecRow* row, int rows, const PairRow* pair, int pairs) {
     using namespace specs; if (rows >= 0) { g_singles = rows; if (rows) memcpy(P, row, rows * sizeof(SpecRow)); } if (pairs >= 0) { g_pairs = pairs; if (pairs) memcpy(Q, pair, pairs * sizeof(PairRow)); }
-    g_rows = g_singles && g_pairs ? g_singles : 0; if (!g_rows) g_window = 0; // both lists are needed
+    g_rows = g_singles && g_pairs ? g_singles : 0; if (!g_rows) { g_window = 0; AlliancesBack(); } // both lists are needed; without them the game is closing or reads its data anew
 }
 // Is this container the panel with the flags? draw: the game may draw it. The one that the mod's data puts on the armory's screen only shows how it is made, and is never seen.
 bool FlagPanel(DWORD o, bool& draw) {

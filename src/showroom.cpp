@@ -16,6 +16,20 @@ static float* __cdecl Spot(float* out, DWORD ship) {
     if (!g_said) { g_said = true; Log("showroom: hangar %d,%d,%d moved to %d,%d,%d\r\n", (int)r[0], (int)r[1], (int)r[2], (int)X, (int)Y, (int)z); }
     r[0] = X; r[1] = Y; r[2] = z; return r;
 }
+// Two units side by side. The game puts them 2 x 1075 units (29 m) apart, too far to compare them. Its two sums take the number from here instead; it is set each time the pair asks for its place.
+// The keeper of the pair: the units at +0x10 and +0x14. Kept as an address only, and read with care.
+static const DWORD PAIR_CALLS[2] = {0xd0693bu, 0xd069b3u}, PAIR_SUMS[2] = {0xd0695fu, 0xd069d5u}, PAIR_WAY = 0x19821a0u; static volatile DWORD g_keeper; static volatile float g_gap = 1075;
+extern "C" void __cdecl PairPlace(DWORD keeper, DWORD a, DWORD b) {
+    g_keeper = keeper; float gap = 370; const DWORD two[2] = {a, b}; for (DWORD u : two) { int kind = 0; if (!u || !Rd(u + 0xf8, &kind, 4)) continue; if (kind == 9) gap = 1075; /* ships */ else if (kind == 6 && gap < 760) gap = 760; /* wings and rotors */ }
+    g_gap = gap;
+}
+__attribute__((naked)) static void PairStub() { __asm__("pushal\n pushl -0x30(%ebp)\n pushl %edi\n pushl %esi\n call _PairPlace\n addl $12, %esp\n popal\n pushl $0xd07ea0\n ret"); }
+static void Pair() {
+    BYTE b[8]; bool ok = true; for (int i = 0; i < 2; ++i) { ok = ok && Rd(PAIR_CALLS[i], b, 5) && b[0] == 0xe8 && PAIR_CALLS[i] + 5 + *(DWORD*)(b + 1) == SPOT_FN; ok = ok && Rd(PAIR_SUMS[i], b, 8) && b[0] == 0xf3 && b[1] == 0x0f && b[2] == (i ? 0x5c : 0x58) && b[3] == 0x05 && *(DWORD*)(b + 4) == PAIR_WAY; }
+    if (!ok) { Log("showroom: pair off, unexpected game version\r\n"); return; } for (int i = 0; i < 2; ++i) if (!SwapCall(PAIR_CALLS[i], SPOT_FN, (void*)&PairStub)) return;
+    for (DWORD at : PAIR_SUMS) { DWORD old; if (VirtualProtect((void*)(at + 4), 4, PAGE_EXECUTE_READWRITE, &old)) { *(volatile DWORD*)(at + 4) = (DWORD)&g_gap; VirtualProtect((void*)(at + 4), 4, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 8); } }
+    Log("showroom: compared units stand close together\r\n");
+}
 // showroom.txt:  field <x> <y>    game units on the armory map
 static bool On() {
     static char text[2048]; if (!ReadData(L"wgrd_data\\showroom.txt", text, sizeof text)) { Log("showroom: no data file\r\n"); return false; }
@@ -36,4 +50,5 @@ static bool On() {
 }
 // Is this the armory? It is a small battle of its own, and it asks for the place of each unit that it shows. For the picture only.
 bool InArmory() { static int battle; const int b = Battle(); if (b != battle) { battle = b; if (GetTickCount() - showroom::g_seen_at > 3000) showroom::g_seen_at = 0; } return showroom::g_seen_at != 0; }
-bool ShowroomStart() { return showroom::On(); }
+bool Comparing() { DWORD u[2] = {}; const DWORD k = showroom::g_keeper; return k && Rd(k + 0x10, u, 8) && u[0] && u[1]; }
+bool ShowroomStart() { if (false) showroom::Pair(); /* comes with the new map of the armory */ return showroom::On(); }
