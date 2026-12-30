@@ -303,7 +303,7 @@ static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
             Log("menu %d: option %d -> %d%s\r\n", menu, now.option, k, w ? ", transport" : ""); if (w) SwapRide(menu, now.option, k); else SwapCard(menu, now.option, k);
             M[menu].listed = k; g_rebuild = true;
             const DWORD unit = w ? Selected() : M[menu].unit[k]; DWORD ride = w ? M[menu].unit[k] : Selected(1); if (ride && !Carries(unit, ride)) ride = 0;
-            ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, Rank(unit, *(DWORD*)(g_screen + (g_viewer ? 0xa4 : 0xa0))), 0); // a veterancy it is not offered with would put a card with 0 units into the deck
+            ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, 0, 0); // the third value is the second transport, which no unit with a menu has
         }
     }
     return CallNextHookEx(g_hook, code, w, l);
