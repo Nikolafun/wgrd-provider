@@ -51,4 +51,4 @@ static bool On() {
 // Is this the armory? It is a small battle of its own, and it asks for the place of each unit that it shows. For the picture only.
 bool InArmory() { static int battle; const int b = Battle(); if (b != battle) { battle = b; if (GetTickCount() - showroom::g_seen_at > 3000) showroom::g_seen_at = 0; } return showroom::g_seen_at != 0; }
 bool Comparing() { DWORD u[2] = {}; const DWORD k = showroom::g_keeper; return k && Rd(k + 0x10, u, 8) && u[0] && u[1]; }
-bool ShowroomStart() { if (false) showroom::Pair(); /* comes with the new map of the armory */ return showroom::On(); }
+bool ShowroomStart() { showroom::Pair(); return showroom::On(); }
