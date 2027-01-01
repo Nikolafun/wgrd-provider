@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.98.23-test"
+#define PROVIDER "0.98.24-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -16,7 +16,7 @@ void Log(const char* f, ...) {
 // that remembers something for the simulation compares this number with the one it saw last and forgets everything when it is another one. It is asked in every step, so the steps never go back unnoticed.
 int Battle() {
     static int last, count = 1; static DWORD was; const DWORD world = *(DWORD*)0x201d31cu, clock = *(DWORD*)0x201d318u; if (!world || !clock) return count;
-    const int now = *(int*)(clock + 0xd0); if (now < last || world != was) { ++count; Log("battle %d begins, step %d\r\n", count, now); } last = now; was = world; return count;
+    const int now = *(int*)(clock + 0xd0); if (now < last || world != was) { ++count; extern volatile DWORD g_menu_at; MEMORYSTATUSEX m; m.dwLength = sizeof m; GlobalMemoryStatusEx(&m); Log("battle %d begins, step %d, %d ms after the last picture of the menu; %d MB of memory free in the computer, %d MB of addresses in the game\r\n", count, now, g_menu_at ? (int)(GetTickCount() - g_menu_at) : -1, (int)(m.ullAvailPhys >> 20), (int)(m.ullAvailVirtual >> 20)); } last = now; was = world; return count;
 }
 bool Rd(DWORD a, void* o, SIZE_T n) { SIZE_T g = 0; return a > 0xFFFF && ReadProcessMemory(GetCurrentProcess(), (void*)a, o, n, &g) && g == n; }
 bool Swap(DWORD slot, DWORD want, void* hook, const char* what) {
@@ -71,7 +71,9 @@ void Watched(CRITICAL_SECTION* lock, const char* name) { if (g_watching < 8) g_w
 static long long g_spent[4]; static DWORD g_pressed; static double Ms(long long t) { static long long f; if (!f) QueryPerformanceFrequency((LARGE_INTEGER*)&f); return t * 1000.0 / f; }
 Spent::Spent(int w) : what(w) { QueryPerformanceCounter((LARGE_INTEGER*)&from); }
 Spent::~Spent() { long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); g_spent[what] += now - from; }
+volatile DWORD g_menu_at; // when the menu was drawn last
 void Frame(const char* where) { // on the thread that draws the menu
+    g_menu_at = GetTickCount();
     static long long last; static bool down; static int said; long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); const double gap = Ms(now - last); if (gap < 2) return; const bool d = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     if (last && gap > 70 && gap < 5000 && said < 150) { ++said; Log("stutter: %d ms in the %s, click %d ms ago; of this films %d, boxes %d, list %d, cards %d ms\r\n", (int)gap, where, g_pressed ? GetTickCount() - g_pressed : -1, (int)Ms(g_spent[0]), (int)Ms(g_spent[1]), (int)Ms(g_spent[2]), (int)Ms(g_spent[3])); }
     // How many pictures a second, and how much of each is ours: one line a minute, with the slowest one in a hundred.
