@@ -525,10 +525,16 @@ extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo, DWORD tur
 }
 // ecx: state, on the stack: team, edi: the ammunition of the weapon that asks, esi: its turret (target at +0xc0), ebp: the frame of the function, -0x74 the place of the shooter (checked at 0xd89351 .. 0xd895c2)
 __attribute__((naked)) static void DetectedStub() { __asm__("movl 4(%esp), %eax\n pushl %ebp\n pushl %esi\n pushl %edi\n pushl %eax\n pushl %ecx\n call _DetectedBy\n addl $20, %esp\n ret $4"); }
+// The guns of the air defence take half the time to aim when the target is a missile. 0xd89cf0 answers when a weapon (+0x80 of the turret) is ready that starts to aim now; the target stands at +0xb8.
+static const DWORD AIM_CALL = 0xd8dd58u, AIM_FN = 0xd89cf0u;
+static float __fastcall Aims(DWORD turret, void* edx, DWORD weapon) {
+    const float ready = ((float (__fastcall*)(DWORD, void*, DWORD))AIM_FN)(turret, edx, weapon); const DWORD unit = *(DWORD*)(turret + 0xb8), ammo = weapon ? ((DWORD (__fastcall*)(DWORD))0x629650u)(weapon) : 0; if (!unit || !ammo || *(DWORD*)(ammo + 0xec) == 5 || !(*(float*)(ammo + 0x84) > 0)) return ready;
+    const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20)); if (!flags || !(flags[3] & 0x2000)) return ready; const float now = ((float (__fastcall*)(DWORD))0xbb04d0u)(*(DWORD*)0x201d31cu); return ready > now ? now + (ready - now) * 0.5f : ready;
+}
 static bool Kinds() {
     static const DWORD SET[7] = {0xa73711u, 0xba01cfu, 0xba02bfu, 0xba03afu, 0xba04ccu, 0xba055fu, 0xc6f821u}, SLOT[2] = {0x19a988cu + 88, 0x199440cu + 88}; DWORD v;
     for (DWORD c : SET) if (!Call(c, 0xb53a90u, nullptr, nullptr)) return false; for (DWORD c : SLOT) if (!Rd(c, &v, 4) || v != 0xba1040u) return false; if (!Call(KIND_CALL, KIND_FN, (void*)&Kind, nullptr)) return false;
-    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); if (Call(0xd895a7u, 0xba5810u, (void*)&DetectedStub, nullptr)) Farther(); return true;
+    for (DWORD c : SET) Call(c, 0xb53a90u, (void*)&SetKind, nullptr); for (DWORD c : SLOT) Swap(c, 0xba1040u, (void*)&UnitKind, "target kinds"); if (Call(0xd895a7u, 0xba5810u, (void*)&DetectedStub, nullptr)) Farther(); Log("guns aim faster at missiles: %s\r\n", Call(AIM_CALL, AIM_FN, (void*)&Aims, nullptr) ? "on" : "off"); return true;
 }
 // The launcher. The game points a missile launcher straight at its target, so the tubes of one that shoots such an arc stayed flat.
 // For indirect missile ammunition (ProjectileType 5 with TirIndirect) they go up to the launch angle; the game's own turret code turns them.
@@ -800,7 +806,7 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
 }
 }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
-    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 64; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -2 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
+    using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 256; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -2 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
     int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; static DWORD before; if (!Falling(before, g_rack_kinds)) Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
 }
 int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return command::Click(policy, at, queue, to); }

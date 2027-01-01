@@ -43,11 +43,11 @@ static void __cdecl MoverReset() { memset(g_mover, 0, sizeof g_mover); Tell(); }
 bool CommandTypes() { return g_command; }
 
 // Launchers with planned missile routes: TRouteLauncherDescriptor ( Unit = <unit>  Points = 5 ), one object per launcher.
-static const int RACKS_MOST = 64; static BYTE* g_rack[RACKS_MOST];
+static const int RACKS_MOST = 256; static BYTE* g_rack[RACKS_MOST];
 static void TellRacks() { DWORD unit[RACKS_MOST], most[RACKS_MOST]; int n = 0; for (BYTE* o : g_rack) if (o && Rd((DWORD)o + 0x1c, unit + n, 4) && Rd((DWORD)o + 0x20, most + n, 4)) ++n; RouteSettings(unit, most, n); }
 static void __cdecl RackDefaults(BYTE* o) { const DWORD d[2] = {0, 5}; memcpy(o + 0x1c, d, sizeof d); }
 static void __cdecl RackDestroy(BYTE* o) { for (BYTE*& r : g_rack) if (r == o) { r = nullptr; TellRacks(); } }
-static void __cdecl RackLoaded(BYTE** list, DWORD n) { memset(g_rack, 0, sizeof g_rack); for (DWORD i = 0; list && i < n && i < RACKS_MOST; ++i) g_rack[i] = list[i]; TellRacks(); }
+static void __cdecl RackLoaded(BYTE** list, DWORD n) { memset(g_rack, 0, sizeof g_rack); if (n > RACKS_MOST) Log("api: more than 256 launchers with routes, the rest is ignored\r\n"); for (DWORD i = 0; list && i < n && i < RACKS_MOST; ++i) g_rack[i] = list[i]; TellRacks(); }
 static void __cdecl RackReset() { memset(g_rack, 0, sizeof g_rack); TellRacks(); }
 
 // Deck specs. A deck is a pair of two of these (TDeckPairDescriptor, below), or nothing. One TDeckSpecDescriptor per spec and side:
