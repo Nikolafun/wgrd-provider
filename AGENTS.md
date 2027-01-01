@@ -32,6 +32,7 @@ Files
 | `command.cpp`, `routes.h` | command units, missiles, planned routes, effects |
 | `specs.cpp` | decks from two specs |
 | `menu.cpp`, `check.cpp` | main menu, check of installed files and multiplayer code |
+| `profile.cpp` | one profile (decks) per mod, changed when the list of mods in `mods\load_order.txt` is another one than at the last start |
 | `sounds.cpp` | soundpad |
 | `showroom.cpp`, `weather.cpp`, `rain.h` | armory place, time of day, weather |
 

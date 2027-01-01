@@ -6,6 +6,7 @@
 #include <string.h>
 void Log(const char* format, ...);
 bool Rd(DWORD address, void* out, SIZE_T bytes);
+void Profile(); // profile.cpp
 bool Beside(const wchar_t* name, wchar_t* path); // full path of a file next to the game, path holds MAX_PATH letters
 bool SwapCall(DWORD at, DWORD want, void* hook);  // retargets one checked call instruction
 bool Swap(DWORD slot, DWORD want, void* hook, const char* what); // replaces one checked function pointer

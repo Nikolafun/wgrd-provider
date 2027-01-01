@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.98.12-test"
+#define PROVIDER "0.98.13-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -159,7 +159,7 @@ extern "C" __declspec(dllexport) int __cdecl WgrdProviderInitV1(const void* runt
     wchar_t p[MAX_PATH]; if (!Beside(L"wgrd_provider.log", p)) return 1;
     { wchar_t old[MAX_PATH]; if (Beside(L"wgrd_provider.previous.log", old)) MoveFileExW(p, old, MOVEFILE_REPLACE_EXISTING); }
     g_log = CreateFileW(p, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, 0, nullptr);
-    Log("provider " PROVIDER " loaded\r\n"); AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); { const bool one = SwapCall(PLACE_IN_CALL, PLACE_IN_TREE, (void*)&InTree), two = SwapCall(FIRST_IN_CALL, FIRST_IN_TREE, (void*)&FirstInTree); Log("broken boxes %s\r\n", one && two ? "caught" : "not caught: unexpected game version"); } Log("no-memory reports %s\r\n", SwapCall(0x52af9au, 0x528b20u, (void*)&NoRoom) ? "on" : "off"); if (const HANDLE h = CreateThread(nullptr, 0, Memory, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = (SoundStart(), SpecsStart()), m = MenuStart(), t = WeatherStart(); AfarStart(); CardStart(); CheckStart();
+    Log("provider " PROVIDER " loaded\r\n"); Profile(); /* before the game reads it */ AddVectoredExceptionHandler(1, Crash); if (const HANDLE h = CreateThread(nullptr, 0, Watch, nullptr, 0, nullptr)) CloseHandle(h); if (const HANDLE h = CreateThread(nullptr, 0, Short, nullptr, 0, nullptr)) CloseHandle(h); { const bool one = SwapCall(PLACE_IN_CALL, PLACE_IN_TREE, (void*)&InTree), two = SwapCall(FIRST_IN_CALL, FIRST_IN_TREE, (void*)&FirstInTree); Log("broken boxes %s\r\n", one && two ? "caught" : "not caught: unexpected game version"); } Log("no-memory reports %s\r\n", SwapCall(0x52af9au, 0x528b20u, (void*)&NoRoom) ? "on" : "off"); if (const HANDLE h = CreateThread(nullptr, 0, Memory, nullptr, 0, nullptr)) CloseHandle(h); SchemaStart(runtime); bool a = LoadoutsStart(), b = AirfieldStart(), c = ShowroomStart(), d = CargoStart(), e = CommandStart(), s = (SoundStart(), SpecsStart()), m = MenuStart(), t = WeatherStart(); AfarStart(); CardStart(); CheckStart();
     Log("loadouts %s, airfield %s, showroom %s, cargo %s, command %s, deck specs %s, menu %s, weather %s\r\n", a ? "on" : "off", b ? "on" : "off", c ? "on" : "off", d ? "on" : "off", e ? "on" : "off", s ? "on" : "off", m ? "on" : "off", t ? "on" : "off"); return 0;
 }
 BOOL WINAPI DllMain(HINSTANCE h, DWORD r, LPVOID) { if (r == DLL_PROCESS_ATTACH) { g_self = h; DisableThreadLibraryCalls(h); } return TRUE; }

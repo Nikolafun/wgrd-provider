@@ -51,7 +51,7 @@ static Token Label(Token type) { return type | 1ull << 60; } // text key the mod
 
 // What a deck consists of. The game keeps nation, type and category together, in this order.
 struct Choice { WORD country, coalition; DWORD x; Token type, era; };
-// The nations with specs. They share the two lists of the USA (0) and the USSR (1); only the USA has the Marines (place 2 of list 0).
+// The nations with specs. They share the two lists of the USA (0) and the USSR (1); the Marines (place 2 of list 0, place 5 of list 1) are only offered to nations that have them in the game itself.
 static const char* const NATIONS[2][16] = {{"US", "UK", "FR", "RFA", "CAN", "DAN", "SWE", "NOR", "ANZ", "JAP", "ROK", "HOL", "ISR", "SA", "ITA"}, {"URSS", "RDA", "POL", "FIN", "YUG", "TCH", "CHI", "NK", "ROM", "BUL"}};
 // The alliances: side, members in any order, the game's code. The first seven have menus of their own (loadouts.cpp), their numbers stay. The place in this list is part of a deck code: only add at the end.
 struct Ally { int side; const char *members, *coalition; }; static const Ally ALLIES[] = {{0, "US CAN", "NORAD"}, {1, "URSS NK", "URSNK"}, {0, "RFA CAN", "RFACAN"}, {1, "URSS RDA", "URSRDA"}, {0, "US ROK", "USROK"}, {1, "RDA POL", "RDAPOL"}, {1, "URSS POL", "URSPOL"}, {0, "FR RFA", "EURO"}, {0, "HOL RFA", "NLGR"}, {0, "RFA DAN", "LAND"}, {0, "JAP ROK", "BLUEDRAG"}, {1, "CHI NK", "REDDRAG"}, {1, "FIN POL", "FINPOL"}, {1, "YUG TCH", "YUGVAK"}, {0, "UK CAN ANZ", "CMW"}, {0, "DAN SWE NOR", "SCAND"}, {1, "RDA POL TCH", "NSWP"}, {0, "US ANZ", "USANZ"}, {0, "US RFA", "USRFA"}, {0, "FR ITA", "LATIN"}, {0, "RFA SWE", "HANSA"}, {0, "ROK JAP ANZ", "PACIFIC"}, {0, "ISR SA", "VELA"}, {0, "UK FR", "UKFR"}, {0, "UK RFA", "UKRFA"}, {0, "UK NOR", "UKNOR"}, {0, "UK HOL", "UKHOL"}, {0, "RFA ITA", "RFAITA"}, {1, "RDA TCH", "RDATCH"}, {1, "POL TCH", "POLTCH"}, {1, "CHI URSS", "CHIURS"}, {1, "YUG POL", "YUGPOL"}, {0, "RFA ITA JAP", "BOROTO"}, {1, "YUG FIN", "YUGFIN"}, {1, "YUG ROM", "YUGROM"}, {1, "YUG BUL", "YUGBUL"}, {1, "ROM BUL", "ROMBUL"}};
@@ -265,15 +265,17 @@ static DWORD Panel(DWORD list) { // one more of the panel, for the window
     const DWORD f = FRAME(o + 0x68); At(f + 0x18) = At(f + 0x1c) = 0; *(BYTE*)(o + 0x26) |= 1; return o;
 }
 static DWORD g_want;
+static bool AtSea(const char* code) { static const char* const WITH[] = {"US", "UK", "FR", "ITA", "ISR", "SA", "ROK", "URSS", "POL", "CHI", "NK", "YUG", "ROM", "BUL"}; for (const char* c : WITH) if (code && !strcmp(c, code)) return true; return false; }
+static int SeaPlace(DWORD side) { return side ? 5 : 2; }
 static void Fill(DWORD w) {
     DWORD side = CHOSEN(At(w + 0xa0)); if (side != g_side) { g_side = side; g_want = 0; g_pick[0] = g_pick[1] = 0; g_ally = g_nation = 0; g_open = 0; }
-    bool again = Nations(w, g_want); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = g_side != 0 || (code && !strcmp(code, "US")) || id > At(row + 0xc); }
+    bool again = Nations(w, g_want); { DWORD row = COUNTRIES(At(0x203bfec) + 0x44, nullptr, &g_side), id = CHOSEN(At(w + 0xbc)); const char* code = id && id <= At(row + 0xc) ? CODE((const WORD*)At(row + 8) + id - 1) : nullptr; g_marines = AtSea(code) || id > At(row + 0xc); }
     { const DWORD was = g_ally; Partners(w); if (was != g_ally) again = true; }
-    if (!g_marines) for (DWORD& k : g_pick) if (k == 3) k = 0; DWORD type = At(w + 0xd0), list[2] = {At(w + 0xe4), g_second};
+    if (!g_marines) for (DWORD& k : g_pick) if ((int)k == SeaPlace(g_side) + 1) k = 0; DWORD type = At(w + 0xd0), list[2] = {At(w + 0xe4), g_second};
     CLEAR(type); Add(type, 0, Name("DS_UNSPEC")); Add(type, 1, Name("DS_SPEC")); PICK(type, nullptr, g_mode ? 1 : 0); LOCK(type, nullptr, 0); HEAR(type, nullptr, g_listen);
     for (int k = 0; k < 2; ++k) {
         CLEAR(list[k]); Add(list[k], 0, Name(k ? "DS_TWO" : "DS_ONE")); int place = 1, at = 0;
-        for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == 2 && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
+        for (int i = 0; g_mode && i < PLACES; ++i) { const SpecRow* r = Find((int)g_side, i); if (!r || (i == SeaPlace(g_side) && !g_marines)) continue; if ((int)g_pick[k] == i + 1) at = place; Add(list[k], i + 1, Label(T(r->type))); ++place; }
         PICK(list[k], nullptr, at); LOCK(list[k], nullptr, !g_mode); HEAR(list[k], nullptr, g_listen + 1 + k);
     }
     if (g_ally || g_open) { Show(At(w + 0xc0), 0); const int a = g_open ? 0 : (int)g_ally; char key[16] = "L_"; if (a > 0 && a <= ALLIED) lstrcpynA(key + 2, ALLIES[a - 1].coalition, 12); Show(At(w + 0xc4), a > 0 && a <= ALLIED ? Name(key) : 0); } // what a partner costs, instead of the nation's own bonus
