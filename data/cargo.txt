@@ -48,6 +48,19 @@ drone DKWS_PCHELA_FAB_URSS
 # Planes that are a supply base: they share its limit of cards.
 fob DKWS_C17_FOB_US
 fob DKWS_AN124_FOB_URSS
+# What the card says about missiles (all others are cruise missiles).
+missile DKWS_Descriptor_Missile_ATACMS_Steerable ballistic
+missile DKWS_Descriptor_Missile_HADES_Steerable ballistic
+missile DKWS_Descriptor_Missile_HJ_Steerable ballistic
+missile DKWS_Descriptor_Missile_HYUNMOO1_Steerable ballistic
+missile DKWS_Descriptor_Missile_LANCE_Steerable ballistic
+missile DKWS_Descriptor_Missile_LUNAM_Steerable ballistic
+missile DKWS_Descriptor_Missile_LUNA_Steerable ballistic
+missile DKWS_Descriptor_Missile_OKA_Steerable ballistic
+missile DKWS_Descriptor_Missile_PLUTON_Steerable ballistic
+missile DKWS_Descriptor_Missile_SCUD_Steerable ballistic
+missile DKWS_Descriptor_Missile_SCALP_Steerable stealth
+missile DKWS_Descriptor_Missile_TAURUS_Steerable stealth
 # Room of a plane. Infantry takes 1, a vehicle that is not named below 2.
 crate DKWS_CRATE_US 500
 crate DKWS_CRATE_URSS 500

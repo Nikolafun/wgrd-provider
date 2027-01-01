@@ -806,6 +806,7 @@ static void Settings(const AuraRow* r, const DWORD* unit, int units) { // while 
     static DWORD before; if (!Falling(before, g_units)) Log("command: NDF settings: radius %d m, circle %d, arrows %d, icon %d%%, %d units hold zones on the move\r\n", r->radius, r->circle, r->arrows, r->icon, g_units);
 }
 }
+bool HasRoute(DWORD kind) { using namespace command; for (int i = 0; i < g_rack_kinds; ++i) if (g_rack_kind[i] == kind) return true; return false; }
 void RouteSettings(const DWORD* unit, const DWORD* points, int n) { // while the game loads its NDF data
     using namespace command; g_rack_kinds = 0; for (int i = 0; i < n && i < 256; ++i) { DWORD kind; if (unit[i] && Rd(unit[i], &kind, 4) && kind == UNIT_VT) { int k = (int)points[i]; g_rack_live[g_rack_kinds] = k >= 100; if (k >= 100) k -= 100; g_rack_points[g_rack_kinds] = k < -2 || k > PLACES ? PLACES : k; g_rack_kind[g_rack_kinds++] = unit[i]; } }
     int far_ = 0; for (int i = 0; i < g_rack_kinds; ++i) far_ += !g_rack_points[i]; static DWORD before; if (!Falling(before, g_rack_kinds)) Log("route: %d kinds of launchers, %d of them ballistic\r\n", g_rack_kinds, far_);
