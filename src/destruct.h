@@ -6,7 +6,7 @@
 #pragma once
 static const DWORD ZONES_VT = 0x19dec00u, LINE_FN = 0xf6e810u, LINE2_FN = 0xf6ed80u, POINT_FN = 0xf6eb50u, DISTRICTS = 0x201eca4u, MAY_ENTER = 0xc7ca00u, LINKS_CALL = 0xbdb2edu, LINKS_FN = 0xc86fb0u, HURT_FN = 0xc9f910u;
 static const DWORD ENTER_CALLS[5] = {0xc87127u, 0xc97e65u, 0xc98d29u, 0xd2738bu, 0xd2a67bu};
-/* counted in half points of HE, as on the unit card */ static const int WOOD_BEARS = 2 * 50, BLOCK_BEARS = 2 * 100, NAPALM_RUNS = 2; static const float NAPALM_REACH = 0.35f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
+/* counted in half points of HE, as on the unit card */ static const int WOOD_BEARS = 2 * 50, BLOCK_BEARS = 2 * 100, NAPALM_RUNS = 1; static const float NAPALM_REACH = 0.55f, WOOD_REACH = 0.6f, BLOCK_REACH = 0.3f;
 static const int SIDE_ = 1024, STRIKES = 512; static const BYTE BALD = 1, FALLEN = 2, SCORCHED = 16; /* bushes and single trees are gone, picture only */ static const int BUSH_BEARS = WOOD_BEARS < 12 ? WOOD_BEARS : 12;
 static float g_map_box[4] = {-1e9f, -1e9f, 1e9f, 1e9f}; // the edges of the map
 static BYTE g_gone_[SIDE_ * SIDE_], g_worn[SIDE_ * SIDE_]; static WORD g_burnt[SIDE_ * SIDE_]; /* step of the last napalm, + 1 */ static WORD g_when[SIDE_ * SIDE_]; /* step / 10 of the last blow */ static bool g_destruct, g_any_gone; static float g_cell0[2], g_cell_, g_gone_box[4]; static volatile int g_gone_n; /* grows with each change */ static DWORD g_wood_keys, g_house_keys, g_bridge_keys, g_drive_keys, g_truth;
@@ -175,7 +175,7 @@ static const Strike* g_by; static void Dust(const std::vector<int>& down) {
 // Called for each explosion of the simulation. Only written down here; what follows from it is worked out in Destruct().
 static void Struck(DWORD ammo, const float* at, DWORD how, DWORD team, DWORD owner) {
     if (!g_destruct || !ammo || !(how & 1) || *(BYTE*)(ammo + 0xf9) || *(int*)(ammo + 0xe8) != 3 || g_strikes >= STRIKES) return; // without submunition, high explosive
-    const int kind = *(int*)(ammo + 0xec); const float hurt = *(float*)(ammo + 0xac), wide = *(float*)(ammo + 0xa8); const bool burns = *(DWORD*)(ammo + 0x110) && *(float*)(ammo + 0x114) >= 1 && wide >= 8000;
+    const int kind = *(int*)(ammo + 0xec); const float hurt = *(float*)(ammo + 0xac), wide = *(float*)(ammo + 0xa8); const bool burns = *(DWORD*)(ammo + 0x110) && *(float*)(ammo + 0x114) >= 1 && wide >= 3900;
     if (!burns && !(hurt >= 8 || (hurt >= 3.5f && (kind == 1 || kind == 4 || kind == 5)) || (hurt >= 1.9f && kind <= 1))) return; if (!(wide >= 1150 && wide < 60000)) return; // kind 0 and 1: guns, rockets, mortars, also those of tanks and squads. Autocannons (up to 1 HE, 600 wide), machine guns and hand grenades (kind 2) do nothing
     // A missile against the ground (Luna, ATACMS, Kh-35) is so fast that the game lets it go off up to one step before it is down, often more than 12 m high: that counts as a hit on the ground too, and its big warhead counts six times (one warhead is twice as strong against buildings as it was up to 0.98.13)
     const bool rocket = kind == 5 && *(BYTE*)(ammo + 0xf1); const float high = at[2] - Ground(at); if (rocket) { static int told; if (++told <= 60) Log("destruct: missile hits at %d %d, %d high, %d wide\r\n", (int)at[0], (int)at[1], (int)high, (int)wide); }
