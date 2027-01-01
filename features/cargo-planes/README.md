@@ -83,5 +83,6 @@ The parachutes are drawn as triangles over the landscape, from the list of jumps
 ### Supplies
 
 `crate <unit> <n>` in cargo.txt, one line for each side: a supply truck or supply helicopter that stands next to a plane on the ground for two seconds gives its supplies to it, 40 in each step. Its bar gets shorter, 1000 take one slot of the hold.
+A supply truck with room takes what is in a crate next to it; a full truck that stands next to a crate for two seconds takes the whole crate along (60 % of its speed) and puts it down where it stops next, also when its order is broken off.
 "Unload" and a place in the air drops them in crates with n each, one every 0.4 s, after the units. Where a crate comes down the named unit of the mod appears with these supplies. It is made by the game's own function for bought units (0xc0a330), in the simulation, from the same numbers on every computer.
 What is in the plane when it is lost is lost. Bases do not give supplies to a plane. The table has a fixed size, nothing is allocated. Tested with emulated memory, not yet in a battle.

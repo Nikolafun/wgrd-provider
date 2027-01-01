@@ -65,8 +65,26 @@ static void Live(DWORD company) {
     const Units u = Of(company); DWORD all[17]; int n = 0; for (int i = 0; i < u.count && n < 16; ++i) all[n++] = u.at[i]; all[n++] = company;
     for (int i = 0; i < n; ++i) { ((void (__cdecl*)(const DWORD*, DWORD, DWORD))0xafe7f0u)(&all[i], 2, 0); ((void (__cdecl*)(const DWORD*, DWORD))0xa948e0u)(&all[i], 0); }
 }
+// Moving a crate: a supply truck that is full itself and stands next to an own crate for two seconds takes the whole crate along, slower than usual. Where it stops next (at its goal, or because its order was broken off) it puts the crate down again.
+// A truck with room in it only takes what is inside, see Refill. No order of its own: everything follows from where the units stand, the same on every computer. If the truck is lost, the crate stays where it was.
+static const float TOW_AWAY = 12000, TOW_PACE = 0.6f; static struct Tow { DWORD unit, name, kind, owner; int amount, still, seen; float x, y, from[2]; } g_tow[32];
+static bool Towing(DWORD id) { for (const auto& t : g_tow) if (t.name && t.unit == id) return true; return false; }
+static void PutDown(Tow& t, int now) { if (g_crates < 64) g_crate[g_crates++] = {now, t.amount, t.x + 1800, t.y, t.owner, t.kind}; if (++g_said <= 3000) Log("supplies: %08x puts a crate with %d down\r\n", t.unit, t.amount); TowPace(t.unit, 0); t = {}; }
+static void Tows(int now) {
+    const Mods places = All(0xac), supplies = All(SUPPLY); for (auto& t : g_tow) if (t.name) { const DWORD a = NetName(t.unit) == t.name ? In(places, t.unit) : 0; if (!a) { PutDown(t, now); continue; } const float x = *(float*)(a + 0x30), y = *(float*)(a + 0x34); if (Abs(t.x - x) + Abs(t.y - y) > 60) { t.still = 0; t.x = x; t.y = y; } else ++t.still; TowPace(t.unit, TOW_PACE);
+        const float dx = x - t.from[0], dy = y - t.from[1]; if (t.still >= 8 && dx * dx + dy * dy > TOW_AWAY * TOW_AWAY) PutDown(t, now); }
+    static struct { DWORD unit; int seen, still; float x, y; } g[64]; struct Row { DWORD m, id, name, owner, kind; float x, y; }; Row crate[64], truck[64]; int crates = 0, trucks = 0;
+    for (DWORD i = 0; supplies.at && i < supplies.count; ++i) { const DWORD m = supplies.at[i]; if (!m || *(DWORD*)m != SUPPLY_VT) continue; const DWORD id = *(DWORD*)(m + 8), name = NetName(id), a = In(places, id), u = UnitAt(id), kind = u ? *(DWORD*)(u + 0xdc) : 0; const float cap = *(float*)(m + 0x14), has = *(float*)(m + 0x18); if (!name || !a || !kind || cap > 7000 || Plane_(id)) continue;
+        const bool box = IsCrate(kind); if (box ? !(has >= 1) || crates >= 64 : cap - has >= 1 || trucks >= 64 || Towing(id)) continue; if (const DWORD l = In(All(LOADED), id); l && Place_(l) != ~0u) continue; Row r = {m, id, name, OwnerOf(id), kind, *(float*)(a + 0x30), *(float*)(a + 0x34)}; if (!r.owner || (!box && *(float*)(a + 0x38) - Ground(r.x, r.y) > 2500)) continue;
+        Row* const to = box ? crate : truck; int& n = box ? crates : trucks, k = n++; while (k && to[k - 1].name > name) { to[k] = to[k - 1]; --k; } to[k] = r; }
+    if (!crates) return; for (int i = 0; i < trucks; ++i) { Row& q = truck[i]; auto* w = &g[0]; bool found = false; for (auto& e : g) if (e.unit == q.id && now - e.seen >= 0 && now - e.seen < 4) { w = &e; found = true; break; } if (!found) for (auto& e : g) if (!e.unit || now - e.seen < 0 || now - e.seen >= 4) { e = {q.id, now, 0, q.x, q.y}; w = &e; found = true; break; } if (!found) continue;
+        if (Abs(w->x - q.x) + Abs(w->y - q.y) > 60) { w->still = 0; w->x = q.x; w->y = q.y; } else ++w->still; w->seen = now; if (w->still < 10) continue;
+        for (int c = 0; c < crates; ++c) { Row& b = crate[c]; const float dx = b.x - q.x, dy = b.y - q.y; if (!b.id || b.owner != q.owner || dx * dx + dy * dy > DOOR * DOOR) continue; Tow* t = nullptr; for (auto& e : g_tow) if (!e.name) { t = &e; break; } if (!t) break; bool mine = false; for (int k = 0; k < g_newborns; ++k) { const Units nu = Of(g_newborn[k].id); mine = mine || (nu.count && nu.at[0] == b.id); } if (mine) continue;
+            *t = {q.id, q.name, b.kind, q.owner, (int)*(float*)(b.m + 0x18), 0, now, q.x, q.y, {q.x, q.y}}; if (++g_said <= 3000) Log("supplies: %08x is full and takes crate %08x along, %d inside\r\n", q.id, b.id, t->amount); TakeAway(b.id); b.id = 0; break; } }
+}
 static void SupplyStep(int now) {
-    if (!g_crate_holds || !CrateKinds()) return; Siphon(now); Refill(now); Sweep(now);
+    static int battle; if (const int b = Battle(); b != battle) { battle = b; memset(g_tow, 0, sizeof g_tow); memset(g_empties, 0, sizeof g_empties); } // nothing of an earlier battle
+    if (!g_crate_holds || !CrateKinds()) return; Siphon(now); Refill(now); Sweep(now); Tows(now);
     for (int i = 0; i < g_newborns; ++i) { Fresh& f = g_newborn[i]; const Units u = Of(f.id); const DWORD unit = u.count ? u.at[0] : f.id, m = SupplyOf(unit); if (m) SetSupply(m, (float)f.amount); if (m && u.count) Live(f.id); if (m || ++f.tries > 10) { if (++g_said <= 3000) Log("supplies: crate %08x has %d%s\r\n", unit, f.amount, m ? "" : ", but no place for them"); g_newborn[i--] = g_newborn[--g_newborns]; } }
     for (int i = 0; i < g_crates; ++i) if (now >= g_crate[i].at) { const Crate c = g_crate[i]; for (int k = i; k + 1 < g_crates; ++k) g_crate[k] = g_crate[k + 1]; --g_crates; --i; const DWORD id = MakeUnit(c.kind, c.player, c.x, c.y); if (++g_said <= 3000) Log("supplies: crate with %d is down at %d,%d, unit %08x\r\n", c.amount, (int)c.x, (int)c.y, id);
         if (id != ~0u && g_newborns < 32) g_newborn[g_newborns++] = {id, NetName(id), c.amount, 0}; }

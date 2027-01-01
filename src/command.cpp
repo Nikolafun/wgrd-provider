@@ -813,6 +813,7 @@ int RouteClick(DWORD policy, const float* at, DWORD queue, float* to) { return c
 int RouteMouse(DWORD policy, DWORD ev, float* to) { return command::Mouse(policy, ev, to); }
 void MissileFuel(int metres) { command::g_fuel = metres * command::METRE; }
 void RouteDrop() { command::Drop(); }
+void TowPace(DWORD id, float part) { command::TowPace_(id, part); }
 void CommandSettings(const AuraRow* row, const DWORD* unit, int units) { command::Settings(row, unit, units); }
 bool CommandStart() { return command::On(); }
 int OwnUnits(OwnUnit* to, int most) { return command::OwnUnits_(to, most); }

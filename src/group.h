@@ -28,6 +28,12 @@ static void Paces(int now) { // in every step
         const float is = *(float*)(h + 0x160); if (is != p.own) p.wish = is; const float to = p.wish < most ? p.wish : most; if (is != to) SetSpeed(h, to); p.own = *(float*)(h + 0x160);
     }
 }
+// A truck that takes a crate along (supply.h) drives slower. Its own speed is kept and given back.
+static struct Towed { DWORD id; float wish; } g_towed[64];
+static void TowPace_(DWORD id, float part) {
+    static int seen; const int b = Battle(); if (b != seen) { seen = b; memset(g_towed, 0, sizeof g_towed); } Towed* t = nullptr; for (auto& q : g_towed) if (q.id == id) t = &q; const DWORD h = Unit(id) ? Mover(id) : 0, d = h && *(DWORD*)h == LAND_VT ? *(DWORD*)(h + 4) : 0;
+    if (!(part > 0)) { if (t) { if (d) SetSpeed(h, t->wish); t->id = 0; } return; } if (!d) return; const float most = *(float*)(d + 0x18) * part, is = *(float*)(h + 0x160); if (!(most > 100)) return; if (!t) { for (auto& q : g_towed) if (!q.id) { t = &q; break; } if (!t) return; *t = {id, is}; } if (is > most) SetSpeed(h, most);
+}
 // ---- where units go ---- With Shift held all units of the player show their way; after an order the units that got it show it for four seconds. The way is the one the game's own path search found.
 // Reading only: it cannot change a battle.
 struct Trace { int n; float p[38][2], root[2]; BYTE kind[38]; }; // root: where the first part began before the unit used some of it up
