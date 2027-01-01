@@ -1,5 +1,12 @@
-# Where the armory shows vehicles, infantry and aircraft, in game units on the armory map.
-# Delete this file to get the hangar back. There must be exactly one line without #.
-# This is the shoulder of a mountain, 460 m above the lake. The lake is at 49980, so most low places are under water.
+# Where the armory shows a unit, in game units. Delete this file to get the hangar back. At most one line of each kind.
+#
+# field: on the game's own armory map. This is the shoulder of a mountain, 460 m above the lake (49980, most low places are under water).
 # Flatter but lower:  664320 320640    Mountain tops, uneven:  1185920 1486720   467200 216320
 field 1270400 467840
+#
+# When the mod uses another map as armory (known by its width, the last number), these are taken:
+# base: NATO units, and everybody without the line town.   town: units of the East.   sea: ships.
+# This is Ramstein: the apron in front of the big aircraft hangar, the main street of the largest town, the grass between the runways (this map has no water).
+base 955000 1419500 1966080
+town 1581500 1720500 1966080
+sea 1100000 1470000 1966080

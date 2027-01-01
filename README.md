@@ -1,4 +1,4 @@
-# WGRD provider 0.98.19-test
+# WGRD provider 0.98.20-test
 
 A small native DLL for Wargame: Red Dragon mods (game revision 131545). License: Apache 2.0. Not connected with Eugen Systems.
 
@@ -28,7 +28,7 @@ Every mechanic has a folder with a page: what you see, how to use it, which file
 | [Rockets that disappear from the launcher](features/rocket-models/README.md) | Launchers look empty after they have fired. Picture only. |
 | [Units do not run away](features/no-panic/README.md) | Units keep their orders under fire. Fear still makes them shoot worse. |
 | [Soundpad](features/soundpad/README.md) | Plays your own sound files with a few keys. In a battle the other players with the same files hear them, too. |
-| [Main menu and armory](features/main-menu/README.md) | A main menu with two sides and a film for each, and units in an open field in the armory. |
+| [Main menu and armory](features/main-menu/README.md) | A main menu with two sides and a film for each, and units in an open field in the armory, or on another map with a place for each side. |
 | [Multiplayer and crash help](features/multiplayer-safety/README.md) | What keeps all computers of a battle equal, and what helps to find a mistake. |
 
 ## Folders
@@ -45,7 +45,7 @@ Every mechanic has a folder with a page: what you see, how to use it, which file
 | --- | --- | --- |
 | Loadouts | none, entries in the mod's NDF data | Customization menus in the armory. Picks between prebuilt units of the mod. The variants of one menu share one card limit, and the armory lists only the chosen one, always in the place of the first one. A transport with variants has a menu of its own, drawn below the one of the unit it carries. |
 | Airfield | `wgrd_data/airfield.txt` | Planes that arrive in line with a runway start on the ground, roll and climb, instead of entering in flight. Evacuated planes fly back, land and stop there before the game takes them back. |
-| Showroom | `wgrd_data/showroom.txt` | The armory shows land and air units in an open field of the armory map instead of the hangar. |
+| Showroom | `wgrd_data/showroom.txt` | The armory shows units in an open field instead of the hangar. When the mod has put another map there, NATO, the East and ships get a place each. Two compared units stand close together. |
 | Cargo planes | `wgrd_data/cargo.txt` | Transport units that fly, land, unload and take off like planes. |
 | Command units | NDF | Units that raise the veterancy around them and hold a zone while they drive. |
 | Missiles | NDF | Missiles that fly a route planned by the player, or a ballistic arc. They can be shot down. |
@@ -62,7 +62,7 @@ Windows: `build.bat`. Linux: `build.sh`. Both need Python 3 and install the pinn
 
 Expected SHA-256 of `out/wgrd_provider.dll`:
 
-    ae364e408b9dba03b0a5f0a032c196abcbde40a99f9817099650b0ee03a2df4c
+    794563c7a4793aca84c5a8b0bff13d9de1eae778106f2e027ea416522f796483
 
 Built twice on Linux in different folders with the same result. The Windows build has not been compared yet.
 

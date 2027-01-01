@@ -30,6 +30,10 @@ static Arr Idle(DWORD kind) { // the other list of the same call: modules of uni
 }
 static float Now() { return ((float (__cdecl*)())0xbb04d0u)(); } // time of the battle in seconds
 static DWORD Of(const Arr& a, DWORD id) { return a.at && (id & 0xffff) < a.count ? a.at[id & 0xffff] : 0; }
+static bool PutUnit(DWORD id, float x, float y) { // for the unseen unit the camera of the armory looks at
+    const Arr a = Active(PLACE); for (DWORD i = 0; a.at && i < a.count; ++i) { const DWORD m = a.at[i]; if (!m || *(DWORD*)(m + 8) != id) continue; float* p = (float*)(m + 0x30); p[0] = x; p[1] = y; p[2] = ((float (__fastcall*)(DWORD, void*, const float*, DWORD))0xbb0ec0u)(*(DWORD*)WORLD, nullptr, p, 1); return true; }
+    return false;
+}
 static DWORD Unit(DWORD id) { return ((DWORD (__fastcall*)(DWORD*, void*))0xb00690u)(&id, nullptr); }
 // While the player places a unit, or gives an order, the interface shows it on the map: these are whole units with all modules, but only this computer has them. In the network a real unit has a number from 0xc0000000 on,
 // such a picture of one a small number. The simulation must never look at them: up to 0.94 a command unit that was only being placed raised the real units around it, and could hold a zone, on one computer alone (desync of 29 Dec).
@@ -844,3 +848,4 @@ int SolidsAt(Solid* to, int most, float& part) { return command::SolidsNow(to, m
 int TownId(float x, float y) { return *(DWORD*)command::DISTRICTS ? command::District(x, y) : -1; }
 bool TownAt(const float* at) { return *(DWORD*)command::DISTRICTS && command::District(at[0], at[1]) >= 0; }
 void DestructRuins(int from) { command::Ruins(from); }
+bool PlaceUnit(DWORD id, float x, float y) { return command::PutUnit(id, x, y); }

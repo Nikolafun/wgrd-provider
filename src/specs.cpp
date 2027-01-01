@@ -63,6 +63,7 @@ static int AllianceAt(const char* s) { for (int i = 0; s && i < ALLIED; ++i) if 
 static int SideOf(const char* s) { if (!s) return -1; for (int f = 0; f < 2; ++f) for (const char* n : NATIONS[f]) if (n && !strcmp(s, n)) return f; const int i = AllianceAt(s); return i < 0 ? -1 : ALLIES[i].side; }
 // A deck of a coalition has no country.
 static int Joint(const Choice* c) { return c->coalition ? SideOf(UNION(&c->coalition)) : -1; }
+static int SideOfUnit(DWORD unit) { WORD c[2]; return unit && Rd(unit + 0x88, c, 2) && c[0] ? SideOf(CODE(c)) : -1; }
 static int Side(const Choice* c) { const int j = Joint(c); return j >= 0 ? j : c->country ? SideOf(CODE(&c->country)) : -1; }
 static const int PLACES = 6;
 static const SpecRow* Find(int side, int place) { for (int i = 0; i < g_rows; ++i) if ((int)P[i].side == side && (int)P[i].place == place) return P + i; return nullptr; }
@@ -472,3 +473,4 @@ int AllianceMember(int alliance, WORD country) {
     for (int i = 0; *m; ++i) { const char* e = strchr(m, ' '); if ((e ? e - m : lstrlenA(m)) == n && !strncmp(m, code, n)) return i; if (!e) break; m = e + 1; } return -1;
 }
 const char* CountryOf(WORD country) { return specs::CODE(&country); }
+int UnitSide(DWORD unit) { return specs::SideOfUnit(unit); }
