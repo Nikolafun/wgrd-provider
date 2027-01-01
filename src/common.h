@@ -17,14 +17,14 @@ int NextLine(char*& at, char** word, int most);
 bool Number(const char* word, int& value);            // plain decimal integer
 bool Hex(const char* word, BYTE* out, int bytes);     // exactly 2 * bytes hex digits
 
-bool SoundKey(const MSG& m); void SoundDraw(DWORD to); void SoundStart(); // the soundpad, see sounds.cpp
+bool SoundKey(const MSG& m); bool RulerKey(const MSG& m); void SoundDraw(DWORD to); void SoundStart(); // the soundpad, see sounds.cpp
 bool MenuStart(); // needs the two films in wgrd_data
 bool MenuDraw(DWORD box); // for every container that is drawn; true: a box of the main menu
 bool LoadoutsStart(); // false: no data file, or it is not valid. Nothing was changed then.
 bool AirfieldStart();
 bool ShowroomStart(); bool InArmory(); bool Comparing(); // two units stand side by side
 void Words(DWORD to, float x, float y, float dot, const char* text, DWORD color); void Bar(DWORD to, float x0, float y0, float x1, float y1, DWORD color); void CheckStart(); void CheckDraw(DWORD to, const float* button); void MenuInfo(DWORD box, DWORD to); // files and code in the main menu, see check.cpp
-bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); void Chute(const float* from, const float* to, float hx, float hy, int what, int dive); /* what: 0 squad, 1 vehicle, 2 crate */ bool CargoFlies(DWORD id); bool CanDrop(DWORD kind); /* a unit of the mod that may jump out of a plane */ bool Wooded(float x, float y); /* a wood that still stands */ DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
+bool WeatherStart(); void WeatherOptions(); void WeatherStep(int now, DWORD dice); void WeatherDraw(); void WeatherPump(); void RainDraw(DWORD to); void Chute(const float* from, const float* to, float hx, float hy, int what, int dive); /* what: 0 squad, 1 vehicle, 2 crate */ bool CargoFlies(DWORD id); bool InChute(DWORD id); /* hangs under a parachute */ bool CanDrop(DWORD kind); /* a unit of the mod that may jump out of a plane */ bool Wooded(float x, float y); /* a wood that still stands */ DWORD FindObject(const char* path); // an object of the game's data by its name, 0 if there is none
 bool Falling(DWORD& before, DWORD n); // one less than last time: a row of objects goes one by one, and the log need not hear each of them
 int DeckCoalition(DWORD deck); int DeckAlliance(DWORD deck); int AllianceMember(int alliance, WORD country); const char* CountryOf(WORD country); int UnitName(DWORD unit, char* to, int most); int LongText(ULONGLONG key, char* to, int most); // see specs.cpp
 bool FlagPanel(DWORD box, bool& draw);

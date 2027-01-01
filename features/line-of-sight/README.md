@@ -13,7 +13,7 @@ Shows what a unit would see from any place on the map, its weapon ranges, and a 
 
 ## How to use it
 
-Hold **Alt**, or press it shortly to leave the tool on. Two short presses change between the view from a house and from the street. The key can be changed in the options.
+Hold **Alt**, or press it shortly to leave the tool on. Two short presses change between the view from a house and from the street. **R** takes the ruler away or brings it back while the tool is shown (kept). The key of the tool can be changed in the options.
 
 ## Code
 

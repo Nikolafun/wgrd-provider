@@ -4,9 +4,13 @@
 static const DWORD LINE_SLOT = 0x1a0c9ccu + 8, LINE_FN = 0x12d1d80u, OVERVIEW_VT = 0x1a0d194u; struct Tile { DWORD unit; float box[4]; }; struct Row { DWORD line, at; int n; Tile t[16]; }; static Row g_rows[16];
 static struct { bool held, on; int row, from, to; DWORD line; POINT down, now; } g_card; static UINT g_drop_msg; static volatile LONG g_drop; static DWORD g_drop_line; static int g_drop_from, g_drop_to;
 static int Category(const Card& c) { return ((int (__cdecl*)(DWORD, DWORD, DWORD))0xbccda0u)(c.unit, c.transport[0], c.transport[1]); } // the game's own rule for the row of a card
+static int ByUnit(const Deck& d, const Row& r, int i, int kind) { // the row holds cards of several kinds or in another order: the n-th card of this unit in the row is the n-th one in the deck
+    int before = 0; for (int k = 0; k < i; ++k) before += r.t[k].unit == r.t[i].unit; int found = -1; for (int c = 0; c < d.count; ++c) if (d.card[c].unit == r.t[i].unit && before-- == 0) { found = c; break; }
+    static int said; if (++said <= 20) Log("deck: row of kind %d in another order, place %d is card %d\r\n", kind, i + 1, found + 1); return found;
+}
 static int DeckAt(const Deck& d, const Row& r, int i) { // the place in the deck of card i of this row, -1 when the two do not fit
     int found = -1, k = 0, kind = -1; for (int c = 0; c < d.count && kind < 0; ++c) if (r.n && d.card[c].unit == r.t[0].unit) kind = Category(d.card[c]);
-    for (int c = 0; c < d.count; ++c) { if (Category(d.card[c]) != kind) continue; if (k >= r.n || r.t[k].unit != d.card[c].unit) return -1; if (k == i) found = c; ++k; } return k == r.n ? found : -1;
+    for (int c = 0; c < d.count; ++c) { if (Category(d.card[c]) != kind) continue; if (k >= r.n || r.t[k].unit != d.card[c].unit) return ByUnit(d, r, i, kind); if (k == i) found = c; ++k; } return k == r.n ? found : ByUnit(d, r, i, kind);
 }
 static DWORD Overview(DWORD line) { DWORD o = 0, vt = 0; return Rd(line + 0x100, &o, 4) && o > 0x10000 && Rd(o - 0x64, &vt, 4) && vt == OVERVIEW_VT ? o - 0x64 : 0; }
 static bool Editable(DWORD line, Deck& d) {

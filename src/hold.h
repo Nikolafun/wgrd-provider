@@ -31,7 +31,8 @@ static int Loads(DWORD plane, DWORD* to, int most) { // the units inside, by the
     const Mods m = All(LOADED); int n = 0; for (int part = 0; part < 2; ++part) { const DWORD* at = part ? m.idle : m.at; for (DWORD i = 0, c = part ? m.idles : m.count; at && i < c; ++i) if (at[i] && *(DWORD*)(at[i] + 0x10) == plane && n < most) { const DWORD id = *(DWORD*)(at[i] + 8); bool twice = false; for (int k = 0; k < n; ++k) twice |= to[k] == id; if (!twice) to[n++] = id; } }
     for (int i = 1; i < n; ++i) for (int k = i; k && NetName(to[k]) < NetName(to[k - 1]); --k) { const DWORD t = to[k]; to[k] = to[k - 1]; to[k - 1] = t; } return n;
 }
-static int Slots(DWORD id) { DWORD in[16]; int s = Bare(id); for (int i = 0, n = Loads(id, in, 16); i < n; ++i) s += Bare(in[i]); return s; } // a vehicle with infantry inside: both
+static int Carried(DWORD id); // what a supply truck still carries takes room too, 1000 one slot (supply.h)
+static int Slots(DWORD id) { DWORD in[16]; int s = Bare(id) + Carried(id); for (int i = 0, n = Loads(id, in, 16); i < n; ++i) s += Bare(in[i]); return s; } // a vehicle with infantry inside: both
 static DWORD CompanyModule(DWORD id) { return In(All(COMPANY_OF), id); }
 static DWORD CompanyOf(DWORD id) { const DWORD m = In(All(COMPANY_OF), id); return m ? *(DWORD*)(m + 0x10) : ~0u; }
 struct Units { const DWORD* at; int count; };

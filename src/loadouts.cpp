@@ -296,10 +296,10 @@ static void SwapRide(int menu, int from, int to) {
 #include "columns.h"
 #include "keys.h"
 #include "drag.h"
-static UINT g_msg; static bool Chosen(Spot& s, int w);
+static DWORD g_picked_at; static UINT g_msg; static bool Chosen(Spot& s, int w);
 static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
     MSG* m = (MSG*)l; if (code == HC_ACTION && w == PM_REMOVE) { WeatherPump(); if (*(DWORD*)0x201d31cu) DestructRuins(2); }
-    if (code == HC_ACTION && w == PM_REMOVE && (SoundKey(*m) || KeyPressed(*m))) m->message = WM_NULL;
+    if (code == HC_ACTION && w == PM_REMOVE && (SoundKey(*m) || RulerKey(*m) || KeyPressed(*m))) m->message = WM_NULL;
     if (code == HC_ACTION && w == PM_REMOVE && g_drop_msg && m->message == g_drop_msg && m->hwnd == nullptr) DropCard();
     if (code == HC_ACTION && w == PM_REMOVE && (m->message == WM_MOUSEWHEEL || m->message == WM_LBUTTONDOWN)) { POINT p; if (GetCursorPos(&p) && ScreenToClient(m->hwnd, &p) && (m->message == WM_LBUTTONDOWN ? TurnClick(p) : Turn(p, (short)HIWORD(m->wParam) < 0 ? 1 : -1))) m->message = WM_NULL; }
     if (code == HC_ACTION && w == PM_REMOVE && m->message == g_msg && m->hwnd == nullptr) {
@@ -309,7 +309,7 @@ static LRESULT CALLBACK OnMessage(int code, WPARAM w, LPARAM l) {
         else if (!Rd(M[menu].unit[k], &vt, 4) || vt != UNIT_VT) Log("pick ignored: unit missing\r\n");
         else if (k != now.option && (!w || Carries(Selected(), M[menu].unit[k]))) {
             Log("menu %d: option %d -> %d%s\r\n", menu, now.option, k, w ? ", transport" : ""); if (w) SwapRide(menu, now.option, k); else SwapCard(menu, now.option, k);
-            M[menu].listed = k; g_rebuild = true;
+            M[menu].listed = k; g_rebuild = true; g_picked_at = GetTickCount();
             const DWORD unit = w ? Selected() : M[menu].unit[k]; DWORD ride = w ? M[menu].unit[k] : Selected(1); if (ride && !Carries(unit, ride)) ride = 0;
             ((SelectFn)(g_viewer ? VIEW_SELECT : SELECT_FN))((void*)g_screen, nullptr, unit, ride, 0, 0); // the third value is the second transport, which no unit with a menu has
         }
@@ -321,7 +321,7 @@ static const DWORD BUILD_AT = 0x12c3d7eu, BUILD_FN = 0x12bf630u; static bool g_c
 typedef DWORD (__fastcall *BuildFn)(DWORD self, void* edx, DWORD a, DWORD b, DWORD category, DWORD update);
 static bool g_ours;
 // A rebuild throws the whole tile grid away, and the new one starts at the top. This puts the old scroll position back.
-static float g_scroll[2]; static int g_scroll_frames; static bool g_scroll_ok;
+static float g_scroll[2]; static int g_scroll_frames; static bool g_scroll_ok; static DWORD g_category; // while a new list still grows (g_scroll_frames), its own place is not the player's and is not kept
 static DWORD ScrollView(DWORD screen) { // scroll container of the grid, 0 when it is not there
     DWORD grid = 0, view = 0, bar = 0, vt = 0; if (!Rd(screen + (g_viewer ? 0xdc : 0xd4), &grid, 4) || !grid || !Rd(grid + 0xdc, &view, 4) || !view || !Rd(view, &vt, 4) || vt != 0x19fb330u) return 0;
     return Rd(view + 0x6c, &bar, 4) && bar ? view : 0;
@@ -340,7 +340,8 @@ static void SetScroll(DWORD screen) {
     ((ScrollFn)0x10d0c50u)(view, nullptr, g_scroll);
 }
 static DWORD __fastcall BuildHook(DWORD self, void* edx, DWORD a, DWORD b, DWORD category, DWORD update) {
-    DWORD view = g_ours ? ScrollView(self) : 0; if (view) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
+    if (!g_ours && g_picked_at && GetTickCount() - g_picked_at < 700 && category == g_category) g_ours = true; /* the game builds the list again by itself when the deck changed */ g_category = category;
+    DWORD view = g_ours ? ScrollView(self) : 0; if (view && !g_scroll_frames) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
     DWORD keep[3]; memcpy(keep, (void*)(self + 0x11c), 12); DWORD r = ((BuildFn)BUILD_FN)(self, edx, a, b, category, update);
     if (g_ours && keep[0]) { memcpy((void*)(self + 0x11c), keep, 12); *(BYTE*)(self + 0x135) = 1; NoFirstPress(self); g_scroll_frames = 3; }
     if (view) SetScroll(self);
@@ -349,7 +350,7 @@ static DWORD __fastcall BuildHook(DWORD self, void* edx, DWORD a, DWORD b, DWORD
 // The same for the list of the armory; it is built at two places of the armory's own draw function.
 static const DWORD VIEW_BUILD = 0x12be740u, VIEW_BUILDS[2] = {0x12c3c03u, 0x12c3c8du}; static bool g_view_rebuild;
 static void __fastcall ViewBuild(DWORD self) {
-    const bool ours = g_ours; g_ours = false; DWORD view = ours ? ScrollView(self) : 0; if (view) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
+    const bool ours = g_ours; g_ours = false; DWORD view = ours ? ScrollView(self) : 0; if (view && !g_scroll_frames) { memcpy(g_scroll, (void*)(*(DWORD*)(view + 0x6c) + 0x2a0), 8); g_scroll_ok = true; }
     DWORD keep[3]; memcpy(keep, (void*)(self + 0x114), 12); ((void (__fastcall*)(DWORD))VIEW_BUILD)(self); if (!ours) return;
     if (keep[0]) { memcpy((void*)(self + 0x114), keep, 12); *(BYTE*)(self + 0x139) = 1; NoFirstPress(self); g_scroll_frames = 3; } if (view) SetScroll(self);
 }
@@ -375,7 +376,7 @@ static DWORD __fastcall ScreenHook(void* self, void* edx, DWORD context) {
     }
     if (g_rebuild && g_can_rebuild) { g_rebuild = false; g_ours = true; *(BYTE*)((DWORD)self + 0x136) = 1; }
     DWORD r = ((DrawFn)SCREEN_FN)(self, edx, context); g_ours = false;
-    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll((DWORD)self); if (!--g_scroll_frames) { g_scroll_ok = false; PressSelected((DWORD)self); } } // the grid gets its final height while it is drawn
+    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll((DWORD)self); if (!--g_scroll_frames) { PressSelected((DWORD)self); if (g_scroll_ok) SetScroll((DWORD)self); g_scroll_ok = false; } } // pressing moves the list to the tile, so its place is set once more; the grid gets its final height while it is drawn
     return r;
 }
 
@@ -385,7 +386,7 @@ static DWORD __fastcall ViewHook(void* self, void* edx, DWORD context) {
     { DWORD row = 0; if (Rd(at + 0xc4, &row, 4) && row) { BYTE* f = (BYTE*)(row + 0x26); if (*f & 1) *f &= 0xfe; } }
     if (g_rebuild && g_view_rebuild) { g_rebuild = false; g_ours = true; *(BYTE*)(at + 0x13a) = 1; }
     const DWORD r = ((DrawFn)VIEW_FN)(self, edx, context); g_ours = false;
-    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll(at); if (!--g_scroll_frames) { g_scroll_ok = false; PressSelected(at); } } return r;
+    if (g_scroll_frames > 0) { if (g_scroll_ok) SetScroll(at); if (!--g_scroll_frames) { PressSelected(at); if (g_scroll_ok) SetScroll(at); g_scroll_ok = false; } } return r;
 }
 
 // ---- the menu picture ----
@@ -481,9 +482,9 @@ static void MenuPaint(DWORD to, const View& v, const Menu& e, int k, int open, b
     const int own = pair ? g_own[menu - PAIR0][Option(e, k, 1) % 3] : menu; const Words_* w = own >= 0 ? WordsOf(own) : nullptr; int at[4] = {-1, 0, 1, 2}; // which list of the text belongs to which list here
     if (pair) { at[1] = -1; int l = 2; for (int i = 0; w && i < w->lists && l < 4; ++i) if (w->list[i].count > 1) at[l++] = i; while (l < 4) at[l++] = -1; }
     auto line = [&](int list, int o) -> const Line_* { return w && at[list] >= 0 && at[list] < w->lists && o < w->list[at[list]].count ? &w->list[at[list]].line[o] : nullptr; };
-    auto price = [&](int list, int o, char* t) { // like "+15": against the first option, with the other lists at their first one
-        t[0] = 0; if (pair && list == 1) { const int q = o == Option(e, k, 1) ? k : o; if (e.unit[q]) wsprintfA(t, "%d", Price(e.unit[q])); return; } const int step = list == 1 ? 1 : list == 2 ? e.list[1].count : e.list[1].count * e.list[2].count, start = pair ? Option(e, k, 1) : 0; int a = start, b = start + o * step;
-        for (int i = 0; i < e.count && !(e.unit[a] && e.unit[b]); ++i) if (Option(e, i, list) == 0 && e.unit[i] && i + o * step < e.count && e.unit[i + o * step] && (!pair || Option(e, i, 1) == start)) { a = i; b = i + o * step; } if (e.unit[a] && e.unit[b]) { const int d = Price(e.unit[b]) - Price(e.unit[a]); wsprintfA(t, "%s%d", d < 0 ? "" : "+", d); } };
+    auto price = [&](int list, int o, char* t) { // what the option costs more or less than the unit that is chosen now, with its other lists as they are
+        t[0] = 0; if (pair && list == 1) { const int q = o == Option(e, k, 1) ? k : o; if (e.unit[q]) wsprintfA(t, "%d", Price(e.unit[q])); return; } if (!e.unit[k] || o == Option(e, k, list)) return; const int step = list == 1 ? 1 : list == 2 ? e.list[1].count : e.list[1].count * e.list[2].count; int b = k + (o - Option(e, k, list)) * step;
+        if (b < 0 || b >= e.count || !e.unit[b]) { b = -1; for (int i = 0; i < e.count && b < 0; ++i) if (e.unit[i] && Option(e, i, list) == o && (!pair || Option(e, i, 1) == Option(e, k, 1))) b = i; } if (b >= 0) { const int d = Price(e.unit[b]) - Price(e.unit[k]); wsprintfA(t, "%s%d", d < 0 ? "" : "+", d); } };
     char name[64], t[64];
     for (int list = 1; list <= 3; ++list) {
         if (!Shown(e, k, list)) continue; const float y = 24.0f + 26 * (list - 1); const bool hit = v.hit == list - 1, hot = !hit && (v.over == list - 1 || open == list); box(0, y, 538, y + 26, hit ? WHITE : hot ? HOVER : ROW); if (hot) frame(0, y, 538, y + 26, 1.5f, WHITE); else if (!hit) box(0, y, 538, y + 1, 0x594a6650);

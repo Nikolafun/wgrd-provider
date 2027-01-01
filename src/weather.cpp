@@ -274,7 +274,7 @@ static DWORD Stick(const LampView& v, float mx, float my, DWORD held, float* spo
 }
 // What belongs to a unit: rings for the ranges of its weapons (white: ground, blue: only helicopters or planes) around the middle of the disc, and the ruler: from the selected unit to the mouse, or, with nothing selected, from the
 // place where Alt was pressed. The numbers are metres as the armory shows them.
-static const float METRE = 74.286f;
+static const float METRE = 74.286f; static bool g_ruler = true;
 static void Number_(DWORD to, float x, float y, const LampView& v, const char* t, DWORD color) { int n = 0; while (t[n]) ++n; float dot = (float)(int)(v.height / 720 + 0.5f); if (dot < 1) dot = 1; const float w = (n * 6 - 1) * dot; x -= w / 2; y -= 4 * dot; Bar(to, x - 3 * dot, y - 2 * dot, x + w + 3 * dot, y + 9 * dot, 0xb0000000); Words(to, x, y, dot, t, color); }
 static void Measures(DWORD to, DWORD tool, const LampView& v, const float* middle, DWORD held, const float* mouse, bool fresh, float show, int inside) {
     static OwnUnit own[1024], picked[64]; static RainPoint point[9000]; static unsigned number[13500]; static float start[2]; if (fresh) { start[0] = mouse[0]; start[1] = mouse[1]; } LosPen pen = {g_los, v, show, point, number, 9000, 0, 0}; const float wide = v.height / 720 < 1.5f ? 1.5f : v.height / 720;
@@ -283,7 +283,7 @@ static void Measures(DWORD to, DWORD tool, const LampView& v, const float* middl
     struct { float at[2]; char t[80]; DWORD c; } label[9]; int labels = 0; static const float WHITE[4] = {255, 255, 255, 0.85f}, BLUE[4] = {110, 200, 255, 0.85f}, YELLOW[4] = {255, 235, 90, 0.95f}; static const char* const AFTER[3] = {" M", " M HELI", " M AIR"};
     if (with) for (int i = 0; i < with->ranges; ++i) { const int air = with->air[i]; auto& l = label[labels]; if (LosRing(pen, middle[0], middle[1], with->range[i], wide, air ? BLUE : WHITE, l.at)) { char one[24], two[24]; const int a1 = ShellName(with->shell[i][0], one, 24), a2 = ShellName(with->shell[i][1], two, 24); wsprintfA(l.t, "%d%s%s%s%s%s", (int)(with->range[i] / METRE + 0.5f), AFTER[air], a1 || a2 ? "  " : "", one, a1 && a2 ? " / " : "", two); l.c = air ? 0xff6ec8ff : 0xffffffff;
         const float row = 13 * (float)(int)(v.height / 720 + 0.5f < 1 ? 1 : v.height / 720 + 0.5f); if (labels && l.at[1] - label[labels - 1].at[1] < row) l.at[1] = label[labels - 1].at[1] + row; /* rings close to each other: one name under the other */ ++labels; } }
-    const float a[2] = {from ? from->p[0] : start[0], from ? from->p[1] : start[1]}, dx = mouse[0] - a[0], dy = mouse[1] - a[1], far_ = RainRoot(dx * dx + dy * dy) / METRE; if (far_ > 60) { LosLine(pen, a, mouse, wide * 1.5f, YELLOW); auto& l = label[labels]; if (LosScreen(g_los, v, mouse[0], mouse[1], l.at)) { l.at[1] -= v.height * 0.03f; wsprintfA(l.t, "%d M", (int)(far_ + 0.5f)); l.c = 0xffffeb5a; ++labels; } }
+    const float a[2] = {from ? from->p[0] : start[0], from ? from->p[1] : start[1]}, dx = mouse[0] - a[0], dy = mouse[1] - a[1], far_ = RainRoot(dx * dx + dy * dy) / METRE; if (g_ruler && far_ > 60) { LosLine(pen, a, mouse, wide * 1.5f, YELLOW); auto& l = label[labels]; if (LosScreen(g_los, v, mouse[0], mouse[1], l.at)) { l.at[1] -= v.height * 0.03f; wsprintfA(l.t, "%d M", (int)(far_ + 0.5f)); l.c = 0xffffeb5a; ++labels; } }
     if (inside) { auto& l = label[labels]; if (LosScreen(g_los, v, middle[0], middle[1], l.at)) { l.at[1] += v.height * 0.03f; wsprintfA(l.t, inside == 1 ? "SQUAD INSIDE" : "FROM THE STREET"); l.c = inside == 1 ? 0xffa0f090 : 0xffffffff; ++labels; } }
     if (pen.numbers) Triangles(to, tool, v.width, v.height, point, pen.points, number, pen.numbers); if (show > 0.6f) for (int i = 0; i < labels; ++i) Number_(to, label[i].at[0], label[i].at[1], v, label[i].t, label[i].c);
 }
@@ -326,6 +326,9 @@ static void Rain(DWORD to) {
 }
 }
 using namespace weather;
+bool RulerKey(const MSG& m) { // R while the tool is shown: the ruler comes or goes. The game does not get this press
+    if ((m.message != WM_KEYDOWN && m.message != WM_SYSKEYDOWN) || m.wParam != 'R' || !g_los_held) return false; if (!(m.lParam & 1 << 30)) { g_ruler = !g_ruler; g_inside_new = true; Log("sight: ruler %s\r\n", g_ruler ? "on" : "off"); } return true;
+}
 void WeatherStep(int now, DWORD dice) { // once per simulation step, five times a second; dice: made of the places of all units
     if (!g_on || !g_live) return;
     LampStep(); LosStep(); if (g_from < 0 || now < g_from) { g_from = now; g_cloud = g_cloud_to = g_first_cloud; g_rain = g_rain_to = 0; }
@@ -399,7 +402,7 @@ void WeatherOptions() {
     static const char* const NAME[2 + KEYS] = {"$/GameOptionsInterface/WeatherRain", "$/GameOptionsInterface/WeatherCycle", "$/GameOptionsInterface/KeyNext", "$/GameOptionsInterface/KeySight", "$/GameOptionsInterface/KeyCareful", "$/GameOptionsInterface/KeyPace"}; static const char* const WORD_[2 + KEYS] = {"rain", "daynight", "keynext", "keysight", "keycareful", "keypace"};
     static DWORD last, seen[2 + KEYS]; static bool read; int have[2 + KEYS] = {g_rains, g_cycle, g_key[0], g_key[1], g_key[2], g_key[3]};
     if (!g_on || GetTickCount() - last < 250) return; last = GetTickCount(); PotatoLook(); if (g_day < 60) return; bool changed = false;
-    if (!read) { read = true; static char text[512]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) { if (!strcmp(w[0], "sightinside")) g_inside = v != 0; for (int i = 0; i < 2 + KEYS; ++i) if (!strcmp(w[0], WORD_[i])) { if (i < 2) have[i] = v != 0; else if (v > 0 && v < 256) g_wish[i - 2] = v; } } }
+    if (!read) { read = true; static char text[512]; char *at = text, *w[2]; int v; if (ReadData(L"wgrd_data\\options.txt", text, sizeof text)) while (NextLine(at, w, 2) == 2) if (Number(w[1], v)) { if (!strcmp(w[0], "sightinside")) g_inside = v != 0; if (!strcmp(w[0], "sightruler")) g_ruler = v != 0; for (int i = 0; i < 2 + KEYS; ++i) if (!strcmp(w[0], WORD_[i])) { if (i < 2) have[i] = v != 0; else if (v > 0 && v < 256) g_wish[i - 2] = v; } } }
     for (int i = 0; i < 2 + KEYS; ++i) {
         const DWORD o = Find(NAME[i]); DWORD vt = 0; const bool there = o && Rd(o, &vt, 4) && vt == 0x193f2e4u; if (!there) seen[i] = 0; const int t = i - 2;
         if (t >= 0) { // a key
@@ -410,7 +413,7 @@ void WeatherOptions() {
         if (!there) continue; int& v = *(int*)(o + 0xc); if (seen[i] != o) { seen[i] = o; v = have[i]; static int said; if (++said <= 6) Log("options: %s found, %d\r\n", NAME[i], v); } else if (v != have[i]) { have[i] = v; changed = true; Log("options: %s now %d\r\n", NAME[i], v); }
     }
     g_rains = have[0] != 0; g_cycle = have[1] != 0; for (int i = 0; i < KEYS; ++i) g_key[i] = have[2 + i];
-    if (!changed && !g_inside_new) return; g_inside_new = false; wchar_t p[MAX_PATH]; char b[256]; int c = wsprintfA(b, "sightinside %d\r\n", (int)g_inside); DWORD n; for (int i = 0; i < 2 + KEYS; ++i) if (i < 2 || g_wish[i - 2]) c += wsprintfA(b + c, "%s %d\r\n", WORD_[i], i < 2 ? have[i] : g_wish[i - 2]);
+    if (!changed && !g_inside_new) return; g_inside_new = false; wchar_t p[MAX_PATH]; char b[256]; int c = wsprintfA(b, "sightinside %d\r\nsightruler %d\r\n", (int)g_inside, (int)g_ruler); DWORD n; for (int i = 0; i < 2 + KEYS; ++i) if (i < 2 || g_wish[i - 2]) c += wsprintfA(b + c, "%s %d\r\n", WORD_[i], i < 2 ? have[i] : g_wish[i - 2]);
     if (!Beside(L"wgrd_data\\options.txt", p)) return; const HANDLE f = CreateFileW(p, GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, 0, nullptr); if (f == INVALID_HANDLE_VALUE) return; WriteFile(f, b, c, &n, nullptr); CloseHandle(f);
 }
 int FirePoints() { return g_fire; }

@@ -543,6 +543,7 @@ DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYT
 }
 void EraseArrow(DWORD manager, DWORD arrow) { cargo::Mark m = {}; m.manager = manager; m.drawer[0] = arrow; cargo::Remove(m, manager); }
 
+bool InChute(DWORD id) { return cargo::g_falls > 0 && cargo::Hangs(id); }
 bool CargoFlies(DWORD id) { // only a plane that was moved in this step or the last one: a number may belong to another unit later, and in the next battle
     const DWORD clock = *(DWORD*)cargo::CLOCK; if (!clock) return false; const int now = *(int*)(clock + 0xd0); for (const auto& p : cargo::P) if (p.o && p.air && p.unit == id && now >= p.seen && now - p.seen <= 2) return true; return false;
 }
