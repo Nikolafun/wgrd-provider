@@ -7,7 +7,7 @@ static WeaponCard* CardOf(DWORD panel, bool make) {
 }
 // The signs of a unit need a row of their own. The card is a list from top to bottom (weapons, armor, table) whose height the game measures itself, so an empty box put in front of the
 // weapons moves everything below it and lets the card grow. It is made and freed like the game's own parts; units without signs get none.
-static DWORD g_building; static const DWORD ROWS_AT = 0x11ececdu, ROWS_ADD = 0x10cb2e0u, EMPTY_BOX = 0x19ddfe0u; static const float ROW_HIGH = 20; // of 1200 units of the screen's height
+static DWORD g_building; static const DWORD ROWS_AT = 0x11ececdu, ROWS_ADD = 0x10cb2e0u, EMPTY_BOX = 0x19ddfe0u; static const float ROW_HIGH = 22; // of 1200 units of the screen's height
 static void __fastcall AddWeapons(DWORD list, void*, DWORD weapons) {
     const auto add = (void (__fastcall*)(DWORD, void*, DWORD))ROWS_ADD; const DWORD panel = g_building; g_building = 0; static TraitSign s[10];
     if (panel && *(DWORD*)(panel + 0xbc) == list && *(DWORD*)(panel + 0xc8) == weapons && UnitTraits(*(DWORD*)(panel + 0xb8), s, 10) > 0)
@@ -21,6 +21,10 @@ static float RowShift(DWORD panel) { // how far the empty row moved the weapons 
     DWORD list = 0, weapons = 0, items = 0, n = 0, item = 0, first = 0, vt = 0; float a[4], b[4];
     if (!Rd(panel + 0xbc, &list, 4) || !list || !Rd(panel + 0xc8, &weapons, 4) || !weapons || !Rd(list + 0xc4, &items, 4) || !items || !Rd(list + 0xc8, &n, 4) || n < 2 || !Rd(items, &item, 4) || !item || !Rd(item + 0x68, &first, 4) || !first || first == weapons) return 0;
     if (!Rd(first, &vt, 4) || vt != EMPTY_BOX || !Rd(first + 0x14, a, 16) || !Rd(weapons + 0x14, b, 16)) return 0; const float d = b[1] - a[1]; return d > 0 && d < 120 ? d : 0;
+}
+static float RowMiddle(DWORD panel, float k, float other) { // half way between the name and the pictures of the weapons; other: without a row of their own
+    DWORD head = 0, weapons = 0; float a[4], b[4]; if (!RowShift(panel) || !Rd(panel + 0xc4, &head, 4) || !head || !Rd(panel + 0xc8, &weapons, 4) || !weapons || !Rd(head + 0x14, a, 16) || !Rd(weapons + 0x14, b, 16)) return other;
+    const float gap = b[1] - a[3]; return gap > 15 * k && gap < 80 * k ? a[3] + gap * .5f : other;
 }
 static void CardBoxes(DWORD panel, DWORD unit, float row, float shift) { // a few lines for the log: the real places of the card's parts
     static DWORD seen[6]; static int n; if (n >= 6) return; for (int i = 0; i < n; ++i) if (seen[i] == unit) return; seen[n++] = unit;
@@ -46,7 +50,7 @@ static bool Turn(POINT p, int by) { // true: a card with more weapons lies under
 static void TraitPaint(DWORD o, DWORD to) {
     struct Traits_ { DWORD unit, used; int n; TraitSign s[10]; }; static Traits_ kept[4]; const DWORD u = *(DWORD*)(o + 0xb8); if (!u || !(*(BYTE*)(o + 0x26) & 8)) return; // four: cards that are compared lie side by side
     Traits_* c = nullptr; const DWORD now = GetTickCount(); for (auto& q : kept) if (q.unit == u) c = &q; if (!c) { c = kept; for (auto& q : kept) if (now - q.used > now - c->used) c = &q; c->unit = u; c->n = UnitTraits(u, c->s, 10); } c->used = now; if (c->n <= 0) return;
-    const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], k = w / 582; if (!(w > 200 && w < 3000)) return; const int size = (int)(19 * k + .5f); const float step = 27 * k, down = RowShift(o), y = b[1] + w * 0.142f - 19 * k + down * 0.4f, x = b[0] + 14 * k, half = size * .5f; CardBoxes(o, u, y, down);
+    const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], k = w / 582; if (!(w > 200 && w < 3000)) return; const int size = (int)(19 * k + .5f); const float step = 27 * k, down = RowShift(o), y = RowMiddle(o, k, b[1] + w * 0.142f - 19 * k), x = b[0] + 14 * k, half = size * .5f; CardBoxes(o, u, y, down);
     HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid); int over = -1; if (pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p) && p.y >= y - half - 2 * k && p.y < y + half + 2 * k && p.x >= x) { over = (int)((p.x - x) / step); if (over >= c->n) over = -1; }
     for (int i = 0; i < c->n; ++i) { const float l = x + i * step; Bar(to, l, y - half - 1.5f * k, l + 24 * k, y + half + 1.5f * k, i == over ? 0xf02c4231 : 0xb0101810); if (const Text_* t = Sign(c->s[i].sign, size)) Paint(to, t, (int)(l + 12 * k - half + .5f), (int)(y - half + .5f), c->s[i].color); }
     if (over < 0) return; const TraitSign& s = c->s[over]; const float high = 14 * k, line = 19 * k, edge = k < 1 ? 1 : k; const auto wide = [&](const char* t) { const Text_* q = *t ? Letters(t, (int)(high + .5f)) : nullptr; return q ? (float)q->wide : 0.0f; };
