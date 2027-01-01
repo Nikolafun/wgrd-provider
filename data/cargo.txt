@@ -45,6 +45,7 @@ drone DKWS_MQ1_US
 drone DKWS_MQ1_HELLFIRE_US
 drone DKWS_PCHELA_URSS
 drone DKWS_PCHELA_FAB_URSS
+drone DKWS_PCHELA_BARREL_URSS
 # Planes that are a supply base: they share its limit of cards.
 fob DKWS_C17_FOB_US
 fob DKWS_AN124_FOB_URSS

@@ -2,7 +2,7 @@
 // own data file is present in the wgrd_data folder next to the game.
 #include "common.h"
 #include <tlhelp32.h>
-#define PROVIDER "0.98.22-test"
+#define PROVIDER "0.98.23-test"
 static HMODULE g_self; static HANDLE g_log = INVALID_HANDLE_VALUE, g_crash_file = INVALID_HANDLE_VALUE; static volatile DWORD g_crash; // the thread that writes about a crash
 void Log(const char* f, ...) {
     char b[1024]; va_list a; va_start(a, f); int n = wvsprintfA(b, f, a); va_end(a); DWORD w;
@@ -74,6 +74,9 @@ Spent::~Spent() { long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); 
 void Frame(const char* where) { // on the thread that draws the menu
     static long long last; static bool down; static int said; long long now; QueryPerformanceCounter((LARGE_INTEGER*)&now); const double gap = Ms(now - last); if (gap < 2) return; const bool d = (GetAsyncKeyState(VK_LBUTTON) & 0x8000) != 0;
     if (last && gap > 70 && gap < 5000 && said < 150) { ++said; Log("stutter: %d ms in the %s, click %d ms ago; of this films %d, boxes %d, list %d, cards %d ms\r\n", (int)gap, where, g_pressed ? GetTickCount() - g_pressed : -1, (int)Ms(g_spent[0]), (int)Ms(g_spent[1]), (int)Ms(g_spent[2]), (int)Ms(g_spent[3])); }
+    // How many pictures a second, and how much of each is ours: one line a minute, with the slowest one in a hundred.
+    { static double sum, own; static int n, slow[26]; static const char* at; if (at != where) { at = where; sum = own = 0; n = 0; memset(slow, 0, sizeof slow); }
+      if (last && gap < 500) { sum += gap; for (auto& s : g_spent) own += Ms(s); ++n; ++slow[gap >= 100 ? 25 : (int)(gap / 4)]; if (sum > 60000) { int k = 25, over = 0; while (k > 0 && (over += slow[k]) * 100 < n) --k; Log("pictures in the %s: %d a second, slowest hundredth %d ms, our part %d of %d hundredths of a ms\r\n", where, (int)(n * 1000 / sum + .5), (k + 1) * 4, (int)(own * 100 / n), (int)(sum * 100 / n)); sum = own = 0; n = 0; memset(slow, 0, sizeof slow); } } }
     if (d && !down) g_pressed = GetTickCount(); down = d; last = now; for (auto& s : g_spent) s = 0;
 }
 void Beat(int who) { g_beat[who] = GetTickCount(); g_who[who] = GetCurrentThreadId(); }
