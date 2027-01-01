@@ -1,6 +1,9 @@
 // The airbase of the cargo planes (part of cargo.cpp): a building like the FOB. A plane can only be bought while its player has one, and it starts there: a new plane stands on its runway
 // (runway.h) instead of coming from the edge of the map. cargo.txt names the planes and the bases; without such a base in the mod nothing changes.
 static char g_base_names[4][64], g_plane_names[PLANE_KINDS][64]; static int g_bases, g_plane_kinds; static DWORD g_base[4], g_kind[PLANE_KINDS]; static DWORD g_base_world;
+static char g_fob_names[8][64]; static int g_fob_kinds; // planes that are a supply base: they share the limit of cards with the usual one, see Counts in loadouts.cpp
+static char g_drone_names[8][64]; static int g_drones; // small planes: only weapons with a range against helicopters may shoot at them, see Right in command.cpp
+static bool DroneKind(DWORD kind) { static DWORD at[8], world; if (!g_drones || !kind) return false; if (world != *(DWORD*)WORLD) { char path[128]; for (int j = 0; j < g_drones; ++j) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", g_drone_names[j]); at[j] = FindObject(path); } world = *(DWORD*)WORLD; } for (int j = 0; j < g_drones; ++j) if (at[j] == kind) return true; return false; }
 static DWORD PlaneKind(int i) { char path[128]; static DWORD at[PLANE_KINDS], world; if (world != *(DWORD*)WORLD) { DWORD k[PLANE_KINDS] = {}; for (int j = 0; j < g_plane_kinds; ++j) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", g_plane_names[j]); k[j] = FindObject(path); } memcpy(at, k, sizeof at); world = *(DWORD*)WORLD; } return at[i]; } // in the order of cargo.txt
 static DWORD Owner(DWORD unit) { return ((DWORD (__fastcall*)(DWORD, void*))0xb00700u)(unit + 0x24, nullptr); }
 static bool Bases() { // looked up once for every battle. The interface may ask at the same time: all is worked out first, then shown

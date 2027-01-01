@@ -26,21 +26,36 @@ static void Extra(DWORD panel, const wchar_t* name, const wchar_t* hint, float v
 }
 static float F(DWORD at) { return *(const float*)(g_ammo + at); } static int I(DWORD at) { return *(const int*)(g_ammo + at); }
 static void Seconds(wchar_t* to, float s) { const int t = (int)(s * 10 + 0.5f); if (t % 10) wsprintfW(to, L"%d.%d s", t / 10, t % 10); else wsprintfW(to, L"%d s", t / 10); }
-enum { GROUND_, EMPTY_, OTHER_, LAST_ };
-template <int KIND> static void __fastcall Row(DWORD panel, void* edx, DWORD* slot, const DWORD* name, const DWORD* hint, float value, float most, const Text* text) {
-    if (KIND == GROUND_) { DWORD list = 0, first = 0, a = 0; g_panel = panel; g_first = 0; g_ours = Rd(panel + 0xf0, &list, 4) && list && Rd(list, &first, 4) && first && Rd(first + 0xc, &a, 4) && a && CardReload((const BYTE*)a) && *(const BYTE*)(a + 0xf1); g_ammo = a; DWORD unit = 0, arms = 0, slot_ = ~0u; g_salvos = g_ours && Rd(panel + 0xe0, &unit, 4) && unit && Rd(unit + 0x38, &arms, 4) && arms && Rd(first + 0x14, &slot_, 4) && slot_ < 30 ? ((int (__fastcall*)(DWORD, void*, DWORD))0xda4a80u)(arms, nullptr, slot_) : 0; }
-    const bool ours = g_ours && panel == g_panel; if (ours && KIND == EMPTY_ && !(value > 0)) { *slot = g_first; return; }
+enum { GROUND_, EMPTY_, POWER_, OTHER_, LAST_ };
+// What kind of warhead is it? One row with its name, how many come at once and how far from the place of the hit they do damage; the description says what it is good for. Artillery has room for it, other weapons
+// get it in the place of the power they do not have (a cluster bomb has no HE, an HE bomb no AP).
+static bool Trait(DWORD panel, int shots) {
+    const int arms = I(0xe8); const float blast = F(0xa8) * 7 / 520; const bool cluster = *(const BYTE*)(g_ammo + 0xf9) != 0, missile = I(0xec) == 5; const wchar_t *name, *hint;
+    if (I(0x10c)) { name = L"SMOKE"; hint = L"Does no damage. Nobody sees through its smoke."; }
+    else if (cluster && arms > 34) { name = L"AP CLUSTER"; hint = L"Many small anti-tank charges over a wide area. They hit the top armor of everything in it. Good against tanks and other vehicles, weak against infantry and buildings."; }
+    else if (cluster) { name = L"HE CLUSTER"; hint = L"Many small high explosive charges over a wide area. Good against infantry and soft vehicles, weak against armor."; }
+    else if (F(0x114) > 0.9f && I(0x110)) { name = L"INCENDIARY"; hint = L"Sets the place on fire. Units that stay in the fire take damage and panic."; }
+    else if (arms <= 3 && missile) { name = L"UNITARY HE"; hint = L"One big high explosive warhead. Strong in the middle of the blast, good against infantry, soft targets and buildings. Air defence can shoot this missile down."; }
+    else if (arms <= 3 && blast >= 35) { name = L"HIGH EXPLOSIVE"; hint = L"Good against infantry and soft targets, weak against armor."; }
+    else return false;
+    wchar_t w[48]; if (shots > 1) wsprintfW(w, L"%d x %d m", shots, (int)(blast + 0.5f)); else wsprintfW(w, L"%d m", (int)(blast + 0.5f));
+    static wchar_t all[400]; wsprintfW(all, shots > 1 ? L"%s The numbers: shots of one salvo and the radius of the damage." : L"%s The number: the radius of the damage.", hint); Extra(panel, name, all, blast / 2.5f, w); return true;
+}
+static DWORD g_any; template <int KIND> static void __fastcall Row(DWORD panel, void* edx, DWORD* slot, const DWORD* name, const DWORD* hint, float value, float most, const Text* text) {
+    if (KIND == GROUND_) { DWORD list = 0, first = 0, a = 0; g_panel = panel; g_first = 0; g_ours = Rd(panel + 0xf0, &list, 4) && list && Rd(list, &first, 4) && first && Rd(first + 0xc, &a, 4) && a && CardReload((const BYTE*)a) && *(const BYTE*)(a + 0xf1); g_ammo = a; g_any = a && !g_ours ? panel : 0; DWORD unit = 0, arms = 0, slot_ = ~0u; g_salvos = g_ours && Rd(panel + 0xe0, &unit, 4) && unit && Rd(unit + 0x38, &arms, 4) && arms && Rd(first + 0x14, &slot_, 4) && slot_ < 30 ? ((int (__fastcall*)(DWORD, void*, DWORD))0xda4a80u)(arms, nullptr, slot_) : 0; }
+    const bool ours = g_ours && panel == g_panel; if (KIND == POWER_ && g_any == panel && g_any && !(value > 0) && Trait(panel, 1)) { *slot = g_first; g_any = 0; return; }
+    if (ours && (KIND == EMPTY_ || KIND == POWER_) && !(value > 0)) { *slot = g_first; return; }
     wchar_t w[48]; if (ours && KIND == LAST_) {
         Seconds(w, F(0x58)); Extra(panel, L"TIME TO AIM", L"Time from the order to the first shot, once the launcher stands still.", 100 - F(0x58) * 2.5f, w); Line(panel);
-        const int shots = I(0xdc) * (I(0xd8) > 0 ? I(0xd8) : 1); if (g_salvos > 1 && shots > 1) { wsprintfW(w, L"%d", shots); Extra(panel, L"SALVO", L"Shots of one salvo when it fires at a place. After a salvo the weapon reloads.", 100 - (I(0xdc) - 1) * F(0x5c) * 1.5f, w); Line(panel); } // not for a launcher that empties itself with one salvo
+        const int shots = I(0xdc) * (I(0xd8) > 0 ? I(0xd8) : 1); if (Trait(panel, g_salvos > 1 ? shots : 1)) Line(panel); else if (g_salvos > 1 && shots > 1) { wsprintfW(w, L"%d", shots); Extra(panel, L"SALVO", L"Shots of one salvo when it fires at a place. After a salvo the weapon reloads.", 100 - (I(0xdc) - 1) * F(0x5c) * 1.5f, w); Line(panel); } // not for a launcher that empties itself with one salvo
     }
     ((RowFn)ROW_FN)(panel, edx, slot, name, hint, value, most, text); g_open = true;
-    if (ours && KIND == GROUND_) { g_first = *slot; if (F(0x70) > 0) { wsprintfW(w, L"%d m", (int)(F(0x70) * 7 / 520 + 0.5f)); Extra(panel, L"RANGE - MINIMUM", L"Nothing closer than this can be hit.", 100 - F(0x70) * 7 / 520 / 60, w); } }
+    if (KIND == GROUND_) g_first = *slot; if (ours && KIND == GROUND_) { if (F(0x70) > 0) { wsprintfW(w, L"%d m", (int)(F(0x70) * 7 / 520 + 0.5f)); Extra(panel, L"RANGE - MINIMUM", L"Nothing closer than this can be hit.", 100 - F(0x70) * 7 / 520 / 60, w); } }
     if (ours && KIND == LAST_) { Line(panel); wsprintfW(w, L"%d", I(0xd4)); Extra(panel, L"SUPPLIES PER SALVO", L"What a supply truck or a FOB gives for one new salvo.", 100 - I(0xd4) / 30.0f, w); g_ours = false; }
 }
 static void __fastcall Between(DWORD panel, void* edx) { if (g_ours && panel == g_panel) Line(panel); else ((void (__fastcall*)(DWORD, void*))LINE_FN)(panel, edx); }
 static void Rows() {
-    static const struct { DWORD at; void* to; } ROW[] = {{0x11eee33u, (void*)&Row<GROUND_>}, {0x11eeefau, (void*)&Row<EMPTY_>}, {0x11eefbdu, (void*)&Row<EMPTY_>}, {0x11ef114u, (void*)&Row<OTHER_>}, {0x11ef2dau, (void*)&Row<OTHER_>}, {0x11ef3b4u, (void*)&Row<EMPTY_>}, {0x11ef5d4u, (void*)&Row<EMPTY_>}, {0x11ef6dbu, (void*)&Row<EMPTY_>}, {0x11ef7e6u, (void*)&Row<OTHER_>}, {0x11ef9b9u, (void*)&Row<LAST_>}, {0x11efa8au, (void*)&Row<LAST_>}};
+    static const struct { DWORD at; void* to; } ROW[] = {{0x11eee33u, (void*)&Row<GROUND_>}, {0x11eeefau, (void*)&Row<EMPTY_>}, {0x11eefbdu, (void*)&Row<EMPTY_>}, {0x11ef114u, (void*)&Row<OTHER_>}, {0x11ef2dau, (void*)&Row<OTHER_>}, {0x11ef3b4u, (void*)&Row<EMPTY_>}, {0x11ef5d4u, (void*)&Row<POWER_>}, {0x11ef6dbu, (void*)&Row<POWER_>}, {0x11ef7e6u, (void*)&Row<OTHER_>}, {0x11ef9b9u, (void*)&Row<LAST_>}, {0x11efa8au, (void*)&Row<LAST_>}};
     static const DWORD LINES[] = {0x11eefd0u, 0x11ef2edu, 0x11ef3c7u, 0x11ef5e7u, 0x11ef6eeu, 0x11ef7f9u}; BYTE b[5]; auto calls = [&](DWORD at, DWORD to) { return Rd(at, b, 5) && b[0] == 0xe8 && at + 5 + *(DWORD*)(b + 1) == to; };
     bool ok = calls(0x11ebc88u, NAME_FN) && calls(0x11ebcbdu, NAME_FN); for (auto& r : ROW) ok = ok && calls(r.at, ROW_FN); for (DWORD l : LINES) ok = ok && calls(l, LINE_FN); if (ok) { SwapCall(0x11ebc88u, NAME_FN, (void*)&NameText); SwapCall(0x11ebcbdu, NAME_FN, (void*)&HintText); for (auto& r : ROW) SwapCall(r.at, ROW_FN, r.to); for (DWORD l : LINES) SwapCall(l, LINE_FN, (void*)&Between); }
     Log("card: rows for artillery %s\r\n", ok ? "on" : "off: unexpected game version");

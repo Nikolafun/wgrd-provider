@@ -39,6 +39,15 @@ base DKWS_Descriptor_Building_DKWS_Airbase_US
 base DKWS_Descriptor_Building_DKWS_Airbase_URSS
 base DKWS_Descriptor_Building_DKWS_Airbase_US
 base DKWS_Descriptor_Building_DKWS_Airbase_URSS
+# Planes that only weapons with a range against helicopters may shoot at.
+drone DKWS_RQ2B_US
+drone DKWS_MQ1_US
+drone DKWS_MQ1_HELLFIRE_US
+drone DKWS_PCHELA_URSS
+drone DKWS_PCHELA_FAB_URSS
+# Planes that are a supply base: they share its limit of cards.
+fob DKWS_C17_FOB_US
+fob DKWS_AN124_FOB_URSS
 # Room of a plane. Infantry takes 1, a vehicle that is not named below 2.
 crate DKWS_CRATE_US 500
 crate DKWS_CRATE_URSS 500

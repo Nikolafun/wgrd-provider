@@ -50,6 +50,7 @@ static bool Three(const char*& t, int* v) { // "3.2.2 "
 static bool Drawn(int menu) { return menu >= PAIR0 || WordsOf(menu); } // drawn by the add-on, see menus.h
 static int PanelOf(int menu) { const int p = PictureOf(menu); return !Drawn(menu) ? p : (p > 31 && p < 64) || (p > 287 && p < 384) ? 32 : 112; } // of the two drawn ones only the frame is used; the lower one is for transports
 // Builds the menus once per unit table. Runs on the game's thread, before anything asks for a variant.
+static DWORD g_fob[8], g_fob_not[4]; static bool g_fob_on; // see Counts
 static void Refresh() {
     static int built;     DWORD version; int rows = LoadoutEntries(version); DWORD p = *(DWORD*)UNITS_AT; if (!p) return;
     DWORD list = *(DWORD*)(p + 0x24), total = *(DWORD*)(p + 0x28); if (!list || !total || (list == g_table && total == g_total && version == g_version && g_joint == g_joint_built && g_allied == built)) return;
@@ -95,6 +96,7 @@ static void Refresh() {
         static int said[MENUS]; const int now = 1 + ok + 2 * e.count + 256 * row; if (said[m] == now) continue; said[m] = now; // once, not again for every kind of deck
         Log("menu %d: %d.%d.%d, %d of %d units%s, %d pieces, %s\r\n", m, e.list[1].count, e.list[2].count, e.list[3].count, found, e.count, e.old ? " + old" : "", row, ok ? "on" : "OFF: tags do not fit together");
     }
+    g_fob_on = FobPlanes(g_fob, g_fob_not) > 0;
     Log("loadouts: %d units in the game, %d in menus, from %s\r\n", total, tagged, rows ? "NDF entries" : "unit tags");
 }
 // Which menu and option is this unit? false for every other unit.
@@ -113,9 +115,14 @@ static bool Holds(const DWORD* card, DWORD unit) { return card[0] == unit || car
 static bool Partner(const DWORD* card, DWORD unit) { return OnePart(unit, card[0]); } // transports never share: three M-80A leave the M-80A1 its own three cards
 static int Packs(DWORD unit) { return (int)*(DWORD*)(unit + 0x90); }
 static int Most(int menu) { int most = 0; for (int k = 0; k <= MOST; ++k) if (const DWORD u = M[menu].unit[k]) if (Packs(u) > most) most = Packs(u); return most; }
+// The supply base and the planes that are one share the base's limit; a plane keeps its own limit inside it. 1: the plane, 2: the building
+static int Fob(DWORD u) { if (!g_fob_on || !u) return 0; for (DWORD p : g_fob) if (p == u) return 1; DWORD v = 0; if (!Rd(u, &v, 4) || v != 0x19a8cc8u || *(DWORD*)(u + 0xa8) != 3) return 0; for (DWORD b : g_fob_not) if (b == u) return 0; return 2; }
 static bool Counts(const DWORD* card, DWORD unit, const DWORD* first) {
     if (!unit) return false; if (Holds(card, unit)) return true;
-    Refresh(); const int m = MenuOf(unit); if (m < 0 || !Partner(card, unit)) return false;
+    Refresh(); if (const int a = Fob(unit), b = a ? Fob(card[0]) : 0; a && b) {
+        const int spare = a == 1 && b == 2 ? Packs(card[0]) - Packs(unit) : 0; if (spare <= 0 || !first || card < first || card - first > 4 * 200 || (card - first) % 4) return true;
+        int before = 0; for (const DWORD* c = first; c < card; c += 4) before += !Holds(c, unit) && Fob(c[0]); return before >= spare; }
+    const int m = MenuOf(unit); if (m < 0 || !Partner(card, unit)) return false;
     const int spare = Most(m) - Packs(unit); if (spare <= 0 || !first || card < first || card - first > 4 * 200 || (card - first) % 4) return true;
     int before = 0; for (const DWORD* c = first; c < card; c += 4) before += !Holds(c, unit) && Partner(c, unit); return before >= spare;
 }

@@ -483,6 +483,7 @@ static bool Call(DWORD at, DWORD want, void* hook, DWORD* was);
 static int Right(DWORD* id, int kind) {
     if (kind < 3 && InChute(*id)) return 4; /* under a parachute: a target for everything that reaches helicopters */ if (kind < 3 || kind > 5) return kind; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)(id);
     if (flags && (flags[3] & 0x2000)) { static int said; if (++said <= 5) Log("target kind: missile %08x counted as kind %d, now as a missile\r\n", *id, kind); return 6; }
+    if (kind == 5 && IsDrone(*id)) return 4;
     return kind != 5 && CargoFlies(*id) ? 5 : kind; // C-130 and An-12 are helicopters for the game: in the air they are planes for all weapons
 }
 static int __cdecl Kind(DWORD* id) {

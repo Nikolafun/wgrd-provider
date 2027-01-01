@@ -525,6 +525,8 @@ static void NewBattle() { static int seen; const int b = Battle(); if (b == seen
 // cargo.txt:  height <LowAltitudeFlyingAltitude of the planes>
 //             wheels <how far the wheels reach below the middle of the model>
 //             plane <unit>, base <unit>: such a plane is bought and starts at such a base, see base.h (up to four bases, 40 planes); a number behind a plane is its own room
+//             drone <unit>: a plane that only weapons with a range against helicopters may shoot at, see base.h
+//             fob <unit>: a plane that shares the limit of cards with the supply base, see base.h
 //             crate <unit> <n>: supplies leave a plane in such crates with n each, see supply.h
 //             slots <n>, then lines "<slots> <unit> <unit> ...": units that are neither infantry (1) nor an ordinary vehicle (2), see hold.h
 //             high <height after the altitude button: the normal flying height of a plane>
@@ -532,12 +534,17 @@ static bool On() {
     static char text[65536], names[65536]; char *at = text, *w[3]; int v = 0, h = 0, n, low; if (!ReadData(L"wgrd_data\\cargo.txt", text, sizeof text)) return false;
     n = NextLine(at, w, 2); bool ok = n == 2 && !strcmp(w[0], "height") && Number(w[1], v) && v >= 5000 && v <= 60000;
     low = v; n = NextLine(at, w, 2); ok = ok && n == 2 && !strcmp(w[0], "high") && Number(w[1], h) && h >= v && h <= 150000; if (!ok) { Log("cargo: bad data file\r\n"); return false; }
-    g_high = (float)h; n = NextLine(at, w, 2); if (n == 2 && !strcmp(w[0], "wheels") && Number(w[1], v) && v >= 0 && v <= 3000) { g_wheels = (float)v; n = NextLine(at, w, 3); } while (n >= 2 && (!strcmp(w[0], "plane") || !strcmp(w[0], "base"))) { const bool b = *w[0] == 'b'; int& c = b ? g_bases : g_plane_kinds; if (c < (b ? 4 : PLANE_KINDS)) { if (!b) g_plane_room[c] = n > 2 && Number(w[2], v) && v > 0 && v <= 64 ? v : 0; strncpy((b ? g_base_names : g_plane_names)[c++], w[1], 63); } n = NextLine(at, w, 3); } while (n == 3 && !strcmp(w[0], "crate") && Number(w[2], v) && v > 0 && v <= 5000) { g_crate_holds = v; if (g_crate_names < 2) strncpy(g_crate_name[g_crate_names++], w[1], 63); n = NextLine(at, w, 3); } if (n == 2 && !strcmp(w[0], "slots") && Number(w[1], v) && v > 0 && v <= 64) { g_slots = v; v = 0; strncpy(names, at, sizeof names - 1); g_names = names; }
+    g_high = (float)h; n = NextLine(at, w, 2); if (n == 2 && !strcmp(w[0], "wheels") && Number(w[1], v) && v >= 0 && v <= 3000) { g_wheels = (float)v; n = NextLine(at, w, 3); } while (n >= 2 && (!strcmp(w[0], "plane") || !strcmp(w[0], "base"))) { const bool b = *w[0] == 'b'; int& c = b ? g_bases : g_plane_kinds; if (c < (b ? 4 : PLANE_KINDS)) { if (!b) g_plane_room[c] = n > 2 && Number(w[2], v) && v > 0 && v <= 64 ? v : 0; strncpy((b ? g_base_names : g_plane_names)[c++], w[1], 63); } n = NextLine(at, w, 3); } while (n == 2 && !strcmp(w[0], "drone")) { if (g_drones < 8) strncpy(g_drone_names[g_drones++], w[1], 63); n = NextLine(at, w, 3); } while (n == 2 && !strcmp(w[0], "fob")) { if (g_fob_kinds < 8) strncpy(g_fob_names[g_fob_kinds++], w[1], 63); n = NextLine(at, w, 3); } while (n == 3 && !strcmp(w[0], "crate") && Number(w[2], v) && v > 0 && v <= 5000) { g_crate_holds = v; if (g_crate_names < 2) strncpy(g_crate_name[g_crate_names++], w[1], 63); n = NextLine(at, w, 3); } if (n == 2 && !strcmp(w[0], "slots") && Number(w[1], v) && v > 0 && v <= 64) { g_slots = v; v = 0; strncpy(names, at, sizeof names - 1); g_names = names; }
     g_height = (float)low; Arrows(); Buttons(); return Cards() && Chain() && Swap(STEP_SLOT, g_step, (void*)&Step, "cargo planes") && (Hold(), Deployment(), g_bases ? Stocks() : (void)0, g_bases && Swap(VALID_SLOT, VALID_FN, (void*)&Valid, "airbase for cargo planes"), true);
 }
 }
 void CargoOrder(const DWORD* units, DWORD count, const float* place) { cargo::OwnOrder(units, count, place); if (cargo::g_plane_kinds) cargo::Ordered(units, count, place); }
 bool CargoStart() { return cargo::On(); }
+int FobPlanes(DWORD* planes, DWORD* bases) { // the descriptors: 8 places for planes that are a supply base, 4 for buildings that are none
+    char path[128]; for (int i = 0; i < 8; ++i) { planes[i] = 0; if (i < cargo::g_fob_kinds) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", cargo::g_fob_names[i]); planes[i] = FindObject(path); } }
+    for (int i = 0; i < 4; ++i) { bases[i] = 0; if (i < cargo::g_bases) { snprintf(path, sizeof path, "$/GFX/Everything/%s", cargo::g_base_names[i]); bases[i] = FindObject(path); if (!bases[i]) { snprintf(path, sizeof path, "$/GFX/Everything/Descriptor_Unit_%s", cargo::g_base_names[i]); bases[i] = FindObject(path); } } } return cargo::g_fob_kinds;
+}
+bool IsDrone(DWORD id) { const DWORD u = ((DWORD (__cdecl*)(DWORD*))cargo::UNIT_FN)(&id); return u && cargo::DroneKind(*(DWORD*)(u + 4)); }
 DWORD DrawArrow(DWORD manager, float x0, float y0, float x1, float y1, const BYTE* color, float size) {
     cargo::Path p; cargo::Line(p, x0, y0, cargo::Ground(x0, y0), x1, y1, cargo::Ground(x1, y1)); memcpy(p.color, color, 4); p.size = size; return cargo::Create(manager, p);
 }
