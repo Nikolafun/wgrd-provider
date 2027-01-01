@@ -346,6 +346,7 @@ static DWORD __fastcall Look(DWORD table, void* edx, DWORD values) { // which en
     return made == 2 ? mine[kind == BLAST + 2 ? 1 : kind == BLAST + 1 ? 2 : 0] : 0;
 }
 static const float EASY = 50000; // an old, slow rocket (Maxspeed below this) is fair game for every weapon with a range against missiles
+static bool Falls(DWORD id) { for (const auto& a : A) if (a.id == id) return a.fall; return false; } // any ballistic one, also an old slow rocket
 static bool Ballistic(DWORD id) { for (const auto& a : A) if (a.id == id && a.fall) return !(a.top > 0 && a.top < EASY); return false; } // one that only a long missile can catch
 static void Bursts(int now) {
     const DWORD hits = *(DWORD*)HITS; const Arr p = Active(PLACE); if (!hits) return;
@@ -498,13 +499,20 @@ static bool Ballistic(DWORD id);
 // and a hit is at least as likely as SURE. Other missiles: range and chance as in the mod's data.
 static const float LONG_ARM = 280000, REACH = 1.5f, SURE = 0.65f;
 extern "C" bool __cdecl Long(DWORD ammo) { return ammo && *(DWORD*)(ammo + 0xec) == 5 && !*(BYTE*)(ammo + 0xf1) && *(DWORD*)(ammo + 0xdc) > 1 && *(float*)(ammo + 0x84) >= LONG_ARM; }
+// Optic(): air defence on the ground without radar (Guidance, +0x108, is not 1). Its range against missiles is the same number as its range against helicopters (PorteeMaximaleTBA, +0x74): that is how the mod's data marks it.
+// It may shoot at cruise missiles only, never at anything ballistic, and hits at most with its own accuracy less LESS, but at least with LEAST.
+static const float LESS = 0.2f, LEAST = 0.1f;
+static bool Optic(DWORD ammo) { const float r = ammo ? *(float*)(ammo + 0x84) : 0; return r > 0 && *(DWORD*)(ammo + 0x108) != 1 && r == *(float*)(ammo + 0x74); }
 extern "C" float __cdecl RangeOfLong(DWORD ammo) { const float r = *(float*)(ammo + 0x84); return Long(ammo) ? r * REACH : r; }
 // The two places where the game reads the range against missiles (kind 6): cases of a table. First: ecx ammunition. Second: esi ammunition, the function has saved esi.
 __attribute__((naked)) static void RangeStub() { __asm__("pushl %ecx\n call _RangeOfLong\n addl $4, %esp\n ret $4"); }
 __attribute__((naked)) static void RangeStub2() { __asm__("pushl %esi\n call _RangeOfLong\n addl $4, %esp\n popl %esi\n ret $4"); }
 static const DWORD ROLL_SLOT = 0x19b4834u, ROLL_FN = 0xc8f700u; // how likely is a hit: out[1], and out[2] for a critical one
 static void __fastcall Roll(DWORD rule, void* edx, DWORD ammo, DWORD shooter, DWORD target, float far_, float* out) {
-    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, float, float*))ROLL_FN)(rule, edx, ammo, shooter, target, far_, out); if (!target || !out || !Long(ammo) || !Ballistic(*(DWORD*)(target + 0x60))) return;
+    ((void (__fastcall*)(DWORD, void*, DWORD, DWORD, DWORD, float, float*))ROLL_FN)(rule, edx, ammo, shooter, target, far_, out); if (!target || !out) return;
+    if (Optic(ammo)) { const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(target + 0x60)); if (!flags || !(flags[3] & 0x2000)) return;
+        float most = *(float*)(rule + 0xc) - LESS; if (most < LEAST) most = LEAST; const float had = out[1]; if (out[1] > most) out[1] = most; if (out[2] > out[1]) out[2] = out[1]; static int told; if (++told <= 60) Log("no radar: missile %08x, %d away, hit %d%%, was %d%%\r\n", *(DWORD*)(target + 0x60), (int)far_, (int)(out[1] * 100 + 0.5f), (int)(had * 100 + 0.5f)); return; }
+    if (!Long(ammo) || !Ballistic(*(DWORD*)(target + 0x60))) return;
     const float was = out[1], least = SURE; if (out[1] < least) out[1] = least; static int said; if (++said <= 60) Log("interception: missile %08x, %d away, hit %d%%, was %d%%\r\n", *(DWORD*)(target + 0x60), (int)far_, (int)(out[1] * 100), (int)(was * 100));
 }
 static bool Case(DWORD at, DWORD want, void* to) { DWORD v, old; if (!Rd(at, &v, 4) || v != want || !VirtualProtect((void*)at, 4, PAGE_EXECUTE_READWRITE, &old)) return false; *(volatile DWORD*)at = (DWORD)to; VirtualProtect((void*)at, 4, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)at, 4); return true; }
@@ -512,7 +520,7 @@ static void Farther() { const bool a = Case(0xc2baa8u + 20, 0xc2ba8du, (void*)&R
 extern "C" int __cdecl DetectedBy(DWORD state, DWORD team, DWORD ammo, DWORD turret, DWORD frame) {
     const int level = ((int (__fastcall*)(DWORD, void*, DWORD))0xba5810u)(state, nullptr, team); const DWORD unit = *(DWORD*)(state + 0x10); if (!unit) return level; const DWORD* flags = ((const DWORD* (__cdecl*)(DWORD*))FLAGS_FN)((DWORD*)(unit + 0x20));
     if (flags && (flags[3] & 0x2000)) { static int said, was = -1; if (level != was && ++said <= 40) { was = level; Log("interception: a weapon of side %d aims at missile %08x, detected %d\r\n", team, *(DWORD*)(unit + 0x20), level); }
-        const bool long_ = Long(ammo); if (Ballistic(*(DWORD*)(unit + 0x20))) { if (!long_) return 0; }
+        if (ammo && *(DWORD*)(ammo + 0x108) != 1 && Falls(*(DWORD*)(unit + 0x20))) return 0; const bool long_ = Long(ammo); if (Ballistic(*(DWORD*)(unit + 0x20))) { if (!long_) return 0; }
         else if (long_) { const DWORD at = *(DWORD*)(frame - 0x74); if (at) { const float *q = (const float*)(at + 0x30), *t = (const float*)(turret + 0xc0), x = t[0] - q[0], y = t[1] - q[1], z = t[2] - q[2], r = *(float*)(ammo + 0x84); if (x * x + y * y + z * z > r * r) return 0; } } } return level; // the longer range is only for ballistic ones
 }
 // ecx: state, on the stack: team, edi: the ammunition of the weapon that asks, esi: its turret (target at +0xc0), ebp: the frame of the function, -0x74 the place of the shooter (checked at 0xd89351 .. 0xd895c2)
