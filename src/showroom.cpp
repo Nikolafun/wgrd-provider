@@ -13,14 +13,16 @@ static int Pick(DWORD world, bool ship) { // which of the places of the data fil
     if (fits(BASE)) return ship ? fits(SEA) ? SEA : BASE : g_east && fits(TOWN) ? TOWN : BASE;
     return !ship && P[FIELD].size ? FIELD : -1;
 }
+static float g_last[2]; static volatile DWORD g_last_at; // the place given last
+static float* Given(float* r) { g_last[0] = r[0]; g_last[1] = r[1]; g_last_at = GetTickCount() | 1; return r; }
 static float* __cdecl Spot(float* out, DWORD ship) {
     float* r = g_spot(out, ship); const DWORD world = *(DWORD*)WORLD; if (!r || !world || !*(DWORD*)(world + 0x28)) return r;
     // the two places of the armory's own scenario, the hangar and the lake; no battle has them
     if (!((BYTE)ship ? r[0] > 740000 && r[0] < 840000 && r[1] > 850000 && r[1] < 950000 : r[0] > 2400000 && r[0] < 2600000 && r[1] > 1740000 && r[1] < 1940000)) return r;
-    g_seen_at = GetTickCount() | 1; const int i = Pick(world, (BYTE)ship != 0); if (i < 0) return r; float at[3] = {(float)P[i].x, (float)P[i].y, r[2]};
+    g_seen_at = GetTickCount() | 1; const int i = Pick(world, (BYTE)ship != 0); if (i < 0) return Given(r); float at[3] = {(float)P[i].x, (float)P[i].y, r[2]};
     const float z = ((float (__fastcall*)(DWORD, void*, const float*, DWORD))GROUND_FN)(world, nullptr, at, 1); const bool ok = z > 1000 && z < 200000;
-    if (!g_told[i]) { g_told[i] = true; Log(ok ? "showroom: place %d at %d,%d,%d\r\n" : "showroom: no ground at place %d, %d,%d,%d\r\n", i, P[i].x, P[i].y, (int)z); } if (!ok) return r;
-    r[0] = at[0]; r[1] = at[1]; r[2] = z; return r;
+    if (!g_told[i]) { g_told[i] = true; Log(ok ? "showroom: place %d at %d,%d,%d\r\n" : "showroom: no ground at place %d, %d,%d,%d\r\n", i, P[i].x, P[i].y, (int)z); } if (!ok) return Given(r);
+    r[0] = at[0]; r[1] = at[1]; r[2] = z; return Given(r);
 }
 // The unit that is shown changes. The camera looks at a unit nobody sees, made once for land and once for ships (the keeper's first two numbers). Is the next unit one of the other side,
 // the one for land goes to the other place first. This is the picture of one computer: the armory is no battle.
@@ -74,5 +76,7 @@ static bool On() {
 }
 // Is this the armory? It is a small battle of its own, and it asks for the place of each unit that it shows. For the picture only.
 bool InArmory() { static int battle; const int b = Battle(); if (b != battle) { battle = b; if (GetTickCount() - showroom::g_seen_at > 3000) showroom::g_seen_at = 0; } return showroom::g_seen_at != 0; }
+// The armory has just asked for a place and this is it, or the one of a pair beside it: nobody looks for a free one then (the second of a pair was sent far away, 1 Jan). No battle asks.
+bool ArmoryPlace(float x, float y) { using namespace showroom; if (!g_last_at || GetTickCount() - g_last_at > 1500) return false; const float a = x - g_last[0], b = y - g_last[1]; return a > -1200 && a < 1200 && b > -1200 && b < 1200; }
 bool Comparing() { DWORD u[2] = {}; const DWORD k = showroom::g_keeper; return k && Rd(k + 0x10, u, 8) && u[0] && u[1]; }
 bool ShowroomStart() { showroom::Pair(); if (!showroom::On()) return false; if (showroom::P[showroom::TOWN].size) showroom::Sides(); return true; }

@@ -120,7 +120,8 @@ static float* __fastcall Spiral(DWORD body, void*, float* out, const float* from
     if (lost) { at[0] = mx; at[1] = my; if (how == 0x1c) if (const DWORD q = In(All(0xac), *(DWORD*)(body - 8))) { const float* w = (const float*)(q + 0x30); if (sound(w[0]) && sound(w[1])) { at[0] = w[0]; at[1] = w[1]; } } } // 0x1c: a flying unit, its number stands before the body
     if (blind) { const float x = mx - at[0], y = my - at[1], l = Root(x * x + y * y); float* d = (float*)dir; d[0] = l > 1 ? x / l : 1; d[1] = l > 1 ? y / l : 0; }
     const float base[2] = {at[0], at[1]};
-    if (stands(at, dir, body, wide, how)) { out[0] = at[0]; out[1] = at[1]; return out; } const float was = step; if (!(step >= 500 && step <= 20000)) step = 5000; if (!(wide >= 0 && wide <= 20000)) wide = 5000;
+    // A small step is a right one (half the width of a tank is 250 to 330): only 0 and nonsense are changed.
+    if (ArmoryPlace(at[0], at[1]) || stands(at, dir, body, wide, how)) { out[0] = at[0]; out[1] = at[1]; return out; } const float was = step; if (!(step >= 50 && step <= 20000)) step = 5000; if (!(wide >= 0 && wide <= 20000)) wide = 5000;
     float x = -dir[0] * step, y = -dir[1] * step; if (x * x + y * y < 1) x = -step, y = 0; int n = 0; bool found = false; for (; n < 6000 && x * x + y * y < 1e12f; ++n) { at[0] = base[0] + x; at[1] = base[1] + y; if (stands(at, dir, body, wide, how)) { found = true; break; } const float l = step / Root(x * x + y * y), a = -y * l, b = x * l; x += a; y += b; }
     if ((was != step || !found) && ++said <= 20) Log("free place: from %d,%d, step %x became %d, %s after %d tries\r\n", (int)base[0], (int)base[1], *(const DWORD*)&was, (int)step, found ? "found" : "NOT FOUND", n);
     out[0] = found ? at[0] : base[0]; out[1] = found ? at[1] : base[1]; return out;
