@@ -19,9 +19,18 @@ static bool Turn(POINT p, int by) { // true: a card with more weapons lies under
     }
     return false;
 }
+// The line of the trait: between the name and the pictures of the weapons. While the mouse is on the word its description hangs below it, drawn here because the game's own box knows no colors.
+static void TraitPaint(DWORD o, DWORD to) {
+    static DWORD unit; static char word[40]; static TraitLine l[12]; static int n; const DWORD u = *(DWORD*)(o + 0xb8); if (!(*(BYTE*)(o + 0x26) & 8)) return; if (u != unit) { unit = u; n = UnitTrait(u, word, l, 12); } if (n <= 0) return;
+    const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], k = w / 582; if (!(w > 200 && w < 3000)) return; const float high = 14 * k, y = b[1] + w * 0.142f - 19 * k, x = b[0] + 20 * k; const Text_* t = Letters(word, (int)(high + .5f)); if (!t) return;
+    const float box[4] = {x - 9 * k, y - 9 * k, x + t->wide + 9 * k, y + 9 * k}; { static int said; DWORD c = 0; float q[4] = {}; if (++said <= 3) { Rd(o + 0xc8, &c, 4); Rd(c + 0x14, q, 16); Log("card: box %d %d %d %d, columns %d %d %d %d, trait at %d\r\n", (int)b[0], (int)b[1], (int)b[2], (int)b[3], (int)q[0], (int)q[1], (int)q[2], (int)q[3], (int)y); } } HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid); const bool over = pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p) && p.x >= box[0] && p.x < box[2] && p.y >= box[1] && p.y < box[3];
+    Bar(to, box[0], box[1], box[2], box[3], over ? 0xf02c4231 : 0xd0101810); Type(to, x, y, word, high, 0, 0xffd23c); if (!over) return;
+    const float line = 19 * k, left = b[0] + 24 * k, right = b[2] - 24 * k, top = box[3] + 4 * k, low = top + n * line + 14 * k, edge = k < 1 ? 1 : k; Bar(to, left - edge, top - edge, right + edge, low + edge, 0xffffffff); Bar(to, left, top, right, low, 0xff0a100c);
+    for (int i = 0; i < n; ++i) { const float at = top + 7 * k + line * (i + .5f); float from = left + 12 * k; if (*l[i].label) { char s[32]; wsprintfA(s, "%s:", l[i].label); Type(to, from, at, s, high, 0, l[i].color); } if (i) from += 138 * k; Type(to, from, at, l[i].text, high, 0, 0xffffff, right - from - 10 * k); }
+}
 static const DWORD PANEL_SLOT = CARD_PANEL + 8, PANEL_DRAW = 0x11f9ec0u; static float g_arrow[2][4]; static DWORD g_arrow_at;
 static void __fastcall PanelHook(DWORD o, void* edx, DWORD to) { // small arrows at the edges of the weapon pictures: there is more
-    ((void (__fastcall*)(DWORD, void*, DWORD))PANEL_DRAW)(o, edx, to); WeaponCard* c = CardOf(o, false); if (!c) return; c->drawn = GetTickCount(); if (c->count <= 3 || !(*(BYTE*)(o + 0x26) & 8)) return;
+    ((void (__fastcall*)(DWORD, void*, DWORD))PANEL_DRAW)(o, edx, to); TraitPaint(o, to); WeaponCard* c = CardOf(o, false); if (!c) return; c->drawn = GetTickCount(); if (c->count <= 3 || !(*(BYTE*)(o + 0x26) & 8)) return;
     DWORD v = *(DWORD*)(o + 0xb4); if (!v || !Rd(v + 4, &v, 4) || !v || !Rd(v + 0xc, &v, 4) || !v || !Rd(v + 0x10, &v, 4) || !v) return; const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], u = w / 290; if (!(w > 100 && w < 3000)) return;
     g_arrow_at = GetTickCount(); const float y = b[1] + w * 0.142f; // the row of the weapon pictures
     for (int side = 0; side < 2; ++side) {
