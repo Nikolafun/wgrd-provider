@@ -45,26 +45,54 @@ static void Rows() {
     bool ok = calls(0x11ebc88u, NAME_FN) && calls(0x11ebcbdu, NAME_FN); for (auto& r : ROW) ok = ok && calls(r.at, ROW_FN); for (DWORD l : LINES) ok = ok && calls(l, LINE_FN); if (ok) { SwapCall(0x11ebc88u, NAME_FN, (void*)&NameText); SwapCall(0x11ebcbdu, NAME_FN, (void*)&HintText); for (auto& r : ROW) SwapCall(r.at, ROW_FN, r.to); for (DWORD l : LINES) SwapCall(l, LINE_FN, (void*)&Between); }
     Log("card: rows for artillery %s\r\n", ok ? "on" : "off: unexpected game version");
 }
-// 4. The trait of a launcher: one word in a line of its own between the name of the unit and the pictures of its weapons (SRBM, CRUISE MISSILE, MLRS), drawn in columns.h. Its description tells about the warhead, who can
-// shoot it down and how it is steered. The words come from the numbers of the ammunition, so they are right for every new unit, too.
-static DWORD Weapon(DWORD unit, bool missile) { // the first weapon of this kind: an indirect missile, or rocket artillery. unit +38: its weapons, +24/+28 turrets, each +40/+44 weapons, each +c ammunition
+// 4. The traits: a row of signs between the name of the unit and the pictures of its weapons, drawn in columns.h. The first one says what kind of launcher it is, with all about it; the others stand for one property each.
+// They come from the numbers of the ammunition and of its missile, so they are right for every new unit, too.
+enum { SRBM_, CRUISE_, GUIDED_, MLRS_, AP_, HE_, UNITARY_, FIRE_, SMOKE_, SPLASH_, STEALTH_, HOUSES_, SPEED_, ROUTE_, AIM10_, AIM30_, DROP_ }; // the order of SIGNS in signs.h
+enum { MISSILE_, ROCKETS_, CHARGE_, SLOW_ }; // what to look for: an indirect missile, rocket artillery, any weapon with bomblets or fire, artillery that needs long to aim
+static DWORD Weapon(DWORD unit, int what) { // the first weapon of this kind. unit +38: its weapons, +24/+28 turrets, each +40/+44 weapons, each +c ammunition
     DWORD arms = 0, t = 0, n = 0; if (!Rd(unit + 0x38, &arms, 4) || !arms || !Rd(arms + 0x24, &t, 4) || !Rd(arms + 0x28, &n, 4) || n > 16) return 0;
     for (DWORD i = 0; i < n; ++i) { DWORD turret = 0, w = 0, m = 0; if (!Rd(t + 4 * i, &turret, 4) || !turret || !Rd(turret + 0x40, &w, 4) || !Rd(turret + 0x44, &m, 4) || m > 16) continue;
-        for (DWORD k = 0; k < m; ++k) { DWORD e = 0, a = 0; BYTE ind = 0; int kind = 0; float power = 0; if (!Rd(w + 4 * k, &e, 4) || !e || !Rd(e + 0xc, &a, 4) || !a || !Rd(a + 0xf1, &ind, 1) || !ind || !Rd(a + 0xec, &kind, 4) || !Rd(a + 0x54, &power, 4)) continue; if (missile ? kind == 5 : kind == 1 && power == 40) return a; } }
+        for (DWORD k = 0; k < m; ++k) { DWORD e = 0, at = 0; BYTE a[0x120]; if (!Rd(w + 4 * k, &e, 4) || !e || !Rd(e + 0xc, &at, 4) || !at || !Rd(at, a, sizeof a)) continue;
+            const int kind = *(int*)(a + 0xec); const bool ind = a[0xf1] != 0; const float power = *(float*)(a + 0x54), aim = *(float*)(a + 0x58), fire = *(float*)(a + 0x114);
+            if (what == MISSILE_ ? ind && kind == 5 : what == ROCKETS_ ? ind && kind == 1 && power == 40 : what == CHARGE_ ? a[0xf9] || (fire > 0.9f && *(DWORD*)(a + 0x110)) : ind && kind == 1 && aim >= 10) return at; } }
     return 0;
 }
-int UnitTrait(DWORD unit, char* word, TraitLine* l, int most) { // number of lines, 0: this unit has no trait
-    BYTE a[0x120]; DWORD at = unit ? Weapon(unit, true) : 0; const bool missile = at != 0; if (!at) at = unit ? Weapon(unit, false) : 0; if (!at || !Rd(at, a, sizeof a)) return 0;
-    auto f = [&](int o) { return *(float*)(a + o); }; auto v = [&](int o) { return *(int*)(a + o); }; const int arms = v(0xe8), how = missile ? MissileTrait(v(0x100)) : 0, route = missile ? RouteKind(unit) : 0, shots = v(0xdc) * (v(0xd8) > 0 ? v(0xd8) : 1);
-    const bool cluster = a[0xf9] != 0, falls = (how & 1) != 0, fire = f(0x114) > 0.9f && v(0x110), smoke = v(0x10c) != 0, led = route == 2; const DWORD YELLOW = 0xffd23c, BLUE = 0x6fd8ff, ORANGE = 0xffa845;
-    lstrcpyA(word, missile ? falls ? "SRBM" : led ? "GUIDED CRUISE MISSILE" : "CRUISE MISSILE" : "MLRS"); int n = 0;
-    auto add = [&](DWORD color, const char* label, const char* text) { if (n < most) { l[n].color = color; lstrcpynA(l[n].label, label, sizeof l[n].label); lstrcpynA(l[n].text, text, sizeof l[n].text); ++n; } }; char t[64];
-    add(0, "", missile ? falls ? "Ballistic missile, falls on its target from high above." : "Flies low and level to its target." : "Rocket artillery.");
-    add(YELLOW, "Warhead", smoke ? "smoke, no damage" : fire ? "incendiary, sets the place on fire" : cluster ? arms > 34 ? "AP cluster, many small anti-tank charges" : "HE cluster, many small explosive charges" : missile ? "unitary, double damage to buildings" : "high explosive");
-    if (!smoke) { if (cluster && arms > 34) wsprintfA(t, "%d m, %d AP against the top armor", (int)(f(0xa8) * 7 / 520 + 0.5f), arms - 34); else wsprintfA(t, "%d m", (int)(f(0xa8) * 7 / 520 + 0.5f)); add(YELLOW, "Damage radius", t); } if (shots > 1) { wsprintfA(t, "%d %s", shots, missile ? "missiles" : "rockets"); add(YELLOW, "Salvo", t); }
-    const int aim = (int)(f(0x58) * 10 + 0.5f); if (aim % 10) wsprintfA(t, "%d.%d s", aim / 10, aim % 10); else wsprintfA(t, "%d s", aim / 10); add(YELLOW, "Time to aim", t);
-    if (led) { add(ORANGE, "Steered by hand", "select the missile in flight and click"); add(ORANGE, "", "a new target, as often as its fuel lasts"); } else if (route == 1 && !falls) add(BLUE, "Route", "hold Shift and click the places it shall fly over");
-    if (missile) { add(BLUE, "Shot down by", falls ? "long range air defence only" : "all air defence, without radar seldom"); if (how & 2) add(BLUE, "Stealth", "is seen very late"); } return n;
+static int Speed(DWORD missile) { // km/h, 0: not known. The unit's table of modules (+2c, +30 entries of kind and module); the one that moves a missile is known by its class, its Maxspeed is at +18
+    DWORD list = 0, n = 0, e[2], vt; float top; if (!missile || !Rd(missile + 0x2c, &list, 4) || !list || !Rd(missile + 0x30, &n, 4) || n > 200) return 0;
+    for (DWORD i = 0; i < n; ++i) if (Rd(list + 8 * i, e, 8) && e[1] && Rd(e[1], &vt, 4) && vt == 0x19ba598u) return Rd(e[1] + 0x18, &top, 4) && top > 1000 && top < 1e6f ? (int)(top / 520 + 0.5f) * 10 : 0;
+    return 0;
+}
+int UnitTraits(DWORD unit, TraitSign* s, int most) { // number of signs
+    int n = 0; if (!unit) return 0; BYTE a[0x120]; DWORD at = Weapon(unit, MISSILE_); int what = MISSILE_; if (!at) { at = Weapon(unit, ROCKETS_); what = ROCKETS_; } if (!at) { at = Weapon(unit, CHARGE_); what = CHARGE_; } if (!at) { at = Weapon(unit, SLOW_); what = SLOW_; }
+    const DWORD YELLOW = 0xffd23c, ORANGE = 0xffa845, RED = 0xff7a62, BLUE = 0x6fd8ff, GREEN = 0x8fe07a; char t[64]; static TraitSign none;
+    auto sign = [&](int which, DWORD color, const char* title) { if (n < most) { s[n].sign = which; s[n].color = color; s[n].lines = 0; lstrcpynA(s[n].title, title, sizeof s[n].title); ++n; } };
+    auto add = [&](DWORD color, const char* label, const char* text) { TraitSign& q = n ? s[n - 1] : none; if (q.lines < 12) { TraitLine& l = q.line[q.lines++]; l.color = color; lstrcpynA(l.label, label, sizeof l.label); lstrcpynA(l.text, text, sizeof l.text); } };
+    if (at && Rd(at, a, sizeof a)) {
+        auto f = [&](int o) { return *(float*)(a + o); }; auto v = [&](int o) { return *(int*)(a + o); }; const bool missile = what == MISSILE_, launcher = missile || what == ROCKETS_; const int arms = v(0xe8), how = missile ? MissileTrait(v(0x100)) : 0, route = missile ? RouteKind(unit) : 0, shots = v(0xdc) * (v(0xd8) > 0 ? v(0xd8) : 1);
+        const bool cluster = a[0xf9] != 0, ap = cluster && arms > 34, falls = (how & 1) != 0, fire = f(0x114) > 0.9f && v(0x110), smoke = launcher && v(0x10c) != 0, led = route == 2, planned = route == 1 && !falls; const int radius = (int)(f(0xa8) * 7 / 520 + 0.5f), stress = (int)(f(0xb0) * 7 / 520 + 0.5f), aim = (int)(f(0x58) * 10 + 0.5f), fast = missile ? Speed(v(0x100)) : 0;
+        char wait[16]; if (aim % 10) wsprintfA(wait, "%d.%d s", aim / 10, aim % 10); else wsprintfA(wait, "%d s", aim / 10);
+        if (launcher) { // the sign of the launcher tells everything
+            sign(missile ? falls ? SRBM_ : led ? GUIDED_ : CRUISE_ : MLRS_, YELLOW, missile ? falls ? "SRBM" : led ? "GUIDED CRUISE MISSILE" : "CRUISE MISSILE" : "MLRS");
+            add(0, "", missile ? falls ? "Ballistic missile, falls on its target from high above." : "Flies low and level to its target." : "Rocket artillery.");
+            add(YELLOW, "Warhead", smoke ? "smoke, no damage" : fire ? "incendiary, sets the place on fire" : ap ? "AP cluster, many small anti-tank charges" : cluster ? "HE cluster, many small explosive charges" : missile ? "unitary, double damage to buildings" : "high explosive");
+            if (!smoke) { if (ap) wsprintfA(t, "%d m, %d AP against the top armor", radius, arms - 34); else wsprintfA(t, "%d m", radius); add(YELLOW, "Damage radius", t); } if (shots > 1) { wsprintfA(t, "%d %s", shots, missile ? "missiles" : "rockets"); add(YELLOW, "Salvo", t); } add(YELLOW, "Time to aim", wait);
+            if (fast) { wsprintfA(t, "%d km/h", fast); add(BLUE, "Speed", t); }
+            if (led) { add(ORANGE, "Steered by hand", "select the missile in flight and click"); add(ORANGE, "", "a new target, as often as its fuel lasts"); } else if (planned) add(BLUE, "Route", "hold Shift and click the places it shall fly over");
+            if (missile) { add(BLUE, "Shot down by", falls ? "long range air defence only" : "all air defence, without radar seldom"); if (how & 2) add(BLUE, "Stealth", "is seen very late"); }
+        }
+        if (smoke) { sign(SMOKE_, ORANGE, "SMOKE"); add(0, "", "No damage. Nobody sees through it."); }
+        else if (fire) { sign(FIRE_, ORANGE, "INCENDIARY"); add(0, "", "Sets the place on fire."); }
+        else if (ap) { sign(AP_, ORANGE, "AP CLUSTER"); add(0, "", "Many small anti-tank charges from above."); wsprintfA(t, "%d against the top armor", arms - 34); add(ORANGE, "AP power", t); }
+        else if (cluster) { sign(HE_, ORANGE, "HE CLUSTER"); add(0, "", "Many small explosive charges."); }
+        else if (missile) { sign(UNITARY_, ORANGE, "UNITARY WARHEAD"); add(0, "", "One big explosive charge."); }
+        if (what != SLOW_ && !smoke && radius > 0 && (launcher || cluster)) { sign(SPLASH_, RED, "AREA DAMAGE"); wsprintfA(t, "%d m", radius); add(RED, "Damage radius", t); if (stress > 0) { wsprintfA(t, "%d m", stress); add(RED, "Stress radius", t); } }
+        if (missile && !smoke && !fire && !cluster) { sign(HOUSES_, RED, "AGAINST BUILDINGS"); add(0, "", "Double damage to buildings."); }
+        if (fast) { sign(SPEED_, BLUE, "MISSILE SPEED"); wsprintfA(t, "%d km/h", fast); add(BLUE, "Speed", t); }
+        if (planned) { sign(ROUTE_, BLUE, "PLANNED ROUTE"); add(0, "", "Hold Shift and click the places"); add(0, "", "the missile shall fly over."); }
+        if (how & 2) { sign(STEALTH_, BLUE, "STEALTH MISSILE"); add(0, "", "Air defence sees it very late."); }
+        if (a[0xf1] && aim >= 100) { sign(aim >= 300 ? AIM30_ : AIM10_, 0xd8d8c8, aim >= 300 ? "VERY SLOW TO AIM" : "SLOW TO AIM"); add(0xd8d8c8, "Time to aim", wait); add(0, "", "It has to stand still for that."); }
+    }
+    if (CanDrop(unit)) { sign(DROP_, GREEN, "PARADROP"); add(0, "", "Can jump out of a cargo plane in flight."); } return n;
 }
 void CardStart() {
     Rows();

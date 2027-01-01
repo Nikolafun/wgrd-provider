@@ -300,6 +300,7 @@ static void SwapRide(int menu, int from, int to) {
     if (hit < 0 || own >= Packs(e.unit[to]) || (same < Packs(unit) && units < (mine >= 0 ? Most(mine) : Packs(unit)))) { Log("deck: %d and %d card(s), not changed\r\n", units, rides); return; }
     d.card[hit].transport[0] = e.unit[to]; ++*(DWORD*)(d.manager + 0x10); Log("deck: transport of card %d changed\r\n", hit);
 }
+#include "signs.h"
 #include "columns.h"
 #include "keys.h"
 #include "drag.h"
