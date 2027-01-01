@@ -5,7 +5,30 @@ struct WeaponCard { DWORD panel, unit; int count, first; DWORD drawn; }; static 
 static WeaponCard* CardOf(DWORD panel, bool make) {
     WeaponCard* old = g_cards; for (auto& c : g_cards) { if (c.panel == panel) return &c; if (GetTickCount() - c.drawn > GetTickCount() - old->drawn) old = &c; } if (!make) return nullptr; *old = {panel, 0, 0, 0, GetTickCount()}; return old;
 }
+// The signs of a unit need a row of their own. The card is a list from top to bottom (weapons, armor, table) whose height the game measures itself, so an empty box put in front of the
+// weapons moves everything below it and lets the card grow. It is made and freed like the game's own parts; units without signs get none.
+static DWORD g_building; static const DWORD ROWS_AT = 0x11ececdu, ROWS_ADD = 0x10cb2e0u, EMPTY_BOX = 0x19ddfe0u; static const float ROW_HIGH = 20; // of 1200 units of the screen's height
+static void __fastcall AddWeapons(DWORD list, void*, DWORD weapons) {
+    const auto add = (void (__fastcall*)(DWORD, void*, DWORD))ROWS_ADD; const DWORD panel = g_building; g_building = 0; static TraitSign s[10];
+    if (panel && *(DWORD*)(panel + 0xbc) == list && *(DWORD*)(panel + 0xc8) == weapons && UnitTraits(*(DWORD*)(panel + 0xb8), s, 10) > 0)
+        if (const DWORD o = (DWORD)((void* (__cdecl*)(DWORD, DWORD, DWORD, DWORD))0x528c00u)(1, 0xb0, 1, *(DWORD*)0x1d6b084u)) {
+            ((void (__fastcall*)(DWORD))0x10bc9f0u)(o); ((void (__fastcall*)(DWORD))0x10c75f0u)(o + 0x6c); *(DWORD*)(o + 0xac) = *(DWORD*)(panel + 0xac); *(DWORD*)o = EMPTY_BOX; *(DWORD*)(o + 0x68) = 0x19de020u;
+            *(float*)(o + 0x6c + 0x14) = ROW_HIGH; *(float*)(o + 0x6c + 0x20) = 1; add(list, nullptr, o);
+        }
+    add(list, nullptr, weapons);
+}
+static float RowShift(DWORD panel) { // how far the empty row moved the weapons down, in pixels; 0: this card has none
+    DWORD list = 0, weapons = 0, items = 0, n = 0, item = 0, first = 0, vt = 0; float a[4], b[4];
+    if (!Rd(panel + 0xbc, &list, 4) || !list || !Rd(panel + 0xc8, &weapons, 4) || !weapons || !Rd(list + 0xc4, &items, 4) || !items || !Rd(list + 0xc8, &n, 4) || n < 2 || !Rd(items, &item, 4) || !item || !Rd(item + 0x68, &first, 4) || !first || first == weapons) return 0;
+    if (!Rd(first, &vt, 4) || vt != EMPTY_BOX || !Rd(first + 0x14, a, 16) || !Rd(weapons + 0x14, b, 16)) return 0; const float d = b[1] - a[1]; return d > 0 && d < 120 ? d : 0;
+}
+static void CardBoxes(DWORD panel, DWORD unit, float row, float shift) { // a few lines for the log: the real places of the card's parts
+    static DWORD seen[6]; static int n; if (n >= 6) return; for (int i = 0; i < n; ++i) if (seen[i] == unit) return; seen[n++] = unit;
+    int v[5][4] = {}; const DWORD parts[5] = {0, 0xc4, 0xc8, 0xcc, 0xd0}; for (int i = 0; i < 5; ++i) { DWORD o = panel; float b[4]; if (parts[i] && (!Rd(panel + parts[i], &o, 4) || !o)) continue; if (Rd(o + 0x14, b, 16)) for (int k = 0; k < 4; ++k) v[i][k] = (int)b[k]; }
+    Log("card: box %d,%d-%d,%d header %d-%d weapons %d-%d armor %d-%d table %d-%d, signs at %d, moved by %d\r\n", v[0][0], v[0][1], v[0][2], v[0][3], v[1][1], v[1][3], v[2][1], v[2][3], v[3][1], v[3][3], v[4][1], v[4][3], (int)row, (int)shift);
+}
 extern "C" void __cdecl MoveColumns(DWORD frame, DWORD panel) {
+    g_building = panel;
     DWORD* list = *(DWORD**)(frame - 0xb0); const int n = *(int*)(frame - 0xac); const DWORD unit = *(DWORD*)(panel + 0xb8); WeaponCard* c = CardOf(panel, true); if (c->unit != unit) { c->unit = unit; c->first = 0; } c->count = n;
     if (n <= 3 || n > 8) { c->first = 0; return; } if (c->first > n - 3) c->first = n - 3; for (int i = 0; i < 3; ++i) list[i] = list[i + c->first];
 }
@@ -23,7 +46,7 @@ static bool Turn(POINT p, int by) { // true: a card with more weapons lies under
 static void TraitPaint(DWORD o, DWORD to) {
     struct Traits_ { DWORD unit, used; int n; TraitSign s[10]; }; static Traits_ kept[4]; const DWORD u = *(DWORD*)(o + 0xb8); if (!u || !(*(BYTE*)(o + 0x26) & 8)) return; // four: cards that are compared lie side by side
     Traits_* c = nullptr; const DWORD now = GetTickCount(); for (auto& q : kept) if (q.unit == u) c = &q; if (!c) { c = kept; for (auto& q : kept) if (now - q.used > now - c->used) c = &q; c->unit = u; c->n = UnitTraits(u, c->s, 10); } c->used = now; if (c->n <= 0) return;
-    const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], k = w / 582; if (!(w > 200 && w < 3000)) return; const int size = (int)(19 * k + .5f); const float step = 27 * k, y = b[1] + w * 0.142f - 19 * k, x = b[0] + 14 * k, half = size * .5f;
+    const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], k = w / 582; if (!(w > 200 && w < 3000)) return; const int size = (int)(19 * k + .5f); const float step = 27 * k, down = RowShift(o), y = b[1] + w * 0.142f - 19 * k + down * 0.4f, x = b[0] + 14 * k, half = size * .5f; CardBoxes(o, u, y, down);
     HWND h = GetForegroundWindow(); DWORD pid = 0; POINT p; GetWindowThreadProcessId(h, &pid); int over = -1; if (pid == GetCurrentProcessId() && GetCursorPos(&p) && ScreenToClient(h, &p) && p.y >= y - half - 2 * k && p.y < y + half + 2 * k && p.x >= x) { over = (int)((p.x - x) / step); if (over >= c->n) over = -1; }
     for (int i = 0; i < c->n; ++i) { const float l = x + i * step; Bar(to, l, y - half - 1.5f * k, l + 24 * k, y + half + 1.5f * k, i == over ? 0xf02c4231 : 0xb0101810); if (const Text_* t = Sign(c->s[i].sign, size)) Paint(to, t, (int)(l + 12 * k - half + .5f), (int)(y - half + .5f), c->s[i].color); }
     if (over < 0) return; const TraitSign& s = c->s[over]; const float high = 14 * k, line = 19 * k, edge = k < 1 ? 1 : k; const auto wide = [&](const char* t) { const Text_* q = *t ? Letters(t, (int)(high + .5f)) : nullptr; return q ? (float)q->wide : 0.0f; };
@@ -37,7 +60,7 @@ static const DWORD PANEL_SLOT = CARD_PANEL + 8, PANEL_DRAW = 0x11f9ec0u; static 
 static void __fastcall PanelHook(DWORD o, void* edx, DWORD to) { // small arrows at the edges of the weapon pictures: there is more
     ((void (__fastcall*)(DWORD, void*, DWORD))PANEL_DRAW)(o, edx, to); TraitPaint(o, to); WeaponCard* c = CardOf(o, false); if (!c) return; c->drawn = GetTickCount(); if (c->count <= 3 || !(*(BYTE*)(o + 0x26) & 8)) return;
     DWORD v = *(DWORD*)(o + 0xb4); if (!v || !Rd(v + 4, &v, 4) || !v || !Rd(v + 0xc, &v, 4) || !v || !Rd(v + 0x10, &v, 4) || !v) return; const float* b = (const float*)(o + 0x14); const float w = b[2] - b[0], u = w / 290; if (!(w > 100 && w < 3000)) return;
-    g_arrow_at = GetTickCount(); const float y = b[1] + w * 0.142f; // the row of the weapon pictures
+    g_arrow_at = GetTickCount(); const float y = b[1] + w * 0.142f + RowShift(o); // the row of the weapon pictures
     for (int side = 0; side < 2; ++side) {
         const bool more = side ? c->first < c->count - 3 : c->first > 0; const float x = side ? b[2] - 8 * u : b[0] + 8 * u; float a[4] = {x - 7 * u, y - 10 * u, x + 7 * u, y + 10 * u}; if (!more) { g_arrow[side][0] = g_arrow[side][2] = 0; continue; } memcpy(g_arrow[side], a, 16);
         const BYTE back[4] = {18, 26, 14, 225}, green[4] = {0x75, 0xff, 0x7f, 255}; auto fill = (void (__fastcall*)(DWORD, void*, DWORD, const float*, const BYTE*, int))0x10df610u; fill(v, nullptr, to, a, back, -1);
@@ -50,4 +73,5 @@ static void Columns() {
     if (!Rd(AT, cur, 5) || memcmp(cur, want, 5) || !Rd(ROOM, cur, 5) || memcmp(cur, room, 5) || !Swap(PANEL_SLOT, PANEL_DRAW, (void*)&PanelHook, "weapon columns")) { Log("weapon columns off: unexpected game version\r\n"); return; }
     if (VirtualProtect((void*)ROOM, 5, PAGE_EXECUTE_READWRITE, &old)) { *(BYTE*)(ROOM + 1) = 0x5c; VirtualProtect((void*)ROOM, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)ROOM, 5); } else return; // space for more than four weapons
     *(DWORD*)(put + 1) = (DWORD)&ColumnsStub - (AT + 5); if (VirtualProtect((void*)AT, 5, PAGE_EXECUTE_READWRITE, &old)) { memcpy((void*)AT, put, 5); VirtualProtect((void*)AT, 5, old, &old); FlushInstructionCache(GetCurrentProcess(), (void*)AT, 5); }
+    if (!SwapCall(ROWS_AT, ROWS_ADD, (void*)&AddWeapons)) Log("card: no row of its own for the signs, unexpected game version\r\n");
 }
